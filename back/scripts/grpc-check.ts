@@ -40,6 +40,8 @@ const PROCESS_MSG_REQUEST = {
   conversationId: 'grpc-check',
   merchantId: 'grpc-check',
   customerId: 'grpc-check',
+  trigger: 'TRIGGER_CUSTOMER_MESSAGE' as const,
+  settings: {},
 };
 
 function authInterceptor(authorization: string): grpc.Interceptor {
@@ -128,8 +130,10 @@ function createToolServiceClient(interceptors: grpc.Interceptor[] = []): any {
 function toolCall<T = any>(client: any, request: unknown, timeoutMs: number, label: string): Promise<T> {
   return withTimeout(
     new Promise<T>((resolve, reject) =>
-      client.ExecuteTool(request, (err: grpc.ServiceError | null, response?: T) =>
-        err ? reject(err) : resolve(response!)
+      client.ExecuteTool(
+        request,
+        { deadline: Date.now() + timeoutMs },
+        (err: grpc.ServiceError | null, response?: T) => (err ? reject(err) : resolve(response!))
       )
     ),
     timeoutMs,

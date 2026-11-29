@@ -43,10 +43,30 @@ message ExecuteToolResponse {
     OUTCOME_NOT_FOUND = 2;
     OUTCOME_AMBIGUOUS = 3;
   }
+  // Why a tool failed, for the agent to act on. `error` stays the text for logs.
+  enum ErrorCode {
+    // The tool succeeded.
+    ERROR_CODE_UNSPECIFIED = 0;
+    // A tool argument is missing or wrong.
+    ERROR_CODE_INVALID_ARGUMENT = 1;
+    // No such product, order, conversation or delivery cost.
+    ERROR_CODE_NOT_FOUND = 2;
+    // The commune is not in the commune list, or not in that wilaya.
+    ERROR_CODE_UNKNOWN_COMMUNE = 3;
+    ERROR_CODE_OUT_OF_STOCK = 4;
+    ERROR_CODE_ORDER_ALREADY_CANCELLED = 5;
+    // modifyOrder: this order does not exist or is no longer PENDING.
+    ERROR_CODE_NO_PENDING_ORDER = 6;
+    // A read tool was refused because a human owns the conversation.
+    ERROR_CODE_HUMAN_TAKEOVER = 7;
+    // The tool crashed.
+    ERROR_CODE_INTERNAL = 8;
+  }
   bool success = 1;
   Outcome outcome = 2;
   string data_json = 3;
   string error = 4;
+  ErrorCode error_code = 5;
 }
 
 message GetConversationContextRequest {

@@ -14,6 +14,8 @@ logger = logging.getLogger(__name__)
 # Not TOOLS_GRPC_ADDR: that one is back's own bind address.
 BACK_TOOLS_GRPC_ADDR = os.environ.get("BACK_TOOLS_GRPC_ADDR", "back:50051")
 INTERNAL_API_KEY = os.environ.get("INTERNAL_API_KEY", "dev-internal-key")
+# Product search calls an LLM inside back, so the limit leaves room for it.
+TOOL_TIMEOUT_SECONDS = 15
 
 _identity_var: ContextVar[dict | None] = ContextVar("tool_identity", default=None)
 _client: tuple[grpc.Channel, tool_pb2_grpc.ToolServiceStub] | None = None
@@ -85,6 +87,7 @@ def call_tool(tool_name: str, entities: dict) -> str:
                 idempotency_key=identity.get("message_id") or "",
             ),
             metadata=_auth_metadata(),
+            timeout=TOOL_TIMEOUT_SECONDS,
         )
     except grpc.RpcError as exc:
         status = exc.code()

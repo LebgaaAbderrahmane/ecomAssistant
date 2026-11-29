@@ -15,11 +15,24 @@ export interface HealthResponse {
   status: string;
 }
 
+export type AgentTrigger =
+  | 'TRIGGER_CUSTOMER_MESSAGE'
+  | 'TRIGGER_FOLLOW_UP'
+  | 'TRIGGER_ORDER_CREATED'
+  | 'TRIGGER_HANDBACK';
+
+export interface AgentSettings {
+  stallLimit?: number;
+}
+
 export interface ProcessMessageRequest {
+  // Empty when the trigger is not a customer message.
   messageId: string;
   conversationId: string;
   merchantId: string;
   customerId: string;
+  trigger: AgentTrigger;
+  settings: AgentSettings;
 }
 
 export interface ProcessMessageResponse {
@@ -33,10 +46,14 @@ export type AgentDecision =
   | 'DECISION_ESCALATE'
   | 'DECISION_UNAVAILABLE';
 
+// An event only updates the agent's Session, so it must answer fast. A customer Turn has no limit yet.
+const EVENT_DEADLINE_MS = 10_000;
+
 export interface AgentServiceClient extends grpc.Client {
   Health(request: HealthRequest, callback: grpc.requestCallback<HealthResponse>): grpc.ClientUnaryCall;
   ProcessMessage(
     request: ProcessMessageRequest,
+    options: grpc.CallOptions,
     callback: grpc.requestCallback<ProcessMessageResponse>
   ): grpc.ClientUnaryCall;
 }
@@ -112,9 +129,12 @@ export function agentProcessMessage(
     rpc: 'AgentService.ProcessMessage',
     conversationId: request.conversationId,
     messageId: request.messageId,
+    trigger: request.trigger,
   });
+  const options: grpc.CallOptions =
+    request.trigger === 'TRIGGER_CUSTOMER_MESSAGE' ? {} : { deadline: Date.now() + EVENT_DEADLINE_MS };
   return new Promise((resolve, reject) => {
-    client.ProcessMessage(request, (err, response) => {
+    client.ProcessMessage(request, options, (err, response) => {
       const ms = elapsedMs(startedAt);
       if (err) {
         const code = (err as grpc.ServiceError).code ?? 'UNKNOWN';

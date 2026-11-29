@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x14\x61gent/v1/agent.proto\x12\x16\x65\x63omassistant.agent.v1\"\x0f\n\rHealthRequest\"\x9d\x01\n\x0eHealthResponse\x12=\n\x06status\x18\x01 \x01(\x0e\x32-.ecomassistant.agent.v1.HealthResponse.Status\"L\n\x06Status\x12\x16\n\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n\x0eSTATUS_SERVING\x10\x01\x12\x16\n\x12STATUS_NOT_SERVING\x10\x02\"n\n\x15ProcessMessageRequest\x12\x12\n\nmessage_id\x18\x01 \x01(\t\x12\x17\n\x0f\x63onversation_id\x18\x02 \x01(\t\x12\x13\n\x0bmerchant_id\x18\x03 \x01(\t\x12\x13\n\x0b\x63ustomer_id\x18\x04 \x01(\t\"\x8e\x02\n\x16ProcessMessageResponse\x12I\n\x08\x64\x65\x63ision\x18\x01 \x01(\x0e\x32\x37.ecomassistant.agent.v1.ProcessMessageResponse.Decision\x12\x0c\n\x04text\x18\x02 \x01(\t\x12\x1c\n\x0f\x65scalate_reason\x18\x03 \x01(\tH\x00\x88\x01\x01\"i\n\x08\x44\x65\x63ision\x12\x18\n\x14\x44\x45\x43ISION_UNSPECIFIED\x10\x00\x12\x12\n\x0e\x44\x45\x43ISION_REPLY\x10\x01\x12\x15\n\x11\x44\x45\x43ISION_ESCALATE\x10\x02\x12\x18\n\x14\x44\x45\x43ISION_UNAVAILABLE\x10\x03\x42\x12\n\x10_escalate_reason2\xd8\x01\n\x0c\x41gentService\x12W\n\x06Health\x12%.ecomassistant.agent.v1.HealthRequest\x1a&.ecomassistant.agent.v1.HealthResponse\x12o\n\x0eProcessMessage\x12-.ecomassistant.agent.v1.ProcessMessageRequest\x1a..ecomassistant.agent.v1.ProcessMessageResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x14\x61gent/v1/agent.proto\x12\x16\x65\x63omassistant.agent.v1\"\x0f\n\rHealthRequest\"\x9d\x01\n\x0eHealthResponse\x12=\n\x06status\x18\x01 \x01(\x0e\x32-.ecomassistant.agent.v1.HealthResponse.Status\"L\n\x06Status\x12\x16\n\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n\x0eSTATUS_SERVING\x10\x01\x12\x16\n\x12STATUS_NOT_SERVING\x10\x02\"\xfa\x02\n\x15ProcessMessageRequest\x12\x12\n\nmessage_id\x18\x01 \x01(\t\x12\x17\n\x0f\x63onversation_id\x18\x02 \x01(\t\x12\x13\n\x0bmerchant_id\x18\x03 \x01(\t\x12\x13\n\x0b\x63ustomer_id\x18\x04 \x01(\t\x12\x46\n\x07trigger\x18\x05 \x01(\x0e\x32\x35.ecomassistant.agent.v1.ProcessMessageRequest.Trigger\x12\x37\n\x08settings\x18\x06 \x01(\x0b\x32%.ecomassistant.agent.v1.AgentSettings\"\x88\x01\n\x07Trigger\x12\x17\n\x13TRIGGER_UNSPECIFIED\x10\x00\x12\x1c\n\x18TRIGGER_CUSTOMER_MESSAGE\x10\x01\x12\x15\n\x11TRIGGER_FOLLOW_UP\x10\x02\x12\x19\n\x15TRIGGER_ORDER_CREATED\x10\x03\x12\x14\n\x10TRIGGER_HANDBACK\x10\x04\"9\n\rAgentSettings\x12\x18\n\x0bstall_limit\x18\x01 \x01(\x05H\x00\x88\x01\x01\x42\x0e\n\x0c_stall_limit\"\x8e\x02\n\x16ProcessMessageResponse\x12I\n\x08\x64\x65\x63ision\x18\x01 \x01(\x0e\x32\x37.ecomassistant.agent.v1.ProcessMessageResponse.Decision\x12\x0c\n\x04text\x18\x02 \x01(\t\x12\x1c\n\x0f\x65scalate_reason\x18\x03 \x01(\tH\x00\x88\x01\x01\"i\n\x08\x44\x65\x63ision\x12\x18\n\x14\x44\x45\x43ISION_UNSPECIFIED\x10\x00\x12\x12\n\x0e\x44\x45\x43ISION_REPLY\x10\x01\x12\x15\n\x11\x44\x45\x43ISION_ESCALATE\x10\x02\x12\x18\n\x14\x44\x45\x43ISION_UNAVAILABLE\x10\x03\x42\x12\n\x10_escalate_reason2\xd8\x01\n\x0c\x41gentService\x12W\n\x06Health\x12%.ecomassistant.agent.v1.HealthRequest\x1a&.ecomassistant.agent.v1.HealthResponse\x12o\n\x0eProcessMessage\x12-.ecomassistant.agent.v1.ProcessMessageRequest\x1a..ecomassistant.agent.v1.ProcessMessageResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -37,12 +37,16 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_HEALTHRESPONSE']._serialized_end=223
   _globals['_HEALTHRESPONSE_STATUS']._serialized_start=147
   _globals['_HEALTHRESPONSE_STATUS']._serialized_end=223
-  _globals['_PROCESSMESSAGEREQUEST']._serialized_start=225
-  _globals['_PROCESSMESSAGEREQUEST']._serialized_end=335
-  _globals['_PROCESSMESSAGERESPONSE']._serialized_start=338
-  _globals['_PROCESSMESSAGERESPONSE']._serialized_end=608
-  _globals['_PROCESSMESSAGERESPONSE_DECISION']._serialized_start=483
-  _globals['_PROCESSMESSAGERESPONSE_DECISION']._serialized_end=588
-  _globals['_AGENTSERVICE']._serialized_start=611
-  _globals['_AGENTSERVICE']._serialized_end=827
+  _globals['_PROCESSMESSAGEREQUEST']._serialized_start=226
+  _globals['_PROCESSMESSAGEREQUEST']._serialized_end=604
+  _globals['_PROCESSMESSAGEREQUEST_TRIGGER']._serialized_start=468
+  _globals['_PROCESSMESSAGEREQUEST_TRIGGER']._serialized_end=604
+  _globals['_AGENTSETTINGS']._serialized_start=606
+  _globals['_AGENTSETTINGS']._serialized_end=663
+  _globals['_PROCESSMESSAGERESPONSE']._serialized_start=666
+  _globals['_PROCESSMESSAGERESPONSE']._serialized_end=936
+  _globals['_PROCESSMESSAGERESPONSE_DECISION']._serialized_start=811
+  _globals['_PROCESSMESSAGERESPONSE_DECISION']._serialized_end=916
+  _globals['_AGENTSERVICE']._serialized_start=939
+  _globals['_AGENTSERVICE']._serialized_end=1155
 # @@protoc_insertion_point(module_scope)
