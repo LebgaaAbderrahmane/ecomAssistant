@@ -1,9 +1,10 @@
 from typing import assert_never
 
 from turn.core.reply import (
-    AskCodConfirm, AskKeepOrder, AskProduct, NoMatch, OrderCancelled, OrderConfirmed, ProductList, Reply,
+    AskCodConfirm, AskKeepOrder, AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment,
+    OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
 )
-from turn.core.session import Product
+from turn.core.session import CartItem, Product
 from turn.core.understood import Language
 
 # Fixed customer texts, sent when LLM 2 fails.
@@ -51,6 +52,61 @@ _ORDER_CANCELLED: dict[Language, str] = {
     "arabic": "تم إلغاء طلبك.",
 }
 
+_ASK_WHICH: dict[Language, str] = {
+    "derdja_latin": "Wach men wa7ed thab?",
+    "derdja_arabic": "واش من واحد تحب؟",
+    "french": "Lequel voulez-vous ?",
+    "arabic": "أيّ واحد تريد؟",
+}
+_CART: dict[Language, str] = {
+    "derdja_latin": "Commande ta3ek:",
+    "derdja_arabic": "الكوموند تاعك:",
+    "french": "Votre commande :",
+    "arabic": "طلبك:",
+}
+_CART_EMPTY: dict[Language, str] = {
+    "derdja_latin": "Commande ta3ek fergha.",
+    "derdja_arabic": "الكوموند تاعك فارغة.",
+    "french": "Votre commande est vide.",
+    "arabic": "طلبك فارغ.",
+}
+_OFFER_REPLACE: dict[Language, str] = {
+    "derdja_latin": "Nqedrou nab3thou ghir produit wa7ed f la commande. Tbedel {current} b {new}?",
+    "derdja_arabic": "نقدرو نبعثو غير منتوج واحد في الكوموند. تبدل {current} ب {new}؟",
+    "french": "Une commande ne peut contenir qu'un seul produit. Remplacer {current} par {new} ?",
+    "arabic": "يمكن أن يحتوي الطلب على منتج واحد فقط. هل تريد استبدال {current} بـ {new}؟",
+}
+_ASK_WILAYA: dict[Language, str] = {
+    "derdja_latin": "Men ay wilaya nta?",
+    "derdja_arabic": "من أي ولاية نتا؟",
+    "french": "Dans quelle wilaya êtes-vous ?",
+    "arabic": "في أي ولاية تقيم؟",
+}
+
+_QUANTITY_TOO_HIGH: dict[Language, str] = {
+    "derdja_latin": "Max {max} f kol commande. Ch7al thab?",
+    "derdja_arabic": "الماكس {max} في كل كوموند. شحال تحب؟",
+    "french": "Le maximum est de {max} par commande. Combien en voulez-vous ?",
+    "arabic": "الحد الأقصى هو {max} في كل طلب. كم تريد؟",
+}
+_ONE_MOMENT: dict[Language, str] = {
+    "derdja_latin": "Lahda bark, nwelilek.",
+    "derdja_arabic": "لحظة برك، نولّيلك.",
+    "french": "Un instant, je reviens vers vous.",
+    "arabic": "لحظة من فضلك، سأعود إليك.",
+}
+_HUMAN_WILL_REPLY: dict[Language, str] = {
+    "derdja_latin": "Wahed men l'boutique ghadi yjawbek dorka.",
+    "derdja_arabic": "واحد من البوتيك غادي يجاوبك دركا.",
+    "french": "Une personne de la boutique va vous répondre bientôt.",
+    "arabic": "سيرد عليك أحد موظفي المتجر قريبًا.",
+}
+
+
+def human_will_reply(language: Language) -> str:
+    """Sent when the Turn escalates. Fixed, so it works even when every LLM is down."""
+    return _HUMAN_WILL_REPLY[language]
+
 
 def _price(price: float) -> str:
     # Never :g, it prints 1.2e+06 and rounds 123456.5 to 123456.
@@ -59,6 +115,10 @@ def _price(price: float) -> str:
 
 def _line(p: Product) -> str:
     return f"- {p.name}: {_price(p.price)} {p.currency}"
+
+
+def _item(item: CartItem) -> str:
+    return f"- {item.quantity} x {item.product.name}: {_price(item.product.price * item.quantity)} {item.product.currency}"
 
 
 def template_reply(reply: Reply, language: Language) -> str:
@@ -77,5 +137,23 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _ORDER_CONFIRMED[language]
         case OrderCancelled():
             return _ORDER_CANCELLED[language]
+        case OneMoment():
+            return _ONE_MOMENT[language]
+        case AskWhich(products=products):
+            return "\n".join([_ASK_WHICH[language], *(_line(p) for p in products)])
+        case CartChanged(cart=[]):
+            return _CART_EMPTY[language]
+        case CartChanged(cart=items):
+            return "\n".join([_CART[language], *(_item(i) for i in items)])
+        case OfferReplace(current=current, new=new):
+            return _OFFER_REPLACE[language].format(current=current.name, new=new.name)
+        case AskWilaya():
+            return _ASK_WILAYA[language]
+        case QuantityTooHigh(max_quantity=max_quantity):
+            return _QUANTITY_TOO_HIGH[language].format(max=max_quantity)
         case _:
             assert_never(reply)
+
+
+def template_text(replies: list[Reply], language: Language) -> str:
+    return "\n\n".join(template_reply(reply, language) for reply in replies)

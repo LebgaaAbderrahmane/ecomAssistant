@@ -19,6 +19,7 @@ class Understood(BaseModel):
     answer: Literal["yes", "no"] | None
     cancel: bool
     wants_human: bool
+    angry: bool
     search: str | None
     question: Literal["price", "delivery", "stock", "order_status", "other"] | None
     cart_ops: list[CartOp]

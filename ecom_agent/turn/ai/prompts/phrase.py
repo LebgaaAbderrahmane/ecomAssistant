@@ -20,6 +20,12 @@ Facts by kind:
   "do we keep the order?". Say that yes keeps it and no cancels it. Never ask "do you want to cancel?".
 - order_confirmed: the customer's order is confirmed and will be shipped. Thank them.
 - order_cancelled: the customer's order is cancelled. Say it plainly.
+- ask_which: the customer wants one of these products but we don't know which. List them and ask which one.
+- cart_changed: the customer's order now holds these products and quantities (empty = nothing). Show it.
+- offer_replace: an order can hold one product only. Ask if they want to replace "current" with "new".
+- ask_wilaya: ask the customer for their wilaya (the delivery province).
+- quantity_too_high: more than "max_quantity" of one product was asked. The order did not change. Say the maximum
+  and ask how many they want.
 """
 
 

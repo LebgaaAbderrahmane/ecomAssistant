@@ -74,3 +74,6 @@ _Avoid_: request, job
 **Stalled Turn**:
 A Turn where the customer gave the Draft nothing new. A Turn that adds anything resets the count.
 _Avoid_: failed attempt
+
+**Failed Turn**:
+A Turn where a model or a tool failed, or the time ran out. The customer gets a "one moment" text. 3 in a row make an Escalation. A Turn that works resets the count.
