@@ -83,7 +83,7 @@ flowchart LR
 Notes:
 - `back` also calls Gemini. It uses it for voice transcription, image captions, and two catalog tools (`searchProducts`, `suggestProducts`).
 - The agent reads Postgres directly, but only one table of `back` (`Message`), with raw SQL (`ecom_agent/db.py`).
-- The agent also writes its own notes (flows, drafts) to Postgres, in a separate schema named `agent` (`ecom_agent/notes_store.py`). Keep it out of `public`: `back` runs `prisma db push` at every start and drops any table in `public` that is not in the Prisma schema (checked).
+- The agent also writes its own notes (flows, drafts) to Postgres, in a separate schema named `agent` (`ecom_agent/notes_store.py`). Keep it out of `public`: `back` runs `prisma db push` at every start and drops any table in `public` that is not in the Prisma schema (checked). The new agent in `turn/` keeps its Sessions in the same schema (see 6.8).
 - The agent does not call `openwa`. Only `back` talks to WhatsApp.
 
 ---
@@ -506,11 +506,14 @@ Code around the nodes:
 
 ADR 0007, spec #124. Built beside the graph. `server.py` does not call it yet.
 
-- `turn/run.py`: `run_turn(TurnInput, deps) -> TurnOutput` is the only entry point. `TurnDeps` holds the session store, the `back` tools and the two models. Tests pass fakes there. `run.py` holds no rules. It feeds the first event (LLM 1's `Understood`) to `transition()`, runs each effect, and feeds each tool result back as a new event (for example `SearchResult`). It keeps every `Say` reply in a list, then LLM 2 phrases them all in one call. A Turn runs at most `MAX_STEPS` (2) tool calls; one more raises `TooManySteps`.
-- `turn/core/`: pure models and rules. `Session` (state, language, shown products), the `State` enum (5 states), `Understood` (LLM 1 output), the reply kinds, and `transition(session, event) -> (session, effects)`. `Event = Understood | SearchResult`; `Effect = SearchProducts | Say`. `transition()` picks one handler per state first; only `browsing` has rules today, the other states raise `NotImplementedError`. `core/` may import only `pydantic`, `typing`, `enum`, `dataclasses`, `decimal` and `turn.core` (`tests/agent_turn/test_layers.py` checks it).
+- `turn/run.py`: `run_turn(TurnInput, deps) -> TurnOutput` is the only entry point. `TurnDeps` holds the session store, the `back` tools, the turn guard and the two models. Tests pass fakes there. Without `deps`, the store and the guard live in RAM. `run.py` holds no rules. It feeds the first event (LLM 1's `Understood`) to `transition()`, runs each effect in order, and feeds each tool result straight back as a new event (for example `SearchResult`). It keeps every `Say` reply in a list, then LLM 2 phrases them all in one call. A Turn runs at most `MAX_STEPS` (2) tool calls; one more raises `TooManySteps`.
+- `turn/core/`: pure models and rules. `Session` (state, language, shown products), the `State` enum (5 states), `Understood` (LLM 1 output), the reply kinds, and `transition(session, event) -> (session, effects)`. `Event = Understood | SearchResult`; `Effect = ToolCall | Say`, where `SearchProducts` is the only `ToolCall` today. `READ_EFFECTS` lists the tool calls that only read; any other tool call counts as a write. `transition()` picks one handler per state first; only `browsing` has rules today, the other states raise `NotImplementedError`. `core/` may import only `pydantic`, `typing`, `enum`, `dataclasses`, `decimal` and `turn.core` (`tests/agent_turn/test_layers.py` checks it).
 - `turn/ai/`: `understand()` (LLM 1, strict JSON schema output) and `phrase()` (LLM 2) with Pydantic AI. The model is Gemini (`gemini-3.1-flash-lite`) with Groq (`openai/gpt-oss-120b`) as the fallback. A provider without an API key is skipped. If LLM 2 fails, `phrase()` sends fixed template texts. Prompts and templates live in `turn/ai/prompts/`.
   - `turn/` does not read `LLM_PROVIDER`, `GEMINI_MODEL`, `GROQ_MODEL` or `LLM_TIMEOUT_SECONDS` yet. The model names are fixed in `turn/ai/models.py`, and there is no model timeout. Only the API keys are read.
-- `turn/infra/`: `BackTools` wraps the old gRPC client (`tools/grpc.py`). `InMemorySessionStore` keeps Sessions in RAM until the Postgres store lands (#127).
+- `turn/infra/`: `BackTools` wraps the old gRPC client (`tools/grpc.py`). There are two session stores with the same interface (`load`, `save`): `PostgresSessionStore` and `InMemorySessionStore` (tests, no database).
+  - `PostgresSessionStore` keeps one JSONB row per Conversation in `agent.sessions` (`conversation_id`, `session`, `updated_at`). It creates the schema and the table with `CREATE ... IF NOT EXISTS` when it starts. It opens one short connection per call. A new field on `Session` needs a default value, so old rows still load.
+- **One Turn at a time.** `run_turn()` runs the whole Turn inside `TurnGuard.run_once` (see 6.2.1), so a repeated message gets its first reply and does not run again. It raises `TurnBusy` when the lock is not free in time. The caller must not wrap `run_turn()` in a second `run_once`: it would wait for its own lock.
+- **When the Session is saved.** It is loaded at the start of the Turn. It is saved right after the result of every write, and once more before LLM 2 phrases the reply. A Turn that fails after only reads leaves the Session as it was.
 - Today it handles one path: a product question in `browsing`. LLM 1 reads the message, code runs `searchProducts`, LLM 2 writes the reply. The Session stays in `browsing` and remembers the shown products.
 
 ---
@@ -786,7 +789,7 @@ Weak (details in the report):
     The Draft tests run the real graph with a scripted LLM and the fake shop from the evals.
     They need no key and no network. They switch LangSmith tracing off, even when `.env` turns it on. Files in `tests/golden/` hold the exact text the Draft sends to the LLM;
     rewrite them with `UPDATE_GOLDEN=1 pytest` only when that text should change.
-    The retry tests (`test_turn_guard.py`, `test_server_retry.py`, `test_retry_settings.py`) need no database. The Postgres lock cases in `test_turn_guard.py` are skipped unless `TEST_DATABASE_URL` is set. They only call `pg_advisory_lock` and create no table.
+    The retry tests (`test_turn_guard.py`, `test_server_retry.py`, `test_retry_settings.py`) need no database. The Postgres lock cases in `test_turn_guard.py` are skipped unless `TEST_DATABASE_URL` is set. They only call `pg_advisory_lock` and create no table. The Postgres cases in `tests/agent_turn/test_session_saving.py` need the same variable. They create `agent.sessions` and leave their rows there, so use a test database.
   - The evals run test conversations through the graph with a fake shop instead
     of `back` (they swap `tools.registry.call_tool`), then score each case with
     code-only checks as a LangSmith experiment. They keep the notes in RAM, so
