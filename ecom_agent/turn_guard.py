@@ -28,6 +28,8 @@ class TurnBusy(RuntimeError):
 class TurnResult:
     escalate: bool
     text: str = ""
+    # Why the new agent escalated. The old graph leaves it empty.
+    reason: str = ""
 
 
 class TurnGuard:
@@ -94,11 +96,13 @@ class TurnGuard:
         item = self._store.get((RESULTS, conversation_id), message_id)
         if item is None:
             return None
-        return TurnResult(escalate=bool(item.value["escalate"]), text=item.value.get("text", ""))
+        return TurnResult(
+            escalate=bool(item.value["escalate"]), text=item.value.get("text", ""), reason=item.value.get("reason", ""),
+        )
 
     def _save(self, conversation_id: str, message_id: str, result: TurnResult) -> None:
         self._store.put(
             (RESULTS, conversation_id),
             message_id,
-            {"escalate": result.escalate, "text": result.text},
+            {"escalate": result.escalate, "text": result.text, "reason": result.reason},
         )

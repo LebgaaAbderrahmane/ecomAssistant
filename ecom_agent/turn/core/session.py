@@ -38,6 +38,8 @@ class Session(BaseModel):
     state: State = State.BROWSING
     language: Language = "derdja_latin"
     shown_products: list[Product] = []
+    # Failed Turns in a row. A good Turn sets it back to 0.
+    failed_turns: int = 0
     draft: Draft | None = None
     # Counts Drafts so each Draft id is new. The Draft id is the createOrder idempotency key.
     drafts_opened: int = 0

@@ -63,8 +63,8 @@ def get_identity() -> dict | None:
     return _identity_var.get()
 
 
-def call_tool(tool_name: str, entities: dict) -> str:
-    """Returns back's data as a JSON string.
+def call_tool(tool_name: str, entities: dict, timeout: float = TOOL_TIMEOUT_SECONDS) -> str:
+    """Returns back's data as a JSON string. timeout is capped at TOOL_TIMEOUT_SECONDS.
 
     Soft failures (e.g. NOT_FOUND) come back as JSON with outcome and error.
     Hard gRPC failures raise ToolCallError.
@@ -87,7 +87,7 @@ def call_tool(tool_name: str, entities: dict) -> str:
                 idempotency_key=identity.get("message_id") or "",
             ),
             metadata=_auth_metadata(),
-            timeout=TOOL_TIMEOUT_SECONDS,
+            timeout=min(timeout, TOOL_TIMEOUT_SECONDS),
         )
     except grpc.RpcError as exc:
         status = exc.code()

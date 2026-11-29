@@ -43,14 +43,22 @@ const callOptions = async (trigger: AgentTrigger) => {
 };
 
 describe('agentProcessMessage deadline', () => {
-  for (const trigger of ['TRIGGER_ORDER_CREATED', 'TRIGGER_HANDBACK', 'TRIGGER_FOLLOW_UP'] as const) {
-    it(`${trigger} waits 10 s`, async () => {
+  const waits = [
+    // The old graph can wait 60 s for the turn lock and then run. #136 lowers this to 12 s.
+    ['TRIGGER_CUSTOMER_MESSAGE', 90_000],
+    ['TRIGGER_ORDER_CREATED', 10_000],
+    ['TRIGGER_HANDBACK', 10_000],
+    ['TRIGGER_FOLLOW_UP', 10_000],
+  ] as const;
+
+  for (const [trigger, waitMs] of waits) {
+    it(`${trigger} waits ${waitMs / 1000} s`, async () => {
       const before = Date.now();
 
       const { deadline } = await callOptions(trigger);
 
-      assert.ok(typeof deadline === 'number', 'an event call needs a deadline');
-      assert.ok(deadline >= before + 10_000 && deadline <= Date.now() + 10_000);
+      assert.ok(typeof deadline === 'number', 'the call needs a deadline');
+      assert.ok(deadline >= before + waitMs && deadline <= Date.now() + waitMs);
     });
   }
 });

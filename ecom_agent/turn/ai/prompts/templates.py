@@ -1,6 +1,9 @@
 from typing import assert_never
 
-from turn.core.reply import AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, ProductList, Reply
+from turn.core.reply import (
+    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment, ProductList, QuantityTooHigh,
+    Reply,
+)
 from turn.core.session import CartItem, Product
 from turn.core.understood import Language
 
@@ -56,6 +59,30 @@ _ASK_WILAYA: dict[Language, str] = {
     "arabic": "في أي ولاية تقيم؟",
 }
 
+_QUANTITY_TOO_HIGH: dict[Language, str] = {
+    "derdja_latin": "Max {max} f kol commande. Ch7al thab?",
+    "derdja_arabic": "الماكس {max} في كل كوموند. شحال تحب؟",
+    "french": "Le maximum est de {max} par commande. Combien en voulez-vous ?",
+    "arabic": "الحد الأقصى هو {max} في كل طلب. كم تريد؟",
+}
+_ONE_MOMENT: dict[Language, str] = {
+    "derdja_latin": "Lahda bark, nwelilek.",
+    "derdja_arabic": "لحظة برك، نولّيلك.",
+    "french": "Un instant, je reviens vers vous.",
+    "arabic": "لحظة من فضلك، سأعود إليك.",
+}
+_HUMAN_WILL_REPLY: dict[Language, str] = {
+    "derdja_latin": "Wahed men l'boutique ghadi yjawbek dorka.",
+    "derdja_arabic": "واحد من البوتيك غادي يجاوبك دركا.",
+    "french": "Une personne de la boutique va vous répondre bientôt.",
+    "arabic": "سيرد عليك أحد موظفي المتجر قريبًا.",
+}
+
+
+def human_will_reply(language: Language) -> str:
+    """Sent when the Turn escalates. Fixed, so it works even when every LLM is down."""
+    return _HUMAN_WILL_REPLY[language]
+
 
 def _price(price: float) -> str:
     # Never :g, it prints 1.2e+06 and rounds 123456.5 to 123456.
@@ -78,6 +105,8 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _NO_MATCH[language].format(query=query)
         case AskProduct():
             return _ASK_PRODUCT[language]
+        case OneMoment():
+            return _ONE_MOMENT[language]
         case AskWhich(products=products):
             return "\n".join([_ASK_WHICH[language], *(_line(p) for p in products)])
         case CartChanged(cart=[]):
@@ -88,5 +117,11 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _OFFER_REPLACE[language].format(current=current.name, new=new.name)
         case AskWilaya():
             return _ASK_WILAYA[language]
+        case QuantityTooHigh(max_quantity=max_quantity):
+            return _QUANTITY_TOO_HIGH[language].format(max=max_quantity)
         case _:
             assert_never(reply)
+
+
+def template_text(replies: list[Reply], language: Language) -> str:
+    return "\n\n".join(template_reply(reply, language) for reply in replies)

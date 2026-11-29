@@ -2,8 +2,11 @@ from typing import get_args
 
 import pytest
 
-from turn.ai.prompts.templates import template_reply
-from turn.core.reply import AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, ProductList, Reply
+from turn.ai.prompts.templates import human_will_reply, template_reply
+from turn.core.reply import (
+    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment, ProductList, QuantityTooHigh,
+    Reply,
+)
 from turn.core.session import CartItem, Product
 from turn.core.understood import Language
 
@@ -14,10 +17,12 @@ ONE_OF_EACH = {
     ProductList: ProductList(query="Nike", products=[NIKE]),
     NoMatch: NoMatch(query="iPhone"),
     AskProduct: AskProduct(),
+    OneMoment: OneMoment(),
     AskWhich: AskWhich(products=[NIKE, WATCH]),
     CartChanged: CartChanged(cart=[CartItem(product=NIKE, quantity=2)]),
     OfferReplace: OfferReplace(current=NIKE, new=WATCH),
     AskWilaya: AskWilaya(),
+    QuantityTooHigh: QuantityTooHigh(max_quantity=20),
 }
 
 
@@ -29,6 +34,11 @@ def test_every_reply_kind_has_a_sample():
 @pytest.mark.parametrize("reply", ONE_OF_EACH.values(), ids=lambda r: r.kind)
 def test_every_reply_kind_has_a_text_in_every_language(reply, language):
     assert template_reply(reply, language).strip()
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_escalation_text_exists_in_every_language(language):
+    assert human_will_reply(language).strip()
 
 
 @pytest.mark.parametrize("language", get_args(Language))
@@ -47,3 +57,8 @@ def test_the_replace_offer_names_both_products():
 
     assert "Nike Air Max" in text
     assert "Montre Casio" in text
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_the_quantity_text_names_the_max(language):
+    assert "20" in template_reply(QuantityTooHigh(max_quantity=20), language)

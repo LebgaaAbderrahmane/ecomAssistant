@@ -22,6 +22,12 @@ class AskProduct(BaseModel):
     kind: Literal["ask_product"] = "ask_product"
 
 
+class OneMoment(BaseModel):
+    """The Turn failed. Always the fixed text, never phrased by LLM 2."""
+
+    kind: Literal["one_moment"] = "one_moment"
+
+
 class CartChanged(BaseModel):
     kind: Literal["cart_changed"] = "cart_changed"
     cart: list[CartItem]
@@ -46,4 +52,14 @@ class AskWilaya(BaseModel):
     kind: Literal["ask_wilaya"] = "ask_wilaya"
 
 
-Reply = ProductList | NoMatch | AskProduct | AskWhich | CartChanged | OfferReplace | AskWilaya
+class QuantityTooHigh(BaseModel):
+    """More than max_quantity of one product. The Cart did not change. Ask how many they want."""
+
+    kind: Literal["quantity_too_high"] = "quantity_too_high"
+    max_quantity: int
+
+
+Reply = (
+    ProductList | NoMatch | AskProduct | AskWhich | CartChanged | OfferReplace | AskWilaya | QuantityTooHigh
+    | OneMoment
+)

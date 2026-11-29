@@ -1,10 +1,16 @@
 from dataclasses import dataclass
-from typing import assert_never
+from typing import Literal, assert_never
 
 from turn.core import cart
-from turn.core.reply import AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, ProductList, Reply
+from turn.core.reply import (
+    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment, ProductList, QuantityTooHigh,
+    Reply,
+)
 from turn.core.session import CartItem, Product, Session, State
 from turn.core.understood import CartOp, Understood
+
+# Failed Turns in a row before the agent escalates with "stuck".
+MAX_FAILED_TURNS = 3
 
 # Effects: what run_turn must do next.
 
@@ -21,8 +27,18 @@ class Say:
     reply: Reply
 
 
+EscalationReason = Literal["refund", "angry", "asked_human", "stuck"]
+
+
+@dataclass(frozen=True)
+class Escalate:
+    """Hand the Conversation to a human. It ends the Turn: other effects are dropped."""
+
+    reason: EscalationReason
+
+
 ToolCall = SearchProducts
-Effect = ToolCall | Say
+Effect = ToolCall | Say | Escalate
 
 # Tool calls that only read from back. Any other tool call is a write: run_turn saves the Session after it.
 READ_EFFECTS: tuple[type[ToolCall], ...] = (SearchProducts,)
@@ -36,12 +52,26 @@ class SearchResult:
     products: list[Product]
 
 
-Event = Understood | SearchResult
+@dataclass(frozen=True)
+class TurnFailed:
+    """An LLM, a tool or the Turn budget failed. Sent with the Session from before the Turn."""
+
+
+Event = Understood | SearchResult | TurnFailed
 
 
 def transition(session: Session, event: Event) -> tuple[Session, list[Effect]]:
     """Pure: returns a new Session and the effects to run. Never touches the DB, an LLM or gRPC."""
     session = session.model_copy(deep=True)
+    match event:
+        case TurnFailed():
+            return _failed(session)
+        case Understood():
+            session.failed_turns = 0
+            reason = _human_needed(event)
+            if reason:
+                session.language = event.language
+                return session, [Escalate(reason=reason)]
     match session.state:
         case State.BROWSING | State.COLLECTING:
             return session, _shopping(session, event)
@@ -51,7 +81,23 @@ def transition(session: Session, event: Event) -> tuple[Session, list[Effect]]:
             assert_never(session.state)
 
 
-def _shopping(session: Session, event: Event) -> list[Effect]:
+def _human_needed(heard: Understood) -> EscalationReason | None:
+    if heard.wants_human:
+        return "asked_human"
+    if heard.angry:
+        return "angry"
+    return None
+
+
+def _failed(session: Session) -> tuple[Session, list[Effect]]:
+    session.failed_turns += 1
+    if session.failed_turns >= MAX_FAILED_TURNS:
+        session.failed_turns = 0
+        return session, [Escalate(reason="stuck")]
+    return session, [Say(reply=OneMoment())]
+
+
+def _shopping(session: Session, event: Understood | SearchResult) -> list[Effect]:
     """browsing and collecting share the rules: a side question in collecting is a browsing question."""
     match event:
         case Understood():
@@ -116,17 +162,18 @@ def _change_item(session: Session, op: CartOp) -> list[Effect]:
         return [_ask_which(item.candidates)]
     if op.op == "remove":
         cart.remove(draft, item)
-    elif op.quantity is not None:
-        cart.set_quantity(draft, item, op.quantity)
+    elif op.quantity is not None and not cart.set_quantity(draft, item, op.quantity):
+        return [_too_high()]
     return []
 
 
 def _apply(session: Session, op: CartOp, product: Product) -> list[Effect]:
-    if op.op == "replace":
-        cart.replace(session, product, op.quantity)
-    else:
-        cart.add(session, product, op.quantity)
-    return []
+    change = cart.replace if op.op == "replace" else cart.add
+    return [] if change(session, product, op.quantity) else [_too_high()]
+
+
+def _too_high() -> Say:
+    return Say(reply=QuantityTooHigh(max_quantity=cart.MAX_QUANTITY))
 
 
 def _ask_which(candidates: list[Product]) -> Say:
@@ -153,7 +200,7 @@ def _finish(session: Session, before: list[CartItem], effects: list[Effect]) -> 
 
 
 # Replies that already ask the customer something. A Turn asks one question at most.
-_QUESTIONS = (AskProduct, AskWhich, AskWilaya, OfferReplace, NoMatch)
+_QUESTIONS = (AskProduct, AskWhich, AskWilaya, OfferReplace, NoMatch, QuantityTooHigh)
 
 
 def _is_question(effect: Effect) -> bool:
