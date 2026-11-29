@@ -1,10 +1,15 @@
+import os
+import uuid
+
 import pytest
+from langgraph.store.memory import InMemoryStore
 from pydantic_ai import models
 
 from evals import fake_tools
 from turn.infra.back import BackTools
 from turn.infra.session_store import InMemorySessionStore
 from turn.run import TurnDeps
+from turn_guard import TurnGuard
 
 from .helpers import FakeClock, FakeLLM
 
@@ -20,6 +25,20 @@ def shop():
 
 
 @pytest.fixture
+def postgres_url() -> str:
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("TEST_DATABASE_URL is not set")
+    return url
+
+
+@pytest.fixture
+def conversation_id() -> str:
+    """A new Conversation for each test, because rows stay in the test database."""
+    return uuid.uuid4().hex
+
+
+@pytest.fixture
 def store() -> InMemorySessionStore:
     return InMemorySessionStore()
 
@@ -29,17 +48,23 @@ def clock() -> FakeClock:
     return FakeClock()
 
 
+@pytest.fixture
+def guard() -> TurnGuard:
+    return TurnGuard(InMemoryStore())
+
+
 def _models(llms: FakeLLM | list[FakeLLM]) -> list:
     """One fake, or a main fake and its fallbacks."""
     return [llm.model for llm in (llms if isinstance(llms, list) else [llms])]
 
 
 @pytest.fixture
-def make_deps(shop, store, clock):
+def make_deps(shop, store, guard, clock):
     def make(llm1: FakeLLM | list[FakeLLM], llm2: FakeLLM | list[FakeLLM]) -> TurnDeps:
         return TurnDeps(
             store=store,
             tools=BackTools(call_tool=shop.fake_call_tool),
+            guard=guard,
             understand_models=_models(llm1),
             phrase_models=_models(llm2),
             clock=clock,

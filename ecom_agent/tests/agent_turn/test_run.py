@@ -80,9 +80,9 @@ def test_tools_run_for_this_conversation(make_deps, shop):
     deps = make_deps(understands(search="Nike"), phrases("..."))
     deps.tools = BackTools(call_tool=call_tool)
 
-    run_turn(customer_says("3andkom Nike?", conversation_id="c9"), deps)
+    run_turn(customer_says("3andkom Nike?", conversation_id="c9", message_id="m9"), deps)
 
-    assert seen == [{"conversation_id": "c9", "merchant_id": "shop1", "customer_id": "cust1", "message_id": "m1"}]
+    assert seen == [{"conversation_id": "c9", "merchant_id": "shop1", "customer_id": "cust1", "message_id": "m9"}]
 
 
 def test_every_reply_of_the_turn_reaches_llm2(make_deps, monkeypatch):

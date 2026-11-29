@@ -1,4 +1,5 @@
 import json
+from itertools import count
 
 import anyio
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
@@ -49,7 +50,8 @@ class FakeLLM:
             await anyio.sleep(self.sleeps)
         if isinstance(self.answer, Exception):
             raise self.answer
-        return ModelResponse(parts=[TextPart(content=self.answer)])
+        answer = self.answer() if callable(self.answer) else self.answer
+        return ModelResponse(parts=[TextPart(content=answer)])
 
 
 def understands(**fields) -> FakeLLM:
@@ -64,7 +66,12 @@ def down() -> FakeLLM:
     return FakeLLM(RuntimeError("model down"))
 
 
-def customer_says(text: str, conversation_id: str = "c1") -> TurnInput:
+_message_numbers = count(1)
+
+
+def customer_says(text: str, conversation_id: str = "c1", message_id: str | None = None) -> TurnInput:
+    """A new message every time. Pass message_id to send the same message again."""
     return TurnInput(
-        conversation_id=conversation_id, message_id="m1", merchant_id="shop1", customer_id="cust1", text=text,
+        conversation_id=conversation_id, message_id=message_id or f"m{next(_message_numbers)}",
+        merchant_id="shop1", customer_id="cust1", text=text,
     )

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from functools import cache
 from typing import assert_never
 
+from langgraph.store.memory import InMemoryStore
 from pydantic_ai.models import Model
 
 from turn.ai.budget import BudgetSpent, TurnBudget, budgeted
@@ -16,11 +17,13 @@ from turn.ai.understand import understand
 from turn.core.reply import Reply
 from turn.core.session import Session
 from turn.core.transition import (
-    Escalate, EscalationReason, Event, Say, SearchProducts, SearchResult, ToolEffect, TurnFailed, transition,
+    READ_EFFECTS, Escalate, EscalationReason, Event, Say, SearchProducts, SearchResult, ToolCall, TurnFailed,
+    transition,
 )
 from turn.core.understood import Language
 from turn.infra.back import BackTools, ToolFailed
 from turn.infra.session_store import InMemorySessionStore, SessionStore
+from turn_guard import TurnGuard, TurnResult
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +58,7 @@ class TurnDeps:
 
     store: SessionStore
     tools: BackTools
+    guard: TurnGuard
     understand_models: Sequence[Model] | None = None
     phrase_models: Sequence[Model] | None = None
     clock: Callable[[], float] = time.monotonic
@@ -62,12 +66,23 @@ class TurnDeps:
 
 @cache
 def _default_deps() -> TurnDeps:
-    return TurnDeps(store=InMemorySessionStore(), tools=BackTools())
+    return TurnDeps(store=InMemorySessionStore(), tools=BackTools(), guard=TurnGuard(InMemoryStore()))
 
 
 def run_turn(turn: TurnInput, deps: TurnDeps | None = None) -> TurnOutput:
-    """The only entry point of the new agent: one customer message in, one reply out. Failures end in the fixed text."""
+    """The only entry point of the new agent: one customer message in, one reply out.
+
+    One Turn per Conversation runs at a time, and a repeated message gets its first reply.
+    A model, tool or budget failure ends in a fixed text. TurnBusy (another Turn of this Conversation does not
+    end in time) and a database error raise, so back sends the message again.
+    """
     deps = deps or _default_deps()
+    result = deps.guard.run_once(turn.conversation_id, turn.message_id, lambda: _run_one(turn, deps))
+    return TurnOutput(reply=result.text, escalation=result.reason or None)
+
+
+def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
+    # The time starts here: waiting for the Turn before this one is not a failure of this one.
     budget = TurnBudget(deps.clock)
     before = deps.store.load(turn.conversation_id)
     with deps.tools.for_turn(
@@ -81,63 +96,70 @@ def run_turn(turn: TurnInput, deps: TurnDeps | None = None) -> TurnOutput:
         except Exception:
             # Every model failed, gave no valid answer, or the budget ran out. Provider errors have many types.
             logger.warning("LLM 1 failed for conversation=%s", turn.conversation_id, exc_info=True)
-            return _fail(before, None, deps, budget)
+            return _fail(turn.conversation_id, before, None, deps, budget)
         try:
             session, replies, escalation = _run_effects(before, understood, deps, budget)
         except (ToolFailed, TooManySteps, BudgetSpent):
             logger.warning("tool step failed for conversation=%s", turn.conversation_id, exc_info=True)
-            return _fail(before, understood.language, deps, budget)
+            return _fail(turn.conversation_id, before, understood.language, deps, budget)
     deps.store.save(session)
     if escalation:
         return _escalated(escalation, session.language)
     if not replies:
         raise RuntimeError("transition gave no reply")
     model = budgeted(deps.phrase_models or default_models(), budget)
-    return TurnOutput(reply=phrase(replies, session.language, model))
+    return TurnResult(escalate=False, text=phrase(replies, session.language, model))
 
 
-def _fail(before: Session, language: Language | None, deps: TurnDeps, budget: TurnBudget) -> TurnOutput:
-    """A failed Turn keeps the Session from before it; only the failure count moves.
+def _fail(
+    conversation_id: str, before: Session, language: Language | None, deps: TurnDeps, budget: TurnBudget,
+) -> TurnResult:
+    """A failed Turn keeps the last saved Session: from before the Turn, or from after its last write.
 
-    language is what LLM 1 read in this Turn. It picks the fixed text and is not saved.
+    Only the failure count moves. language is what LLM 1 read in this Turn: it picks the fixed text, unsaved.
     """
-    session, replies, escalation = _run_effects(before, TurnFailed(), deps, budget)
+    saved = deps.store.load(conversation_id).model_copy(update={"failed_turns": before.failed_turns})
+    session, replies, escalation = _run_effects(saved, TurnFailed(), deps, budget)
     deps.store.save(session)
     language = language or session.language
     if escalation:
         return _escalated(escalation, language)
-    return TurnOutput(reply=template_text(replies, language))
+    return TurnResult(escalate=False, text=template_text(replies, language))
 
 
-def _escalated(reason: EscalationReason, language: Language) -> TurnOutput:
-    return TurnOutput(reply=human_will_reply(language), escalation=reason)
+def _escalated(reason: EscalationReason, language: Language) -> TurnResult:
+    return TurnResult(escalate=True, text=human_will_reply(language), reason=reason)
 
 
 def _run_effects(
     session: Session, first: Event, deps: TurnDeps, budget: TurnBudget,
 ) -> tuple[Session, list[Reply], EscalationReason | None]:
-    """Feed events to transition, run its effects, and feed each tool result back as a new event."""
-    events: deque[Event] = deque([first])
+    """Run the effects of transition in order, and feed each tool result straight back to it."""
+    session, effects = transition(session, first)
+    pending = deque(effects)
     replies: list[Reply] = []
     steps = 0
-    while events:
-        session, effects = transition(session, events.popleft())
-        for effect in effects:
-            match effect:
-                case Say(reply=reply):
-                    replies.append(reply)
-                case Escalate(reason=reason):
-                    return session, [], reason
-                case _:
-                    # Every other effect is a tool call. This is the one place that counts them.
-                    steps += 1
-                    if steps > MAX_STEPS:
-                        raise TooManySteps(f"more than {MAX_STEPS} tool calls in one Turn")
-                    events.append(_call_tool(effect, deps.tools, budget))
+    while pending:
+        effect = pending.popleft()
+        match effect:
+            case Say(reply=reply):
+                replies.append(reply)
+            case Escalate(reason=reason):
+                return session, [], reason
+            case _:
+                # Every other effect is a tool call. This is the one place that counts them.
+                steps += 1
+                if steps > MAX_STEPS:
+                    raise TooManySteps(f"more than {MAX_STEPS} tool calls in one Turn")
+                session, effects = transition(session, _call_tool(effect, deps.tools, budget))
+                if not isinstance(effect, READ_EFFECTS):
+                    # Saved now, so a later failure cannot make the Session forget what back already did.
+                    deps.store.save(session)
+                pending.extend(effects)
     return session, replies, None
 
 
-def _call_tool(effect: ToolEffect, tools: BackTools, budget: TurnBudget) -> Event:
+def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
     timeout = budget.seconds_left()
     match effect:
         case SearchProducts(query=query):

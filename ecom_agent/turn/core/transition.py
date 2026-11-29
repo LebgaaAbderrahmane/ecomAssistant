@@ -47,9 +47,11 @@ class Escalate:
     reason: EscalationReason
 
 
-# Effects that call a tool. Each one counts as a step of the Turn.
-ToolEffect = SearchProducts
-Effect = ToolEffect | Say | Escalate
+ToolCall = SearchProducts
+Effect = ToolCall | Say | Escalate
+
+# Tool calls that only read from back. Any other tool call is a write: run_turn saves the Session after it.
+READ_EFFECTS: tuple[type[ToolCall], ...] = (SearchProducts,)
 
 
 def transition(session: Session, event: Event) -> tuple[Session, list[Effect]]:
