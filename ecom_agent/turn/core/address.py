@@ -68,8 +68,9 @@ def next_reply(address: DeliveryAddress) -> Reply:
 
 
 def _only_in_street(number: int, street: str, text: str) -> bool:
-    in_street = _count(_NUMBER, street, number)
-    return in_street > 0 and _count(_LONE_NUMBER, text, number) <= in_street
+    if not _count(_NUMBER, street, number):
+        return False
+    return _count(_LONE_NUMBER, text, number) <= _count(_LONE_NUMBER, street, number)
 
 
 def _count(pattern: re.Pattern[str], text: str, number: int) -> int:

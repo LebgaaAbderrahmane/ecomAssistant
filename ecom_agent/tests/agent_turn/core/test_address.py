@@ -182,13 +182,16 @@ def op(kind: str, product: str | None = None, position: int | None = None, quant
         ("dir 3, cité 200 logements", "cité 200 logements", op("set_qty", quantity=3), [op("set_qty", quantity=3)]),
         ("2 Nike, bâtiment 2", "bâtiment 2", op("add", "Nike", quantity=2), [op("add", "Nike", quantity=2)]),
         ("cité 200 logements, zouj", "cité 200 logements", op("set_qty", quantity=2), [op("set_qty", quantity=2)]),
+        ("2ème étage", "2ème étage", op("set_qty", quantity=2), []),
+        ("2 Nike, 2ème étage", "2ème étage", op("add", "Nike", quantity=2), [op("add", "Nike", quantity=2)]),
         ("na7i Nike, rue 2", "rue 2", op("remove", "Nike"), [op("remove", "Nike")]),
         ("dir 3", None, op("set_qty", quantity=3), [op("set_qty", quantity=3)]),
     ],
     ids=[
         "street-only", "street-with-a-small-number", "add-from-the-street", "derdja-digit-in-a-word",
         "arabic-glued-number", "arabic-digits", "named-product-keeps-no-quantity", "position-keeps-no-quantity",
-        "other-number", "same-number-twice", "number-as-a-word", "no-quantity", "no-street",
+        "other-number", "same-number-twice", "number-as-a-word", "ordinal-in-the-street",
+        "ordinal-in-the-street-and-a-quantity", "no-quantity", "no-street",
     ],
 )
 def test_a_number_inside_a_street_is_not_a_quantity(text, street, read, kept):
