@@ -16,3 +16,7 @@ OpenWA/.env.generated
 OpenWA/.wwebjs_cache/
 screenshots/
 uploads/
+
+.claude/reports/
+CLAUDE.local.md
+graphify-out/

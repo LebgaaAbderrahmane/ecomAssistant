@@ -30,6 +30,7 @@ How the system works is in [architecture.md](architecture.md).
 
 ### Next
 
+- [ ] **Rebuild the agent as a code-owned workflow.** Code owns the order and every write; the LLM only reads the message and writes the reply. See ADR 0007 and issue #124.
 - [ ] **Speak the customer's language.** Detect Derdja, French or Arabic and answer in the same one.
 - [ ] **Use the merchant's settings.** Use the shop name, the tone (formal or friendly) and the default language.
 - [ ] **Follow-up messages.** If the customer does not answer, the agent writes a reminder in the customer's language. The scheduler that sends them (2h, 24h, 48h) is in the Software list.
