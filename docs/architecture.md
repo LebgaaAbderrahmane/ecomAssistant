@@ -385,7 +385,7 @@ The merchant's reply does not change the agent: it is not enqueued and it does n
 
 ### 6.1 Stack
 
-Python 3.12, LangGraph 1.2, LangChain, `langchain-groq`, `langchain-google-genai`, gRPC (`grpcio` 1.66), `psycopg` 3, pydantic 2. `pydantic-ai-slim` (Google and Groq extras) is installed for the new agent (ADR 0007). No code uses it yet.
+Python 3.12, LangGraph 1.2, LangChain, `langchain-groq`, `langchain-google-genai`, gRPC (`grpcio` 1.66), `psycopg` 3, pydantic 2. `pydantic-ai-slim` (Google and Groq extras) is used by the new agent in `turn/` (ADR 0007, see 6.8).
 The Docker image runs as a non-root user. `entrypoint.sh` runs `python -m server`.
 Tests: pytest, for the Draft and for safe retries (see 12.5). No linter and no type checker are configured.
 
@@ -498,6 +498,16 @@ Code around the nodes:
 - It does not start conversations. It only answers inbound messages.
 - It does not follow up.
 - It does not check that `AgentConfig.isActive` is true. Nothing on the message path checks it either.
+
+### 6.8 The new agent (`turn/`, in progress)
+
+ADR 0007, spec #124. Built beside the graph. `server.py` does not call it yet.
+
+- `turn/run.py`: `run_turn(TurnInput, deps) -> TurnOutput` is the only entry point. `TurnDeps` holds the session store, the `back` tools and the two models. Tests pass fakes there.
+- `turn/core/`: pure models and rules. `Session` (state, language, shown products), the `State` enum (5 states), `Understood` (LLM 1 output), the reply kinds, and `transition(session, action) -> (session, effects)`. It imports nothing from `ai/` or `infra/` (`tests/turn/test_layers.py` checks it).
+- `turn/ai/`: `understand()` (LLM 1, strict JSON schema output) and `phrase()` (LLM 2) with Pydantic AI. The model is Gemini (`gemini-3.1-flash-lite`) with Groq (`openai/gpt-oss-120b`) as the fallback. A provider without an API key is skipped. If LLM 2 fails, `phrase()` sends a fixed template text. Prompts and templates live in `turn/ai/prompts/`.
+- `turn/infra/`: `BackTools` wraps the old gRPC client (`tools/grpc.py`). `InMemorySessionStore` keeps Sessions in RAM until the Postgres store lands (#127).
+- Today it handles one path: a product question in `browsing`. LLM 1 reads the message, code runs `searchProducts`, LLM 2 writes the reply. The Session stays in `browsing` and remembers the shown products.
 
 ---
 
