@@ -134,4 +134,15 @@ describe('createOrderOnce', () => {
 
     await assert.rejects(() => createOrderOnce(deps), /database is down/);
   });
+
+  it('with no enqueue step it makes the order and queues nothing, also on a repeat', async () => {
+    const db = new Map<string, FakeOrder>();
+    const { deps } = makeDeps(db, 'AGENT-m1', { enqueue: undefined });
+
+    const first = await createOrderOnce(deps);
+    const repeat = await createOrderOnce(deps);
+
+    assert.ok(first.ok && repeat.ok);
+    assert.equal(first.order.id, repeat.order.id);
+  });
 });

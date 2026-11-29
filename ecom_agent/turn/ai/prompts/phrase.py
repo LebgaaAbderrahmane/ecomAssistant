@@ -32,9 +32,13 @@ Facts by kind:
 - unknown_commune: the shop does not know the commune "commune" in the wilaya "wilaya", so no order was made.
   Say it and ask for their commune again.
 - order_changed: the made order is changed. "cart" is the order now. Show what changed.
-- too_late_to_change: the order is already shipped, so it can't change. Say it plainly. Nothing changed.
+- too_late_to_change: the order can no longer change (it is shipped or closed). Say it plainly. Nothing changed.
 - cannot_change_product: the order is made. Only its quantity and delivery address can change in the chat.
 - anything_else: the order is made. Ask if they need anything else.
+- goodbye: the order is made and the customer needs nothing more. Close with one short friendly line.
+  Do not ask a question.
+- product_unavailable: the product "product_name" is out of stock or gone, so no order was made. The order is empty
+  again. Say it and ask what else they want.
 - quantity_too_high: more than "max_quantity" of one product was asked. The order did not change. Say the maximum
   and ask how many they want.
 """

@@ -16,9 +16,8 @@ import {
   ModifyOrderArgsSchema,
   EscalateConversationArgsSchema,
 } from '../schemas/intents.schemas';
-import { enqueueOrderJob } from '../../../queues/order.queue';
 import { createOrderOnce } from './createOrderOnce';
-import { MODIFIABLE_ORDER_STATUSES } from './orderRules';
+import { CHANGEABLE_ORDER_FILTER, judgeCancel, judgeConfirm, judgeModify } from './orderRules';
 import type { ToolErrorCode } from './errorCodes';
 import {
   buildProductCatalog,
@@ -215,6 +214,18 @@ const calculateShipping: ToolHandler = async (entities) => {
   return { success: true, data: { wilaya: cost.wilaya, cost: cost.cost } };
 };
 
+// The guarded write found no row: the order changed after the read. Look again to say why.
+const refusedAfterRace = async (
+  mine: { id: string; merchantId: string; customerId: string },
+  error: string,
+): Promise<ToolResult> => {
+  const now = await prisma.order.findFirst({ where: mine });
+  if (now?.status === 'CANCELLED') {
+    return { success: false, errorCode: 'ORDER_ALREADY_CANCELLED', error: 'Order is already cancelled' };
+  }
+  return { success: false, errorCode: 'NO_PENDING_ORDER', error };
+};
+
 const confirmOrder: ToolHandler = async (entities) => {
   const parsedArgs = ConfirmOrderArgsSchema.safeParse(entities);
 
@@ -222,42 +233,47 @@ const confirmOrder: ToolHandler = async (entities) => {
     return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'Missing order confirmation parameters' };
   }
 
-  try {
-    const order = await prisma.order.update({
-      where: {
-        id: parsedArgs.data.orderId,
-        merchantId: parsedArgs.data.merchantId,
-        customerId: parsedArgs.data.customerId,
-      },
-      data: {
-        status: 'CONFIRMED',
-      },
-    });
-
-    await prisma.conversation.update({
-      where: { id: parsedArgs.data.conversationId },
-      data: { state: TOOL_STATE_TRANSITIONS.confirmOrder! },
-    });
-
-    return {
-      success: true,
-      data: {
-        orderId: order.id,
-        productName: order.productName,
-        status: order.status,
-      },
-    };
-  } catch (err: any) {
-    if (err?.code === 'P2025') {
-      return {
-        success: false,
-        errorCode: 'NOT_FOUND',
-        error: 'Order not found',
-      };
-    }
-
-    throw err;
+  const mine = {
+    id: parsedArgs.data.orderId,
+    merchantId: parsedArgs.data.merchantId,
+    customerId: parsedArgs.data.customerId,
+  };
+  const existing = await prisma.order.findFirst({ where: mine });
+  if (!existing) {
+    return { success: false, errorCode: 'NOT_FOUND', error: 'Order not found' };
   }
+
+  const verdict = judgeConfirm(existing);
+  if (verdict === 'cancelled') {
+    return { success: false, errorCode: 'ORDER_ALREADY_CANCELLED', error: 'Order is cancelled' };
+  }
+  if (verdict === 'locked') {
+    return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'Order can no longer be confirmed' };
+  }
+
+  // Already CONFIRMED: the customer's yes is repeated, so it succeeds and writes nothing.
+  let order = existing;
+  if (verdict === 'allowed') {
+    try {
+      // The status is in the filter: an order that was cancelled since the read is not confirmed.
+      order = await prisma.order.update({ where: { ...mine, status: 'PENDING' }, data: { status: 'CONFIRMED' } });
+    } catch (err: any) {
+      if (err?.code === 'P2025') {
+        return refusedAfterRace(mine, 'Order can no longer be confirmed');
+      }
+      throw err;
+    }
+  }
+
+  await prisma.conversation.update({
+    where: { id: parsedArgs.data.conversationId },
+    data: { state: TOOL_STATE_TRANSITIONS.confirmOrder! },
+  });
+
+  return {
+    success: true,
+    data: { orderId: order.id, productName: order.productName, status: order.status },
+  };
 };
 
 const cancelOrder: ToolHandler = async (entities) => {
@@ -267,29 +283,29 @@ const cancelOrder: ToolHandler = async (entities) => {
     return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'Missing order cancellation parameters' };
   }
 
+  const mine = {
+    id: parsedArgs.data.orderId,
+    merchantId: parsedArgs.data.merchantId,
+    customerId: parsedArgs.data.customerId,
+  };
   try {
-    const existing = await prisma.order.findFirst({
-      where: {
-        id: parsedArgs.data.orderId,
-        merchantId: parsedArgs.data.merchantId,
-        customerId: parsedArgs.data.customerId,
-      },
-    });
+    const existing = await prisma.order.findFirst({ where: mine });
 
     if (!existing) {
       return { success: false, errorCode: 'NOT_FOUND', error: 'Order not found' };
     }
 
-    if (existing.status === 'CANCELLED') {
+    const verdict = judgeCancel(existing);
+    if (verdict === 'cancelled') {
       return { success: false, errorCode: 'ORDER_ALREADY_CANCELLED', error: 'Order is already cancelled' };
     }
+    if (verdict === 'locked') {
+      return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'Order can no longer be cancelled' };
+    }
 
+    // The same rule is in the filter: an order that ships between the read and the write is not cancelled.
     const order = await prisma.order.update({
-      where: {
-        id: parsedArgs.data.orderId,
-        merchantId: parsedArgs.data.merchantId,
-        customerId: parsedArgs.data.customerId,
-      },
+      where: { ...mine, ...CHANGEABLE_ORDER_FILTER },
       data: {
         status: 'CANCELLED',
       },
@@ -310,11 +326,7 @@ const cancelOrder: ToolHandler = async (entities) => {
     };
   } catch (err: any) {
     if (err?.code === 'P2025') {
-      return {
-        success: false,
-        errorCode: 'NOT_FOUND',
-        error: 'Order not found',
-      };
+      return refusedAfterRace(mine, 'Order can no longer be cancelled');
     }
 
     throw err;
@@ -558,7 +570,6 @@ const createOrder: ToolHandler = async (entities, ctx) => {
       return { ok: true, order };
     },
     isDuplicateError: (err) => err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002',
-    enqueue: enqueueOrderJob,
   });
 
   if (!once.ok) return once.failure;
@@ -595,11 +606,10 @@ const modifyOrder: ToolHandler = async (entities) => {
       id: parsedArgs.data.orderId,
       merchantId: parsedArgs.data.merchantId,
       customerId: parsedArgs.data.customerId,
-      status: { in: [...MODIFIABLE_ORDER_STATUSES] },
     },
   });
 
-  if (!order) {
+  if (!order || judgeModify(order) !== 'allowed') {
     return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'No order found that can still be changed' };
   }
 
@@ -662,13 +672,22 @@ const modifyOrder: ToolHandler = async (entities) => {
   // Recalculate total: price * quantity + delivery cost
   const newTotal = product.price * newQuantity + deliveryCostValue;
 
-  const updatedOrder = await prisma.order.update({
-    where: { id: order.id },
-    data: {
-      ...updateData,
-      totalAmount: newTotal,
-    },
-  });
+  let updatedOrder;
+  try {
+    // The same rule is in the filter: an order that ships between the read and the write is not changed.
+    updatedOrder = await prisma.order.update({
+      where: { id: order.id, ...CHANGEABLE_ORDER_FILTER },
+      data: {
+        ...updateData,
+        totalAmount: newTotal,
+      },
+    });
+  } catch (err: any) {
+    if (err?.code === 'P2025') {
+      return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'No order found that can still be changed' };
+    }
+    throw err;
+  }
 
   // Update customer record for future orders
   const customerUpdate: Record<string, string | null> = {};

@@ -21,10 +21,11 @@ from turn.core.reply import Reply
 from turn.core.session import Session
 from turn.core.transition import (
     READ_EFFECTS, CancelOrder, CancelResult, CommuneRejected, ConfirmOrder, ConfirmResult, CreateOrder, Escalate, EscalationReason,
-    Event, ModifyOrder, ModifyResult, OrderCreated, OrderMade, Say, SearchProducts, SearchResult, ToolCall, TurnFailed, transition,
+    Event, ModifyOrder, ModifyResult, OrderCreated, OrderLocked, OrderMade, ProductGone, Say, SearchProducts, SearchResult,
+    ToolCall, TurnFailed, transition,
 )
 from turn.core.understood import Language, Understood
-from turn.infra.back import BackTools, CommuneUnknown, ToolFailed
+from turn.infra.back import BackTools, CommuneUnknown, OrderCancelled, OrderRefused, ProductUnavailable, ToolFailed
 from turn.infra.session_store import InMemorySessionStore, SessionStore
 from turn_guard import TurnGuard, TurnResult
 
@@ -209,12 +210,25 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
                 return OrderMade(order_id=tools.create_order(draft_id, item, address, timeout=timeout))
             except CommuneUnknown:
                 return CommuneRejected(request=effect)
+            except ProductUnavailable:
+                return ProductGone(request=effect)
         case ConfirmOrder():
-            return ConfirmResult(product_name=tools.confirm_order(timeout=timeout))
+            try:
+                return ConfirmResult(product_name=tools.confirm_order(timeout=timeout))
+            except OrderCancelled:
+                return CancelResult(product_name=None)
+            except OrderRefused:
+                return OrderLocked(request=effect)
         case CancelOrder():
-            return CancelResult(product_name=tools.cancel_order(timeout=timeout))
+            try:
+                return CancelResult(product_name=tools.cancel_order(timeout=timeout))
+            except OrderRefused:
+                return OrderLocked(request=effect)
         case ModifyOrder(quantity=quantity, delivery_address=address):
-            changed = tools.modify_order(quantity=quantity, address=address, timeout=timeout)
+            try:
+                changed = tools.modify_order(quantity=quantity, address=address, timeout=timeout)
+            except CommuneUnknown:
+                return CommuneRejected(request=effect)
             return ModifyResult(request=effect, refused=not changed)
         case _:
             assert_never(effect)

@@ -1,9 +1,11 @@
 import pytest
 
-from turn.core.reply import AskCodConfirm, AskKeepOrder, OrderCancelled, OrderConfirmed
-from turn.core.session import CartItem, ConfirmCodOrder, Draft, KeepCodOrder, OpenQuestion, Session, State
+from turn.core.reply import AskCodConfirm, AskKeepOrder, OrderCancelled, OrderConfirmed, TooLateToChange
+from turn.core.session import (
+    CartItem, ConfirmCodOrder, DeliveryAddress, Draft, KeepCodOrder, OpenQuestion, PlacedOrder, Session, State,
+)
 from turn.core.transition import (
-    CancelOrder, CancelResult, ConfirmOrder, ConfirmResult, OrderCreated, Say, transition,
+    CancelOrder, CancelResult, ConfirmOrder, ConfirmResult, OrderCreated, OrderLocked, Say, transition,
 )
 
 from .test_transition import NIKE, heard
@@ -47,18 +49,22 @@ def test_order_created_moves_any_state_to_cod_pending(state):
     assert (session.state, session.open_question, effects) == (State.COD_PENDING, CONFIRM, [])
 
 
-@pytest.mark.parametrize(
-    ("draft", "state"),
-    [
-        (None, State.BROWSING),
-        (Draft(id="c1-1", cart=[CartItem(product=NIKE, quantity=1)]), State.COLLECTING),
-    ],
-    ids=["no-chat-draft", "chat-draft-still-open"],
-)
-def test_after_a_cancel_a_chat_draft_is_still_being_collected(draft, state):
-    before = Session(conversation_id="c1", state=State.COD_PENDING, draft=draft)
+def test_order_created_clears_the_old_order_the_draft_and_the_shown_products():
+    before = Session(
+        conversation_id="c1", state=State.COLLECTING, shown_products=[NIKE],
+        draft=Draft(id="c1-1", cart=[CartItem(product=NIKE, quantity=1)]),
+        order=PlacedOrder(id="o1", cart=[CartItem(product=NIKE, quantity=1)], delivery_address=DeliveryAddress()),
+    )
 
-    session, _ = transition(before, CancelResult("Montre"))
+    session, _ = transition(before, OrderCreated())
 
-    assert session.state == state
-    assert session.draft == draft
+    assert (session.draft, session.order, session.shown_products) == (None, None, [])
+
+
+@pytest.mark.parametrize("event", [OrderLocked(request=ConfirmOrder()), OrderLocked(request=CancelOrder())])
+def test_an_order_back_refuses_to_change_ends_the_question(event):
+    before = Session(conversation_id="c1", state=State.COD_PENDING, open_question=KEEP)
+
+    session, effects = transition(before, event)
+
+    assert (session.state, session.open_question, effects) == (State.ORDERED, None, [Say(reply=TooLateToChange())])

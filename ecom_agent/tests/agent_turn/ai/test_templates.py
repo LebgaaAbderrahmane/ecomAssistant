@@ -5,7 +5,8 @@ import pytest
 
 from turn.ai.prompts.templates import human_will_reply, template_reply
 from turn.core.reply import (
-    AnythingElse, AskCodConfirm, AskWhatToChange, CannotChangeProduct, OrderChanged, Summary, TooLateToChange,
+    AnythingElse, AskCodConfirm, AskWhatToChange, CannotChangeProduct, Goodbye, OrderChanged, ProductUnavailable,
+    Summary, TooLateToChange,
     UnknownCommune, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
     NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
 )
@@ -42,6 +43,8 @@ ONE_OF_EACH = {
     TooLateToChange: TooLateToChange(),
     CannotChangeProduct: CannotChangeProduct(),
     AnythingElse: AnythingElse(),
+    Goodbye: Goodbye(),
+    ProductUnavailable: ProductUnavailable(product_name="Nike Air Max"),
     QuantityTooHigh: QuantityTooHigh(max_quantity=20),
 }
 

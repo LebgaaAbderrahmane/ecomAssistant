@@ -4,12 +4,12 @@ from typing import Literal, assert_never
 
 from turn.core import address, cart
 from turn.core.reply import (
-    AnythingElse, AskCodConfirm, AskCommune, AskKeepOrder, AskWhatToChange, CannotChangeProduct, OrderChanged,
-    TooLateToChange, UnknownCommune, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged, NoMatch,
-    OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply, Summary,
+    AnythingElse, AskCodConfirm, AskCommune, AskKeepOrder, AskWhatToChange, CannotChangeProduct, Goodbye, OrderChanged,
+    ProductUnavailable, TooLateToChange, UnknownCommune, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
+    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply, Summary,
 )
 from turn.core.session import (
-    CartItem, ConfirmCodOrder, ConfirmSummary, DeliveryAddress, KeepCodOrder, PickProduct, PlacedOrder, Product,
+    AnythingElseQuestion, CartItem, ConfirmCodOrder, ConfirmSummary, DeliveryAddress, KeepCodOrder, PickProduct, PlacedOrder, Product,
     OpenQuestion, ReplaceItem, Session, State,
 )
 from turn.core.understood import CartOp, Understood
@@ -100,9 +100,23 @@ class OrderMade:
 
 @dataclass(frozen=True)
 class CommuneRejected:
-    """createOrder made no order: back does not know the commune in this wilaya."""
+    """createOrder made no order, or modifyOrder changed nothing: back does not know the commune in this wilaya."""
+
+    request: CreateOrder | ModifyOrder
+
+
+@dataclass(frozen=True)
+class ProductGone:
+    """createOrder made no order: the product is out of stock or gone."""
 
     request: CreateOrder
+
+
+@dataclass(frozen=True)
+class OrderLocked:
+    """confirmOrder or cancelOrder refused: the order can no longer change (shipped, or cancelled)."""
+
+    request: ConfirmOrder | CancelOrder
 
 
 @dataclass(frozen=True)
@@ -133,8 +147,8 @@ class TurnFailed:
 
 
 Event = (
-    Understood | OrderCreated | SearchResult | OrderMade | CommuneRejected | ConfirmResult | ModifyResult | CancelResult
-    | TurnFailed
+    Understood | OrderCreated | SearchResult | OrderMade | CommuneRejected | ProductGone | OrderLocked | ConfirmResult
+    | ModifyResult | CancelResult | TurnFailed
 )
 
 
@@ -157,6 +171,10 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
         case OrderCreated():
             session.state = State.COD_PENDING
             session.open_question = ConfirmCodOrder()
+            # The website order is the order now. An old chat order or Draft must not mix with it.
+            session.order = None
+            session.draft = None
+            session.shown_products = []
             return session, []
         case TurnFailed():
             return _failed(session)
@@ -195,7 +213,8 @@ def _failed(session: Session) -> tuple[Session, list[Effect]]:
 
 # What transition hands to the state rules: every event but the ones it handles itself.
 StateEvent = (
-    Understood | OrderCreated | SearchResult | OrderMade | CommuneRejected | ConfirmResult | ModifyResult | CancelResult
+    Understood | OrderCreated | SearchResult | OrderMade | CommuneRejected | ProductGone | OrderLocked | ConfirmResult
+    | ModifyResult | CancelResult
 )
 
 
@@ -224,13 +243,23 @@ def _shopping(session: Session, event: StateEvent) -> list[Effect]:
             session.state = State.ORDERED
             session.open_question = None
             return [ConfirmOrder()]
+        case ProductGone(request=CreateOrder(item=item)) if session.state == State.SUMMARY_SENT:
+            # The Draft stays with its address, but the gone product leaves the Cart. The shown products stay as
+            # they were: the customer sees them numbered, so "the 3rd" must point at the same product.
+            session.draft.cart = [i for i in session.draft.cart if i.product.id != item.product.id]
+            session.state = State.COLLECTING
+            session.open_question = None
+            return [Say(reply=ProductUnavailable(product_name=item.product.name))]
         case CommuneRejected(request=CreateOrder(delivery_address=sent)) if session.state == State.SUMMARY_SENT:
             # Only the commune goes: the wilaya and the street the customer just typed stay (see CONTEXT.md).
             session.delivery_address.commune = None
             session.state = State.COLLECTING
             session.open_question = None
             return [Say(reply=UnknownCommune(commune=sent.commune, wilaya=sent.wilaya))]
-        case OrderCreated() | OrderMade() | CommuneRejected() | ConfirmResult() | ModifyResult() | CancelResult():
+        case (
+            OrderCreated() | OrderMade() | CommuneRejected() | ProductGone() | OrderLocked() | ConfirmResult()
+            | ModifyResult() | CancelResult()
+        ):
             raise ValueError(f"unexpected event in state {session.state}: {event}")
         case _:
             assert_never(event)
@@ -380,7 +409,7 @@ def _finish(session: Session, before: list[CartItem], effects: list[Effect]) -> 
 # Replies that already ask the customer something. A Turn asks one question at most.
 _QUESTIONS = (
     AskProduct, AskWhich, AskWilaya, AskCommune, AskStreet, OfferReplace, NoMatch, QuantityTooHigh, UnknownCommune,
-    AskWhatToChange,
+    AskWhatToChange, ProductUnavailable,
 )
 
 
@@ -419,15 +448,25 @@ def _cod_pending(session: Session, event: StateEvent) -> list[Effect]:
                 session.order.confirmed = True
             return [Say(reply=OrderConfirmed(product_name=product_name))]
         case CancelResult(product_name=product_name):
-            # A chat order the customer started before the website order is still open.
-            session.state = State.COLLECTING if session.draft else State.BROWSING
+            return _cancelled(session, product_name)
+        case OrderLocked():
+            # The order is shipped or closed: the question is over and nothing changed.
+            session.state = State.ORDERED
             session.open_question = None
-            session.order = None
-            return [Say(reply=OrderCancelled(product_name=product_name))]
-        case OrderCreated() | SearchResult() | OrderMade() | CommuneRejected() | ModifyResult():
+            return [Say(reply=TooLateToChange())]
+        case OrderCreated() | SearchResult() | OrderMade() | CommuneRejected() | ProductGone() | ModifyResult():
             raise ValueError(f"unexpected event in state {session.state}: {event}")
         case _:
             assert_never(event)
+
+
+def _cancelled(session: Session, product_name: str | None) -> list[Effect]:
+    """The order is cancelled (by the customer, or already by someone else): nothing is open any more."""
+    session.state = State.BROWSING
+    session.open_question = None
+    session.order = None
+    session.draft = None
+    return [Say(reply=OrderCancelled(product_name=product_name))]
 
 
 def _cod_answer(session: Session, msg: Understood) -> list[Effect]:
@@ -453,6 +492,15 @@ def _ordered(session: Session, event: StateEvent) -> list[Effect]:
             if session.order:
                 session.order.confirmed = True
             return [Say(reply=OrderConfirmed(product_name=product_name))]
+        case OrderLocked():
+            # back will not confirm it: stop trying on every message.
+            if session.order:
+                session.order.confirmed = True
+            return [Say(reply=TooLateToChange())]
+        case CommuneRejected(request=ModifyOrder(delivery_address=sent)) if sent:
+            # Nothing changed in back. Only the commune goes: the wilaya and the street the customer typed stay.
+            session.delivery_address.commune = None
+            return [Say(reply=UnknownCommune(commune=sent.commune, wilaya=sent.wilaya))]
         case ModifyResult(refused=True):
             # The order did not change: the Session forgets the asked change.
             if session.order:
@@ -466,7 +514,10 @@ def _ordered(session: Session, event: StateEvent) -> list[Effect]:
         case SearchResult(request=SearchProducts(query=query), products=products):
             session.shown_products = products
             return [Say(reply=ProductList(query=query, products=products))]
-        case OrderCreated() | OrderMade() | CommuneRejected() | CancelResult():
+        case CancelResult(product_name=product_name):
+            # confirmOrder found the order cancelled already (the retry of a failed confirm).
+            return _cancelled(session, product_name)
+        case OrderCreated() | OrderMade() | CommuneRejected() | ProductGone():
             raise ValueError(f"unexpected event in state {session.state}: {event}")
         case _:
             assert_never(event)
@@ -474,6 +525,7 @@ def _ordered(session: Session, event: StateEvent) -> list[Effect]:
 
 def _after_order(session: Session, msg: Understood) -> list[Effect]:
     session.language = msg.language
+    asked_anything_else = isinstance(session.open_question, AnythingElseQuestion)
     session.open_question = None
     if msg.cancel or any(_empties_order(op) for op in msg.cart_ops):
         # One message never cancels an order: the COD "are you sure?" asks first.
@@ -495,7 +547,13 @@ def _after_order(session: Session, msg: Understood) -> list[Effect]:
     query = (msg.search or "").strip()
     if query and not msg.cart_ops:
         effects.append(SearchProducts(query=query))
-    return effects or [Say(reply=AnythingElse())]
+    if effects:
+        return effects
+    # Nothing to do. A plain no or thank you after "anything else?" closes the chat; asking again would loop.
+    session.open_question = AnythingElseQuestion()
+    if asked_anything_else and msg.answer != "yes":
+        return [Say(reply=Goodbye())]
+    return [Say(reply=AnythingElse())]
 
 
 def _empties_order(op: CartOp) -> bool:
