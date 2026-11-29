@@ -1,3 +1,4 @@
+from decimal import Decimal
 """Where and when run_turn() saves the Session, and one Turn at a time per Conversation.
 
 The Postgres cases are skipped unless TEST_DATABASE_URL is set. They create the table agent.sessions
@@ -14,9 +15,9 @@ from psycopg.types.json import Jsonb
 
 from tools.grpc import ToolCallError
 from turn import run
-from turn.core.session import Session
+from turn.core.session import CartItem, DeliveryAddress, PickProduct, PlacedOrder, Product, Session, State
 from turn.core.transition import SearchProducts, TurnFailed
-from turn.core.understood import Understood
+from turn.core.understood import CartOp, Understood
 from turn.infra.back import BackTools
 from turn.infra.session_store import InMemorySessionStore, PostgresSessionStore, SessionStore
 from turn.run import run_turn
@@ -66,7 +67,7 @@ def test_the_session_table_is_in_the_agent_schema(postgres_url):
 
 def test_a_stored_session_that_no_longer_matches_starts_fresh(postgres_url, conversation_id, caplog):
     store = PostgresSessionStore(postgres_url)
-    old_row = {"conversation_id": conversation_id, "state": "a_removed_state", "drafts_opened": 2}
+    old_row = {"conversation_id": conversation_id, "state": "a_removed_state"}
     with psycopg.connect(postgres_url) as conn:
         conn.execute(
             "INSERT INTO agent.sessions (conversation_id, session) VALUES (%s, %s)", (conversation_id, Jsonb(old_row)),
@@ -74,8 +75,7 @@ def test_a_stored_session_that_no_longer_matches_starts_fresh(postgres_url, conv
 
     session = store.load(conversation_id)
 
-    # The Draft counter stays: a used Draft id would make createOrder return the old order.
-    assert session == Session(conversation_id=conversation_id, drafts_opened=2)
+    assert session == Session(conversation_id=conversation_id)
     assert conversation_id in caplog.text
 
 
@@ -99,7 +99,7 @@ def two_calls_and_the_second_fails(deps, shop, monkeypatch) -> None:
 
     real = run.transition
 
-    def reducer(session, event):
+    def reducer(session, event, **_):
         if isinstance(event, TurnFailed):
             return real(session, event)
         if isinstance(event, Understood):
@@ -193,3 +193,18 @@ def test_a_repeated_message_gets_the_first_reply_and_does_not_run_again(make_dep
     assert again == first
     assert llm1.prompts == []
     assert len(shop.calls) == 1
+
+
+def test_a_made_order_and_its_exact_prices_survive_a_save(any_store, conversation_id):
+    product = Product(id="p1", name="Nike Air Max", price=Decimal("12000.50"), currency="DZD", stock_status="in_stock")
+    item = CartItem(product=product, quantity=2)
+    address = DeliveryAddress(wilaya="Oran", commune="Es Senia", street="cité 200 logements")
+    session = Session(
+        conversation_id=conversation_id, state=State.ORDERED, delivery_address=address,
+        order=PlacedOrder(id="o1", cart=[item], delivery_address=address),
+        open_question=PickProduct(op=CartOp(op="add", product="nike", position=None, quantity=2), products=[product]),
+    )
+
+    any_store.save(session)
+
+    assert any_store.load(conversation_id) == session

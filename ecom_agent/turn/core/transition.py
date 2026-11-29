@@ -1,12 +1,17 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from typing import Literal, assert_never
 
 from turn.core import address, cart
 from turn.core.reply import (
-    AskCodConfirm, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged, NoMatch,
-    OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
+    AnythingElse, AskCodConfirm, AskCommune, AskKeepOrder, AskWhatToChange, CannotChangeProduct, OrderChanged,
+    TooLateToChange, UnknownCommune, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged, NoMatch,
+    OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply, Summary,
 )
-from turn.core.session import CartItem, ConfirmCodOrder, KeepCodOrder, Product, ReplaceItem, Session, State
+from turn.core.session import (
+    CartItem, ConfirmCodOrder, ConfirmSummary, DeliveryAddress, KeepCodOrder, PickProduct, PlacedOrder, Product,
+    OpenQuestion, ReplaceItem, Session, State,
+)
 from turn.core.understood import CartOp, Understood
 
 # Failed Turns in a row before the agent escalates with "stuck".
@@ -20,6 +25,8 @@ class SearchProducts:
     query: str
     # The Cart change waiting for this search. None means the customer only asked about the product.
     op: CartOp | None = None
+    # The Cart before the message, while the search runs. Its result shows the Cart change once, for the whole message.
+    cart_before: list[CartItem] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -37,6 +44,23 @@ class CancelOrder:
     """Cancel the Conversation's current order. back fills the order id."""
 
 
+@dataclass(frozen=True)
+class CreateOrder:
+    """Make the order of a full Draft. The Draft id is the idempotency key: back returns the first order on a repeat."""
+
+    draft_id: str
+    item: CartItem
+    delivery_address: DeliveryAddress
+
+
+@dataclass(frozen=True)
+class ModifyOrder:
+    """Change the made order. back fills the order id. None means no change. An address change sends all three."""
+
+    quantity: int | None = None
+    delivery_address: DeliveryAddress | None = None
+
+
 EscalationReason = Literal["refund", "angry", "asked_human", "stuck"]
 
 
@@ -47,7 +71,7 @@ class Escalate:
     reason: EscalationReason
 
 
-ToolCall = SearchProducts | ConfirmOrder | CancelOrder
+ToolCall = SearchProducts | CreateOrder | ConfirmOrder | CancelOrder | ModifyOrder
 Effect = ToolCall | Say | Escalate
 
 # Tool calls that only read from back. Any other tool call is a write: run_turn saves the Session after it.
@@ -68,10 +92,32 @@ class SearchResult:
 
 
 @dataclass(frozen=True)
+class OrderMade:
+    """back made the order of the Draft (or returned the one it made before for this Draft id)."""
+
+    order_id: str
+
+
+@dataclass(frozen=True)
+class CommuneRejected:
+    """createOrder made no order: back does not know the commune in this wilaya."""
+
+    request: CreateOrder
+
+
+@dataclass(frozen=True)
 class ConfirmResult:
     """back confirmed the order."""
 
     product_name: str | None
+
+
+@dataclass(frozen=True)
+class ModifyResult:
+    """back changed the order as asked. refused: the order can no longer change (shipped)."""
+
+    request: ModifyOrder
+    refused: bool = False
 
 
 @dataclass(frozen=True)
@@ -86,12 +132,26 @@ class TurnFailed:
     """An LLM, a tool or the Turn budget failed. Sent with the Session from before the Turn."""
 
 
-Event = Understood | OrderCreated | SearchResult | ConfirmResult | CancelResult | TurnFailed
+Event = (
+    Understood | OrderCreated | SearchResult | OrderMade | CommuneRejected | ConfirmResult | ModifyResult | CancelResult
+    | TurnFailed
+)
 
 
-def transition(session: Session, event: Event) -> tuple[Session, list[Effect]]:
-    """Pure: returns a new Session and the effects to run. Never touches the DB, an LLM or gRPC."""
-    session = session.model_copy(deep=True)
+def transition(session: Session, event: Event, *, new_draft_id: str = "") -> tuple[Session, list[Effect]]:
+    """Pure: returns a new Session and the effects to run. Never touches the DB, an LLM or gRPC.
+
+    new_draft_id is the id a Draft opened by this event gets. It must be new each time: it is the createOrder key.
+    """
+    session, effects = _step(session.model_copy(deep=True), event)
+    if session.draft and not session.draft.id:
+        if not new_draft_id:
+            raise ValueError("a new Draft needs new_draft_id")
+        session.draft.id = new_draft_id
+    return session, effects
+
+
+def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
     match event:
         # back's trigger wins over any state: the website order is now the open question.
         case OrderCreated():
@@ -107,12 +167,12 @@ def transition(session: Session, event: Event) -> tuple[Session, list[Effect]]:
                 session.language = event.language
                 return session, [Escalate(reason=reason)]
     match session.state:
-        case State.BROWSING | State.COLLECTING:
+        case State.BROWSING | State.COLLECTING | State.SUMMARY_SENT:
             return session, _shopping(session, event)
         case State.COD_PENDING:
             return session, _cod_pending(session, event)
-        case State.SUMMARY_SENT | State.ORDERED:
-            raise NotImplementedError(f"no rules for state {session.state} yet")
+        case State.ORDERED:
+            return session, _ordered(session, event)
         case _:
             assert_never(session.state)
 
@@ -133,24 +193,44 @@ def _failed(session: Session) -> tuple[Session, list[Effect]]:
     return session, [Say(reply=OneMoment())]
 
 
-def _shopping(
-    session: Session, event: Understood | OrderCreated | SearchResult | ConfirmResult | CancelResult,
-) -> list[Effect]:
-    """browsing and collecting share the rules: a side question in collecting is a browsing question."""
+# What transition hands to the state rules: every event but the ones it handles itself.
+StateEvent = (
+    Understood | OrderCreated | SearchResult | OrderMade | CommuneRejected | ConfirmResult | ModifyResult | CancelResult
+)
+
+
+def _shopping(session: Session, event: StateEvent) -> list[Effect]:
+    """browsing, collecting and summary_sent share the rules: a side question in collecting is a browsing question."""
     match event:
         case Understood():
             return _message(session, event)
-        case SearchResult(request=SearchProducts(query=query), products=[]):
-            return [Say(reply=NoMatch(query=query))]
+        case SearchResult(request=SearchProducts(query=query, cart_before=before), products=[]):
+            answer = [Say(reply=NoMatch(query=query))]
+            return _finish(session, before, answer) if before is not None and session.draft else answer
         case SearchResult(request=SearchProducts(query=query, op=None), products=products):
             session.shown_products = products
             answer: list[Effect] = [Say(reply=ProductList(query=query, products=products))]
             # In browsing the list is the whole answer. In collecting, ask for what the Draft still needs.
             return _finish(session, _cart(session), answer) if session.draft else answer
-        case SearchResult(request=SearchProducts(op=CartOp() as op), products=products):
-            before = _cart(session)
+        case SearchResult(request=SearchProducts(op=CartOp() as op, cart_before=before), products=products):
+            before = _cart(session) if before is None else before
             return _finish(session, before, _apply_found(session, op, event.request.query, products))
-        case OrderCreated() | ConfirmResult() | CancelResult():
+        case OrderMade(order_id=order_id) if session.state == State.SUMMARY_SENT and session.draft:
+            # The Draft closes: a later change goes through modifyOrder, never a second createOrder.
+            session.order = PlacedOrder(
+                id=order_id, cart=session.draft.cart, delivery_address=session.delivery_address.model_copy(),
+            )
+            session.draft = None
+            session.state = State.ORDERED
+            session.open_question = None
+            return [ConfirmOrder()]
+        case CommuneRejected(request=CreateOrder(delivery_address=sent)) if session.state == State.SUMMARY_SENT:
+            # Only the commune goes: the wilaya and the street the customer just typed stay (see CONTEXT.md).
+            session.delivery_address.commune = None
+            session.state = State.COLLECTING
+            session.open_question = None
+            return [Say(reply=UnknownCommune(commune=sent.commune, wilaya=sent.wilaya))]
+        case OrderCreated() | OrderMade() | CommuneRejected() | ConfirmResult() | ModifyResult() | CancelResult():
             raise ValueError(f"unexpected event in state {session.state}: {event}")
         case _:
             assert_never(event)
@@ -158,26 +238,57 @@ def _shopping(
 
 def _message(session: Session, msg: Understood) -> list[Effect]:
     session.language = msg.language
-    before = _cart(session)
-    _answer_offer(session, msg)
+    before, address_before = _cart(session), session.delivery_address.model_copy()
+    # Every open question waits for this message only.
+    question, session.open_question = session.open_question, None
+    if isinstance(question, ReplaceItem) and msg.answer == "yes":
+        cart.accept_offer(session.draft, question.offered)
     address.update(session.delivery_address, msg.wilaya, msg.commune, msg.street)
+    ops = _with_waiting_op(question, msg.cart_ops)
     effects: list[Effect] = []
-    for op in msg.cart_ops:
+    for op in ops:
         effects += _cart_op(session, op)
     query = (msg.search or "").strip()
-    if not msg.cart_ops and query:
+    if not ops and query:
         effects.append(SearchProducts(query=query))
-    return _finish(session, before, effects)
+    effects = _finish(session, before, effects)
+    if not isinstance(question, ConfirmSummary) or not _ends_with_summary(effects):
+        return effects
+    # A yes or a no to the Summary. A change in the same message is kept: "wah, w zid wa7ed".
+    if msg.cancel or msg.answer == "no":
+        changed = _cart(session) != before or session.delivery_address != address_before
+        if not changed:
+            session.state = State.COLLECTING
+            session.open_question = None
+            effects[-1] = Say(reply=AskWhatToChange())
+    elif msg.answer == "yes":
+        effects[-1] = _create_order(session)
+    return effects
 
 
-def _answer_offer(session: Session, msg: Understood) -> None:
-    """A "replace X with Y?" waits for this message only. Yes replaces; anything else keeps the Cart."""
-    question = session.open_question
-    if not isinstance(question, ReplaceItem):
-        return
-    if msg.answer == "yes":
-        cart.accept_offer(session.draft, question.offered)
-    session.open_question = None
+def _with_waiting_op(question: OpenQuestion | None, ops: list[CartOp]) -> list[CartOp]:
+    """After "which one?", a pick like "lewla" keeps the kind and the quantity of the op that waits."""
+    if not isinstance(question, PickProduct):
+        return ops
+    waiting = question.op
+    return [
+        op.model_copy(update={"op": waiting.op, "quantity": waiting.quantity})
+        if op.op in ("add", "replace") and op.quantity is None else op
+        for op in ops
+    ]
+
+
+def _ends_with_summary(effects: list[Effect]) -> bool:
+    """The Summary is the only question of the Turn, and no search still runs."""
+    return bool(effects) and isinstance(effects[-1], Say) and isinstance(effects[-1].reply, Summary)
+
+
+def _create_order(session: Session) -> CreateOrder:
+    # MAX_CART_ITEMS is 1: back's createOrder takes one product.
+    return CreateOrder(
+        draft_id=session.draft.id, item=session.draft.cart[0].model_copy(deep=True),
+        delivery_address=session.delivery_address.model_copy(),
+    )
 
 
 def _cart_op(session: Session, op: CartOp) -> list[Effect]:
@@ -190,7 +301,7 @@ def _cart_op(session: Session, op: CartOp) -> list[Effect]:
         case cart.NotShown(query=query):
             return [SearchProducts(query=query, op=op)]
         case cart.Unclear(candidates=candidates):
-            return [_ask_which(candidates)]
+            return [_pick_one(session, op, candidates)]
         case _:
             assert_never(picked)
 
@@ -223,6 +334,15 @@ def _too_high() -> Say:
     return Say(reply=QuantityTooHigh(max_quantity=cart.MAX_QUANTITY))
 
 
+def _pick_one(session: Session, op: CartOp, candidates: list[Product]) -> Say:
+    """Ask which product. The op waits in the open question, so its quantity is not lost."""
+    if candidates:
+        # "lewla" in the answer points into this list.
+        session.shown_products = candidates
+        session.open_question = PickProduct(op=op, products=candidates)
+    return _ask_which(candidates)
+
+
 def _ask_which(candidates: list[Product]) -> Say:
     return Say(reply=AskWhich(products=candidates) if candidates else AskProduct())
 
@@ -232,22 +352,36 @@ def _apply_found(session: Session, op: CartOp, query: str, found: list[Product])
     if len(exact) == 1:
         session.shown_products = [exact[0]]
         return _apply(session, op, exact[0])
-    session.shown_products = found
-    return [Say(reply=AskWhich(products=found))]
+    return [_pick_one(session, op, found)]
 
 
 def _finish(session: Session, before: list[CartItem], effects: list[Effect]) -> list[Effect]:
-    """Show a changed Cart, then ask the next question, unless a search still runs or a question was asked."""
+    """Show a changed Cart, then ask the next question, unless a search still runs or a question was asked.
+
+    A full Draft gets the Summary and waits for its yes in summary_sent.
+    """
+    if session.draft:
+        session.state = State.COLLECTING
+    if any(isinstance(e, SearchProducts) for e in effects):
+        # The search result shows the Cart and asks the next question.
+        return [replace(e, cart_before=before) if isinstance(e, SearchProducts) else e for e in effects]
     now = _cart(session)
     if now != before:
         effects.append(Say(reply=CartChanged(cart=now)))
-    if not any(isinstance(e, SearchProducts) or _is_question(e) for e in effects):
-        effects.append(Say(reply=_next_question(session)))
+    if not any(_is_question(e) for e in effects):
+        reply = _next_question(session)
+        if isinstance(reply, Summary):
+            session.state = State.SUMMARY_SENT
+            session.open_question = ConfirmSummary()
+        effects.append(Say(reply=reply))
     return effects
 
 
 # Replies that already ask the customer something. A Turn asks one question at most.
-_QUESTIONS = (AskProduct, AskWhich, AskWilaya, AskCommune, AskStreet, OfferReplace, NoMatch, QuantityTooHigh)
+_QUESTIONS = (
+    AskProduct, AskWhich, AskWilaya, AskCommune, AskStreet, OfferReplace, NoMatch, QuantityTooHigh, UnknownCommune,
+    AskWhatToChange,
+)
 
 
 def _is_question(effect: Effect) -> bool:
@@ -260,29 +394,37 @@ def _next_question(session: Session) -> Reply:
         return AskProduct()
     if isinstance(session.open_question, ReplaceItem):
         return OfferReplace(current=draft.cart[-1].product, new=session.open_question.offered.product)
-    return address.next_reply(session.delivery_address)
+    missing = address.next_reply(session.delivery_address)
+    if missing:
+        return missing
+    return Summary(
+        cart=_cart(session),
+        items_total=sum((i.product.price * i.quantity for i in draft.cart), Decimal(0)),
+        delivery_address=session.delivery_address.model_copy(),
+    )
 
 
 def _cart(session: Session) -> list[CartItem]:
     return [item.model_copy(deep=True) for item in session.draft.cart] if session.draft else []
 
 
-def _cod_pending(
-    session: Session, event: Understood | OrderCreated | SearchResult | ConfirmResult | CancelResult,
-) -> list[Effect]:
+def _cod_pending(session: Session, event: StateEvent) -> list[Effect]:
     match event:
         case Understood():
             return _cod_answer(session, event)
         case ConfirmResult(product_name=product_name):
             session.state = State.ORDERED
             session.open_question = None
+            if session.order:
+                session.order.confirmed = True
             return [Say(reply=OrderConfirmed(product_name=product_name))]
         case CancelResult(product_name=product_name):
             # A chat order the customer started before the website order is still open.
             session.state = State.COLLECTING if session.draft else State.BROWSING
             session.open_question = None
+            session.order = None
             return [Say(reply=OrderCancelled(product_name=product_name))]
-        case OrderCreated() | SearchResult():
+        case OrderCreated() | SearchResult() | OrderMade() | CommuneRejected() | ModifyResult():
             raise ValueError(f"unexpected event in state {session.state}: {event}")
         case _:
             assert_never(event)
@@ -300,3 +442,119 @@ def _cod_answer(session: Session, msg: Understood) -> list[Effect]:
     if msg.answer == "yes":
         return [ConfirmOrder()]
     return [Say(reply=AskKeepOrder() if asked_to_keep else AskCodConfirm())]
+
+
+def _ordered(session: Session, event: StateEvent) -> list[Effect]:
+    """The order exists. Changes go through modifyOrder, never a second createOrder."""
+    match event:
+        case Understood():
+            return _after_order(session, event)
+        case ConfirmResult(product_name=product_name):
+            if session.order:
+                session.order.confirmed = True
+            return [Say(reply=OrderConfirmed(product_name=product_name))]
+        case ModifyResult(refused=True):
+            # The order did not change: the Session forgets the asked change.
+            if session.order:
+                session.delivery_address = session.order.delivery_address.model_copy()
+            return [Say(reply=TooLateToChange())]
+        case ModifyResult(request=request):
+            return [Say(reply=_order_changed(session, request))]
+        case SearchResult(request=SearchProducts(query=query, cart_before=before), products=[]):
+            answer = [Say(reply=NoMatch(query=query))]
+            return _finish(session, before, answer) if before is not None and session.draft else answer
+        case SearchResult(request=SearchProducts(query=query), products=products):
+            session.shown_products = products
+            return [Say(reply=ProductList(query=query, products=products))]
+        case OrderCreated() | OrderMade() | CommuneRejected() | CancelResult():
+            raise ValueError(f"unexpected event in state {session.state}: {event}")
+        case _:
+            assert_never(event)
+
+
+def _after_order(session: Session, msg: Understood) -> list[Effect]:
+    session.language = msg.language
+    session.open_question = None
+    if msg.cancel or any(_empties_order(op) for op in msg.cart_ops):
+        # One message never cancels an order: the COD "are you sure?" asks first.
+        session.state = State.COD_PENDING
+        session.open_question = KeepCodOrder()
+        return [Say(reply=AskKeepOrder())]
+    effects: list[Effect] = []
+    if session.order and not session.order.confirmed:
+        # confirmOrder failed in an earlier Turn: try again first.
+        effects.append(ConfirmOrder())
+    quantity, reply = _new_quantity(session, msg.cart_ops)
+    if reply:
+        return effects + [Say(reply=reply)]
+    moved = _new_address(session, msg)
+    if isinstance(moved, Say):
+        return effects + [moved]
+    if quantity is not None or moved is not None:
+        effects.append(ModifyOrder(quantity=quantity, delivery_address=moved))
+    query = (msg.search or "").strip()
+    if query and not msg.cart_ops:
+        effects.append(SearchProducts(query=query))
+    return effects or [Say(reply=AnythingElse())]
+
+
+def _empties_order(op: CartOp) -> bool:
+    return op.op == "remove" or (op.op == "set_qty" and op.quantity is not None and op.quantity <= 0)
+
+
+def _new_quantity(session: Session, ops: list[CartOp]) -> tuple[int | None, Reply | None]:
+    """The order's new quantity, or the reply when the ops ask for something modifyOrder can't do."""
+    ordered = session.order.cart[0] if session.order else None
+    quantity = None
+    for op in ops:
+        if not _is_ordered_product(session, op, ordered):
+            return None, CannotChangeProduct()
+        if op.op == "set_qty" and op.quantity is not None:
+            quantity = op.quantity
+        elif op.op == "add" and op.quantity is not None:
+            if ordered is None:
+                # A website order: the Session does not know its quantity.
+                return None, AskWhatToChange()
+            quantity = (quantity or ordered.quantity) + op.quantity
+    if quantity is not None and quantity > cart.MAX_QUANTITY:
+        return None, QuantityTooHigh(max_quantity=cart.MAX_QUANTITY)
+    return quantity, None
+
+
+def _is_ordered_product(session: Session, op: CartOp, ordered: CartItem | None) -> bool:
+    if op.op == "replace":
+        return False
+    if op.position is not None:
+        shown = session.shown_products
+        target = shown[op.position - 1] if 1 <= op.position <= len(shown) else None
+        return ordered is not None and target is not None and target.id == ordered.product.id
+    if (op.product or "").strip():
+        return ordered is not None and bool(cart.match_name(op.product, [ordered.product]))
+    return True
+
+
+def _new_address(session: Session, msg: Understood) -> DeliveryAddress | Say | None:
+    """The full new Delivery address for modifyOrder, the question for a missing piece, or None (no change)."""
+    if not (msg.wilaya or msg.commune or msg.street):
+        return None
+    address.update(session.delivery_address, msg.wilaya, msg.commune, msg.street)
+    missing = address.next_reply(session.delivery_address)
+    if missing:
+        return Say(reply=missing)
+    if session.order and session.delivery_address == session.order.delivery_address:
+        return None
+    return session.delivery_address.model_copy()
+
+
+def _order_changed(session: Session, request: ModifyOrder) -> OrderChanged:
+    order = session.order
+    if order:
+        if request.quantity is not None:
+            order.cart[0].quantity = request.quantity
+        if request.delivery_address:
+            order.delivery_address = request.delivery_address.model_copy()
+    return OrderChanged(
+        cart=[i.model_copy(deep=True) for i in order.cart] if order else [],
+        quantity=request.quantity,
+        delivery_address=request.delivery_address,
+    )

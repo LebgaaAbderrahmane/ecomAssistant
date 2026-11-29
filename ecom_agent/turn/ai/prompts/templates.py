@@ -1,10 +1,12 @@
+from decimal import Decimal
 from typing import assert_never
 
 from turn.core.reply import (
-    AddressComplete, AskCodConfirm, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
-    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
+    AnythingElse, AskWhatToChange, CannotChangeProduct, OrderChanged, TooLateToChange, UnknownCommune,
+    AskCodConfirm, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
+    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply, Summary,
 )
-from turn.core.session import CartItem, Product
+from turn.core.session import CartItem, DeliveryAddress, Product
 from turn.core.understood import Language
 
 # Fixed customer texts, sent when LLM 2 fails.
@@ -100,7 +102,55 @@ _ADDRESS: dict[Language, str] = {
     "french": "Votre adresse de livraison : {street}, {commune}, {wilaya}.",
     "arabic": "عنوان التوصيل: {street}، {commune}، {wilaya}.",
 }
+_SUMMARY_TOTAL: dict[Language, str] = {
+    "derdja_latin": "Total (bla livraison): {total}",
+    "derdja_arabic": "المجموع (بلا ليفريزون): {total}",
+    "french": "Total (hors livraison) : {total}",
+    "arabic": "المجموع (دون التوصيل): {total}",
+}
+_SUMMARY_ASK: dict[Language, str] = {
+    "derdja_latin": "Ndirou la commande? Qoul \"wah\" ola \"la\".",
+    "derdja_arabic": "نديرو الكوموند؟ قول «واه» ولا «لا».",
+    "french": "On passe la commande ? Répondez « oui » ou « non ».",
+    "arabic": "هل نسجّل الطلب؟ أجب بـ«نعم» أو «لا».",
+}
 
+_ASK_WHAT_TO_CHANGE: dict[Language, str] = {
+    "derdja_latin": "Mlih. Wach thab tbedel f la commande?",
+    "derdja_arabic": "مليح. واش تحب تبدل في الكوموند؟",
+    "french": "D'accord. Que voulez-vous changer dans la commande ?",
+    "arabic": "حسنًا. ما الذي تريد تغييره في الطلب؟",
+}
+_UNKNOWN_COMMUNE: dict[Language, str] = {
+    "derdja_latin": "Ma3reftch la commune \"{commune}\" f {wilaya}. Men ay commune nta?",
+    "derdja_arabic": "ما عرفتش البلدية «{commune}» في {wilaya}. من أي بلدية نتا؟",
+    "french": "Je ne trouve pas la commune « {commune} » dans la wilaya de {wilaya}. Quelle est votre commune ?",
+    "arabic": "لم أجد البلدية «{commune}» في ولاية {wilaya}. ما هي بلديتك؟",
+}
+_ORDER_CHANGED: dict[Language, str] = {
+    "derdja_latin": "Sayi, bedelna la commande ta3ek:",
+    "derdja_arabic": "صايي، بدلنا الكوموند تاعك:",
+    "french": "C'est fait, votre commande est modifiée :",
+    "arabic": "تم تعديل طلبك:",
+}
+_TOO_LATE: dict[Language, str] = {
+    "derdja_latin": "Smahli, la commande kharjet deja, ma nqedrouch nbedlouha.",
+    "derdja_arabic": "سماحلي، الكوموند خرجت ديجا، ما نقدروش نبدلوها.",
+    "french": "Désolé, la commande est déjà expédiée, on ne peut plus la modifier.",
+    "arabic": "عذرًا، تم شحن الطلب ولا يمكن تعديله.",
+}
+_CANNOT_CHANGE_PRODUCT: dict[Language, str] = {
+    "derdja_latin": "La commande rahi msejla. Nqedrou nbedlou ghir l quantité ola l'adresse.",
+    "derdja_arabic": "الكوموند راهي مسجلة. نقدرو نبدلو غير الكمية ولا العنوان.",
+    "french": "La commande est déjà passée. On peut seulement changer la quantité ou l'adresse.",
+    "arabic": "تم تسجيل الطلب. يمكننا تغيير الكمية أو العنوان فقط.",
+}
+_ANYTHING_ELSE: dict[Language, str] = {
+    "derdja_latin": "La commande ta3ek msejla. Thab haja okhra?",
+    "derdja_arabic": "الكوموند تاعك مسجلة. تحب حاجة أخرى؟",
+    "french": "Votre commande est enregistrée. Autre chose ?",
+    "arabic": "تم تسجيل طلبك. هل تحتاج شيئًا آخر؟",
+}
 _QUANTITY_TOO_HIGH: dict[Language, str] = {
     "derdja_latin": "Max {max} f kol commande. Ch7al thab?",
     "derdja_arabic": "الماكس {max} في كل كوموند. شحال تحب؟",
@@ -126,9 +176,13 @@ def human_will_reply(language: Language) -> str:
     return _HUMAN_WILL_REPLY[language]
 
 
-def _price(price: float) -> str:
+def _price(price: Decimal) -> str:
     # Never :g, it prints 1.2e+06 and rounds 123456.5 to 123456.
-    return str(int(price)) if price.is_integer() else f"{price:.2f}"
+    return str(int(price)) if price == price.to_integral_value() else f"{price:.2f}"
+
+
+def _address(address: DeliveryAddress, language: Language) -> str:
+    return _ADDRESS[language].format(wilaya=address.wilaya, commune=address.commune, street=address.street)
 
 
 def _line(p: Product) -> str:
@@ -171,8 +225,26 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _ASK_COMMUNE[language].format(wilaya=wilaya)
         case AskStreet():
             return _ASK_STREET[language]
-        case AddressComplete(wilaya=wilaya, commune=commune, street=street):
-            return _ADDRESS[language].format(wilaya=wilaya, commune=commune, street=street)
+        case Summary(cart=items, items_total=total, delivery_address=address):
+            currency = items[0].product.currency if items else "DZD"
+            return "\n".join([
+                _CART[language], *(_item(i) for i in items),
+                _SUMMARY_TOTAL[language].format(total=f"{_price(total)} {currency}"),
+                _address(address, language), _SUMMARY_ASK[language],
+            ])
+        case AskWhatToChange():
+            return _ASK_WHAT_TO_CHANGE[language]
+        case UnknownCommune(commune=commune, wilaya=wilaya):
+            return _UNKNOWN_COMMUNE[language].format(commune=commune, wilaya=wilaya)
+        case OrderChanged(cart=items, delivery_address=address):
+            lines = [_ORDER_CHANGED[language], *(_item(i) for i in items)]
+            return "\n".join(lines + ([_address(address, language)] if address else []))
+        case TooLateToChange():
+            return _TOO_LATE[language]
+        case CannotChangeProduct():
+            return _CANNOT_CHANGE_PRODUCT[language]
+        case AnythingElse():
+            return _ANYTHING_ELSE[language]
         case QuantityTooHigh(max_quantity=max_quantity):
             return _QUANTITY_TOO_HIGH[language].format(max=max_quantity)
         case _:

@@ -18,6 +18,7 @@ from tests.test_server_retry import FakeContext, request
 from turn.infra.back import BackTools
 from turn.core.session import Session, State
 from turn.infra.session_store import InMemorySessionStore
+from turn import run
 from turn.run import TurnDeps
 from turn_guard import TurnGuard, TurnResult
 
@@ -147,10 +148,12 @@ def test_an_escalation_reaches_back_with_its_reason_and_text(shop, heard, reason
     assert first == again == escalation
 
 
-def test_a_turn_that_crashes_escalates(shop):
-    # The ordered state has no rules yet, so run_turn raises.
+def test_a_turn_that_crashes_escalates(shop, monkeypatch):
+    def crash(session, event, **_):
+        raise RuntimeError("a bug in the rules")
+
+    monkeypatch.setattr(run, "transition", crash)
     deps = make_deps(shop)
-    deps.store.save(Session(conversation_id="c1", state=State.ORDERED))
 
     response = server.TurnAgentService(deps).ProcessMessage(request(), FakeContext())
 

@@ -134,9 +134,9 @@ def accept_offer(draft: Draft, offered: CartItem) -> None:
 
 
 def open_draft(session: Session) -> Draft:
+    """A new Draft has no id yet: transition gives it the id run.py passed in."""
     if session.draft is None:
-        session.drafts_opened += 1
-        session.draft = Draft(id=f"{session.conversation_id}-{session.drafts_opened}")
+        session.draft = Draft(id="")
         session.state = State.COLLECTING
     return session.draft
 

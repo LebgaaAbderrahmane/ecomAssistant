@@ -2,7 +2,9 @@ from typing import assert_never
 
 from turn.core import address
 from turn.core.reply import AskCommune, AskStreet, AskWilaya
-from turn.core.session import ConfirmCodOrder, KeepCodOrder, ReplaceItem, Session, State
+from turn.core.session import (
+    ConfirmCodOrder, ConfirmSummary, KeepCodOrder, PickProduct, ReplaceItem, Session, State,
+)
 
 UNDERSTAND = """\
 You read one WhatsApp message from a customer of an Algerian online shop.
@@ -50,6 +52,9 @@ Examples (other fields null, false or []):
 
 # The COD questions as LLM 1 reads them, so it can tell what a "wah" or a "la" means.
 _CONFIRM_ORDER = "Do you confirm your order from our website? yes = confirm it, no = cancel it."
+_CONFIRM_SUMMARY = """\
+We showed the customer's whole order and asked: do we make this order? yes = make it, no = change something.
+A change in the same message ("wah, w zid wa7ed") goes in the other fields too."""
 _KEEP_ORDER = """\
 You said no. Are you sure? Do you want to keep the order? yes = keep it, no = cancel it.
 A message that asks to cancel is "no", even when it starts with "wah" or "oui"."""
@@ -57,12 +62,19 @@ A message that asks to cancel is "no", even when it starts with "wah" or "oui"."
 
 def understand_prompt(text: str, session: Session) -> str:
     shown = [f"{i}. {p.name}" for i, p in enumerate(session.shown_products, start=1)]
-    draft = session.draft
-    cart = [f"- {item.quantity} x {item.product.name}" for item in draft.cart] if draft else []
+    if session.order:
+        items, title = session.order.cart, "The customer's order (already made, changes still possible)"
+    else:
+        items, title = (session.draft.cart if session.draft else []), "The customer's order"
+    cart = [f"- {item.quantity} x {item.product.name}" for item in items]
     parts = [
         "Products we showed:\n" + ("\n".join(shown) or "(none)"),
-        "The customer's order:\n" + ("\n".join(cart) or "(empty)"),
+        f"{title}:\n" + ("\n".join(cart) or "(empty)"),
     ]
+    saved = session.delivery_address
+    if saved.wilaya or saved.commune or saved.street:
+        place = [f"{name}: {value}" for name, value in saved if value]
+        parts.append("Saved delivery address:\n" + "\n".join(place))
     question = _last_question(session)
     if question:
         parts.append(f"Our last question:\n{question}")
@@ -84,6 +96,11 @@ def _last_question(session: Session) -> str | None:
         case ReplaceItem(offered=offered):
             current = session.draft.cart[-1].product.name
             return f"An order holds one product. Replace {current} with {offered.product.name}?"
+        case PickProduct(products=products):
+            names = "\n".join(f"{i}. {p.name}" for i, p in enumerate(products, start=1))
+            return f"Which one do you want?\n{names}"
+        case ConfirmSummary():
+            return _CONFIRM_SUMMARY
         case _:
             assert_never(session.open_question)
 

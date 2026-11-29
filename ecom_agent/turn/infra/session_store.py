@@ -77,9 +77,5 @@ def _read(conversation_id: str, data: object) -> Session:
             "stored Session of conversation=%s does not match; starting fresh: %s",
             conversation_id, exc.errors(include_input=False, include_url=False, include_context=False),
         )
-    fresh = Session(conversation_id=conversation_id)
-    # The Draft counter stays: a used Draft id would make createOrder return the old order.
-    drafts = data.get("drafts_opened") if isinstance(data, dict) else None
-    if isinstance(drafts, int):
-        fresh.drafts_opened = drafts
-    return fresh
+    # Safe for orders: Draft ids are random, so a fresh Session never reuses an old createOrder key.
+    return Session(conversation_id=conversation_id)

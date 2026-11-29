@@ -1,12 +1,17 @@
 import pytest
 
 from turn.core.address import ignore_street_numbers
-from turn.core.reply import AddressComplete, AskCommune, AskProduct, AskStreet, AskWilaya
+from turn.core.reply import AskCommune, AskProduct, AskStreet, AskWilaya, Summary
 from turn.core.session import CartItem, DeliveryAddress, Draft, Product, Session, State
-from turn.core.transition import Say, SearchProducts, SearchResult, transition
+from turn.core.transition import Say, SearchProducts, SearchResult, transition as _transition
 from turn.core.understood import CartOp, Understood
 
 NIKE = Product(id="p1", name="Nike Air Max", price=12000, currency="DZD", stock_status="in_stock")
+
+
+def transition(session: Session, event) -> tuple[Session, list]:
+    """A new Draft takes the id run.py would pass in."""
+    return _transition(session, event, new_draft_id="d-new")
 
 
 def heard(**fields) -> Understood:
@@ -20,7 +25,7 @@ def heard(**fields) -> Understood:
 def collecting(wilaya: str | None = None, commune: str | None = None, street: str | None = None) -> Session:
     """A Draft with 2 Nike, and the Delivery address saved so far."""
     return Session(
-        conversation_id="c1", state=State.COLLECTING, shown_products=[NIKE], drafts_opened=1,
+        conversation_id="c1", state=State.COLLECTING, shown_products=[NIKE],
         draft=Draft(id="c1-1", cart=[CartItem(product=NIKE, quantity=2)]),
         delivery_address=DeliveryAddress(wilaya=wilaya, commune=commune, street=street),
     )
@@ -41,7 +46,10 @@ def test_a_wilaya_alone_asks_for_the_commune():
         ({"wilaya": "Oran", "commune": "Es Senia"}, AskStreet()),
         (
             {"wilaya": "Oran", "commune": "Es Senia", "street": "rue Larbi"},
-            AddressComplete(wilaya="Oran", commune="Es Senia", street="rue Larbi"),
+            Summary(
+                cart=[CartItem(product=NIKE, quantity=2)], items_total=24000,
+                delivery_address=DeliveryAddress(wilaya="Oran", commune="Es Senia", street="rue Larbi"),
+            ),
         ),
     ],
     ids=["nothing", "wilaya", "wilaya-commune", "all"],
