@@ -50,13 +50,14 @@ def guard() -> TurnGuard:
 
 @pytest.fixture
 def make_deps(shop, store, guard):
-    def make(llm1: FakeLLM, llm2: FakeLLM) -> TurnDeps:
+    def make(llm1: FakeLLM | None, llm2: FakeLLM | None) -> TurnDeps:
+        """None means the default model."""
         return TurnDeps(
             store=store,
             tools=BackTools(call_tool=shop.fake_call_tool),
             guard=guard,
-            understand_model=llm1.model,
-            phrase_model=llm2.model,
+            understand_model=llm1 and llm1.model,
+            phrase_model=llm2 and llm2.model,
         )
 
     return make
