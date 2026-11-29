@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from turn.core.session import CartItem, Draft, Product, Session, State
+from turn.core.session import CartItem, Draft, Product, ReplaceItem, Session, State
 from turn.core.understood import CartOp
 
 # Cart rules. Pure: they change the given Session and run nothing.
@@ -93,7 +93,7 @@ def add(session: Session, product: Product, quantity: int | None) -> bool:
     if existing:
         existing.quantity = total
     elif len(draft.cart) >= MAX_CART_ITEMS:
-        draft.replace_offer = item
+        session.open_question = ReplaceItem(offered=item)
     else:
         draft.cart.append(item)
     return True
@@ -128,11 +128,9 @@ def set_quantity(draft: Draft, item: CartItem, quantity: int) -> bool:
     return True
 
 
-def accept_offer(draft: Draft) -> None:
-    """The customer said yes to "replace X with Y?": Y takes the last item's place."""
-    if draft.replace_offer:
-        draft.cart[-1:] = [draft.replace_offer]
-    draft.replace_offer = None
+def accept_offer(draft: Draft, offered: CartItem) -> None:
+    """The offered item of "replace X with Y?" takes the last item's place."""
+    draft.cart[-1:] = [offered]
 
 
 def open_draft(session: Session) -> Draft:

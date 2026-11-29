@@ -3,7 +3,7 @@ import pytest
 from turn.core.reply import (
     AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, ProductList, QuantityTooHigh,
 )
-from turn.core.session import CartItem, Draft, Product, Session, State
+from turn.core.session import CartItem, Draft, Product, ReplaceItem, Session, State
 from turn.core.transition import Say, SearchProducts, SearchResult, transition
 from turn.core.understood import CartOp, Understood
 
@@ -217,7 +217,18 @@ def test_a_second_product_asks_to_replace_the_first():
     session, effects = transition(collecting((NIKE, 2)), heard(cart_ops=[op("add", position=2, quantity=1)]))
 
     assert cart_of(session) == [("Nike Air Max", 2)]
+    assert session.open_question == ReplaceItem(offered=CartItem(product=WATCH, quantity=1))
     assert effects == [Say(reply=OfferReplace(current=NIKE, new=WATCH))]
+
+
+def test_removing_the_cart_item_while_offering_another_swaps_them():
+    ops = [op("add", position=2), op("remove", product="nike")]
+
+    session, effects = transition(collecting((NIKE, 2)), heard(cart_ops=ops))
+
+    assert cart_of(session) == [("Montre Casio", 1)]
+    assert session.open_question is None
+    assert effects[-1] == Say(reply=AskWilaya())
 
 
 @pytest.mark.parametrize(
@@ -234,7 +245,7 @@ def test_the_answer_to_replace(answer, cart, reply):
     session, effects = transition(asked, heard(answer=answer))
 
     assert cart_of(session) == cart
-    assert session.draft.replace_offer is None
+    assert session.open_question is None
     assert effects[-1] == Say(reply=reply)
 
 
@@ -282,7 +293,7 @@ def test_a_change_over_the_max_quantity_keeps_the_cart(cart_op):
     session, effects = transition(collecting((NIKE, 2)), heard(cart_ops=[cart_op]))
 
     assert cart_of(session) == [("Nike Air Max", 2)]
-    assert session.draft.replace_offer is None
+    assert session.open_question is None
     assert effects == [Say(reply=QuantityTooHigh(max_quantity=20))]
 
 

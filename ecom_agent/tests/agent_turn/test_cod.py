@@ -1,7 +1,11 @@
+from dataclasses import replace
+
 import pytest
 
-from turn.core.session import State
-from turn.run import run_turn
+from turn.core.session import ConfirmCodOrder, State
+from turn.core.understood import CartOp
+from turn.infra.back import BackTools
+from turn.run import Trigger, run_turn
 
 from .helpers import customer_says, order_created, phrases, understands
 
@@ -132,3 +136,61 @@ def test_the_same_no_sent_twice_does_not_cancel(make_deps, shop):
 
     assert again == first
     assert shop.calls == []
+
+
+@pytest.mark.parametrize(
+    "answers", [["no", "yes"], ["no", "no"]], ids=["no-then-yes", "cancel"],
+)
+def test_no_question_stays_open_once_the_order_is_answered(make_deps, store, answers):
+    run_turn(order_created(), make_deps(understands(), phrases("...")))
+
+    for answer in answers:
+        run_turn(customer_says("..."), make_deps(understands(answer=answer), phrases("...")))
+
+    assert store.load("c1").open_question is None
+
+
+def test_a_website_order_in_the_middle_of_a_chat_order(make_deps, shop, store):
+    nike = CartOp(op="add", product=None, position=1, quantity=2).model_dump()
+    watch = CartOp(op="add", product="montre", position=None, quantity=None).model_dump()
+    for text, heard in [
+        ("3andkom Nike?", dict(search="Nike")), ("nheb 2", dict(cart_ops=[nike])),
+        ("w zid montre", dict(cart_ops=[watch])),
+    ]:
+        run_turn(customer_says(text), make_deps(understands(**heard), phrases("...")))
+    run_turn(order_created(), make_deps(understands(), phrases("...")))
+    llm1 = understands(answer="no")
+
+    run_turn(customer_says("la"), make_deps(llm1, phrases("...")))
+    run_turn(customer_says("la"), make_deps(understands(answer="no"), phrases("...")))
+    after = understands(answer="yes")
+    run_turn(customer_says("wah"), make_deps(after, phrases("...")))
+
+    # The website order's question replaced the "replace Nike with the watch?" offer, which does not come back.
+    assert "Do you confirm" in llm1.prompts[0] and "Replace" not in llm1.prompts[0]
+    assert "Our last question:\n" not in after.prompts[0]
+    draft = store.load("c1").draft
+    assert [(item.product.name, item.quantity) for item in draft.cart] == [("Nike Air Max", 2)]
+    assert store.load("c1").state == State.COLLECTING
+
+
+def test_a_failed_confirm_keeps_the_question_open(make_deps, shop, store):
+    run_turn(order_created(), make_deps(understands(), phrases("...")))
+    deps = make_deps(understands(answer="yes", language="french"), phrases("..."))
+    deps.tools = BackTools(call_tool=lambda *args, **kwargs: "not json")
+
+    out = run_turn(customer_says("oui"), deps)
+
+    assert out.reply == "Un instant, je reviens vers vous."
+    session = store.load("c1")
+    assert (session.state, session.open_question) == (State.COD_PENDING, ConfirmCodOrder())
+
+
+@pytest.mark.parametrize("trigger", [Trigger.FOLLOW_UP, Trigger.HANDBACK])
+def test_a_trigger_without_rules_is_an_error_not_a_failed_turn(make_deps, store, trigger):
+    turn = replace(order_created(), trigger=trigger)
+
+    with pytest.raises(NotImplementedError):
+        run_turn(turn, make_deps(understands(), phrases("...")))
+
+    assert store.load("c1").failed_turns == 0

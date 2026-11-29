@@ -6,7 +6,7 @@ from turn.core.reply import (
     AskCodConfirm, AskKeepOrder, AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment,
     OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
 )
-from turn.core.session import CartItem, Product, Session, State
+from turn.core.session import CartItem, ConfirmCodOrder, KeepCodOrder, Product, ReplaceItem, Session, State
 from turn.core.understood import CartOp, Understood
 
 # Failed Turns in a row before the agent escalates with "stuck".
@@ -96,7 +96,7 @@ def transition(session: Session, event: Event) -> tuple[Session, list[Effect]]:
         # back's trigger wins over any state: the website order is now the open question.
         case OrderCreated():
             session.state = State.COD_PENDING
-            session.keep_order_asked = False
+            session.open_question = ConfirmCodOrder()
             return session, []
         case TurnFailed():
             return _failed(session)
@@ -171,11 +171,12 @@ def _message(session: Session, msg: Understood) -> list[Effect]:
 
 def _answer_offer(session: Session, msg: Understood) -> None:
     """A "replace X with Y?" waits for this message only. Yes replaces; anything else keeps the Cart."""
-    if session.draft is None or session.draft.replace_offer is None:
+    question = session.open_question
+    if not isinstance(question, ReplaceItem):
         return
     if msg.answer == "yes":
-        cart.accept_offer(session.draft)
-    session.draft.replace_offer = None
+        cart.accept_offer(session.draft, question.offered)
+    session.open_question = None
 
 
 def _cart_op(session: Session, op: CartOp) -> list[Effect]:
@@ -204,6 +205,11 @@ def _change_item(session: Session, op: CartOp) -> list[Effect]:
         cart.remove(draft, item)
     elif op.quantity is not None and not cart.set_quantity(draft, item, op.quantity):
         return [_too_high()]
+    question = session.open_question
+    if isinstance(question, ReplaceItem) and not draft.cart:
+        # Nothing is left to replace: the offered item just goes in.
+        cart.accept_offer(draft, question.offered)
+        session.open_question = None
     return []
 
 
@@ -249,10 +255,10 @@ def _is_question(effect: Effect) -> bool:
 
 def _next_question(session: Session) -> Reply:
     draft = session.draft
-    if draft is not None and draft.replace_offer is not None:
-        return OfferReplace(current=draft.cart[-1].product, new=draft.replace_offer.product)
     if draft is None or not draft.cart:
         return AskProduct()
+    if isinstance(session.open_question, ReplaceItem):
+        return OfferReplace(current=draft.cart[-1].product, new=session.open_question.offered.product)
     return AskWilaya()
 
 
@@ -268,9 +274,12 @@ def _cod_pending(
             return _cod_answer(session, event)
         case ConfirmResult(product_name=product_name):
             session.state = State.ORDERED
+            session.open_question = None
             return [Say(reply=OrderConfirmed(product_name=product_name))]
         case CancelResult(product_name=product_name):
-            session.state = State.BROWSING
+            # A chat order the customer started before the website order is still open.
+            session.state = State.COLLECTING if session.draft else State.BROWSING
+            session.open_question = None
             return [Say(reply=OrderCancelled(product_name=product_name))]
         case OrderCreated() | SearchResult():
             raise ValueError(f"unexpected event in state {session.state}: {event}")
@@ -281,11 +290,12 @@ def _cod_pending(
 def _cod_answer(session: Session, msg: Understood) -> list[Effect]:
     session.language = msg.language
     # Asking to cancel is a no, and wins over a yes ("wah, annuliha"). One message never cancels an order.
+    asked_to_keep = isinstance(session.open_question, KeepCodOrder)
     if msg.cancel or msg.answer == "no":
-        if session.keep_order_asked:
+        if asked_to_keep:
             return [CancelOrder()]
-        session.keep_order_asked = True
+        session.open_question = KeepCodOrder()
         return [Say(reply=AskKeepOrder())]
     if msg.answer == "yes":
         return [ConfirmOrder()]
-    return [Say(reply=AskKeepOrder() if session.keep_order_asked else AskCodConfirm())]
+    return [Say(reply=AskKeepOrder() if asked_to_keep else AskCodConfirm())]

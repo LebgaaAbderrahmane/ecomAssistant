@@ -1,4 +1,6 @@
-from turn.core.session import Session, State
+from typing import assert_never
+
+from turn.core.session import ConfirmCodOrder, KeepCodOrder, ReplaceItem, Session
 
 UNDERSTAND = """\
 You read one WhatsApp message from a customer of an Algerian online shop.
@@ -39,7 +41,7 @@ Examples (other fields null, false or []):
 """
 
 
-# What we asked in cod_pending, so LLM 1 can tell what a "wah" or a "la" means.
+# The COD questions as LLM 1 reads them, so it can tell what a "wah" or a "la" means.
 _CONFIRM_ORDER = "Do you confirm your order from our website? yes = confirm it, no = cancel it."
 _KEEP_ORDER = """\
 You said no. Are you sure? Do you want to keep the order? yes = keep it, no = cancel it.
@@ -54,11 +56,23 @@ def understand_prompt(text: str, session: Session) -> str:
         "Products we showed:\n" + ("\n".join(shown) or "(none)"),
         "The customer's order:\n" + ("\n".join(cart) or "(empty)"),
     ]
-    if session.state == State.COD_PENDING:
-        question = _KEEP_ORDER if session.keep_order_asked else _CONFIRM_ORDER
+    question = _last_question(session)
+    if question:
         parts.append(f"Our last question:\n{question}")
-    elif draft and draft.replace_offer and draft.cart:
-        current, new = draft.cart[-1].product.name, draft.replace_offer.product.name
-        parts.append(f"Our last question:\nAn order holds one product. Replace {current} with {new}?")
     parts.append(f"Customer message:\n{text}")
     return "\n\n".join(parts)
+
+
+def _last_question(session: Session) -> str | None:
+    match session.open_question:
+        case None:
+            return None
+        case ConfirmCodOrder():
+            return _CONFIRM_ORDER
+        case KeepCodOrder():
+            return _KEEP_ORDER
+        case ReplaceItem(offered=offered):
+            current = session.draft.cart[-1].product.name
+            return f"An order holds one product. Replace {current} with {offered.product.name}?"
+        case _:
+            assert_never(session.open_question)
