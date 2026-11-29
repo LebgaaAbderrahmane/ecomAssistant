@@ -169,9 +169,9 @@ def test_a_website_order_in_the_middle_of_a_chat_order(make_deps, shop, store):
     # The website order's question replaced the "replace Nike with the watch?" offer, which does not come back.
     assert "Do you confirm" in llm1.prompts[0] and "Replace" not in llm1.prompts[0]
     assert "Our last question:\n" not in after.prompts[0]
-    draft = store.load("c1").draft
-    assert [(item.product.name, item.quantity) for item in draft.cart] == [("Nike Air Max", 2)]
-    assert store.load("c1").state == State.COLLECTING
+    # The website order closed the chat Draft: a cancel leaves nothing to collect.
+    assert store.load("c1").draft is None
+    assert store.load("c1").state == State.BROWSING
 
 
 def test_a_failed_confirm_keeps_the_question_open(make_deps, shop, store):

@@ -3,7 +3,7 @@ from typing import assert_never
 from turn.core import address
 from turn.core.reply import AskCommune, AskStreet, AskWilaya
 from turn.core.session import (
-    ConfirmCodOrder, ConfirmSummary, KeepCodOrder, PickProduct, ReplaceItem, Session, State,
+    AnythingElseQuestion, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, PickProduct, ReplaceItem, Session, State,
 )
 
 UNDERSTAND = """\
@@ -55,6 +55,9 @@ _CONFIRM_ORDER = "Do you confirm your order from our website? yes = confirm it, 
 _CONFIRM_SUMMARY = """\
 We showed the customer's whole order and asked: do we make this order? yes = make it, no = change something.
 A change in the same message ("wah, w zid wa7ed") goes in the other fields too."""
+_ANYTHING_ELSE = """\
+We asked if the customer needs anything else (the order is made). yes = they do, no = they don't.
+A thank you alone ("shukran", "merci") has no answer."""
 _KEEP_ORDER = """\
 You said no. Are you sure? Do you want to keep the order? yes = keep it, no = cancel it.
 A message that asks to cancel is "no", even when it starts with "wah" or "oui"."""
@@ -101,6 +104,8 @@ def _last_question(session: Session) -> str | None:
             return f"Which one do you want?\n{names}"
         case ConfirmSummary():
             return _CONFIRM_SUMMARY
+        case AnythingElseQuestion():
+            return _ANYTHING_ELSE
         case _:
             assert_never(session.open_question)
 

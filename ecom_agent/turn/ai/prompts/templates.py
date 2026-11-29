@@ -2,7 +2,8 @@ from decimal import Decimal
 from typing import assert_never
 
 from turn.core.reply import (
-    AnythingElse, AskWhatToChange, CannotChangeProduct, OrderChanged, TooLateToChange, UnknownCommune,
+    AnythingElse, AskWhatToChange, CannotChangeProduct, Goodbye, OrderChanged, ProductUnavailable, TooLateToChange,
+    UnknownCommune,
     AskCodConfirm, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
     NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply, Summary,
 )
@@ -134,10 +135,22 @@ _ORDER_CHANGED: dict[Language, str] = {
     "arabic": "تم تعديل طلبك:",
 }
 _TOO_LATE: dict[Language, str] = {
-    "derdja_latin": "Smahli, la commande kharjet deja, ma nqedrouch nbedlouha.",
-    "derdja_arabic": "سماحلي، الكوموند خرجت ديجا، ما نقدروش نبدلوها.",
-    "french": "Désolé, la commande est déjà expédiée, on ne peut plus la modifier.",
-    "arabic": "عذرًا، تم شحن الطلب ولا يمكن تعديله.",
+    "derdja_latin": "Smahli, ma 3adnach nqedrou nbedlou had la commande.",
+    "derdja_arabic": "سماحلي، ما عادناش نقدرو نبدلو هاد الكوموند.",
+    "french": "Désolé, cette commande ne peut plus être modifiée.",
+    "arabic": "عذرًا، لم يعد بالإمكان تعديل هذا الطلب.",
+}
+_GOODBYE: dict[Language, str] = {
+    "derdja_latin": "Saha! Ida 7tajit haja, ana hna.",
+    "derdja_arabic": "صحا! إذا احتجت حاجة، أنا هنا.",
+    "french": "Avec plaisir ! Si vous avez besoin de quoi que ce soit, je suis là.",
+    "arabic": "عفوًا! إذا احتجت إلى أي شيء فأنا هنا.",
+}
+_PRODUCT_UNAVAILABLE: dict[Language, str] = {
+    "derdja_latin": "Smahli, \"{product}\" ma b9ach disponible. Wach thab haja okhra?",
+    "derdja_arabic": "سماحلي، «{product}» ما بقاش متوفر. واش تحب حاجة أخرى؟",
+    "french": "Désolé, « {product} » n'est plus disponible. Voulez-vous autre chose ?",
+    "arabic": "عذرًا، «{product}» لم يعد متوفرًا. هل تريد شيئًا آخر؟",
 }
 _CANNOT_CHANGE_PRODUCT: dict[Language, str] = {
     "derdja_latin": "La commande rahi msejla. Nqedrou nbedlou ghir l quantité ola l'adresse.",
@@ -245,6 +258,10 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _CANNOT_CHANGE_PRODUCT[language]
         case AnythingElse():
             return _ANYTHING_ELSE[language]
+        case Goodbye():
+            return _GOODBYE[language]
+        case ProductUnavailable(product_name=product_name):
+            return _PRODUCT_UNAVAILABLE[language].format(product=product_name)
         case QuantityTooHigh(max_quantity=max_quantity):
             return _QUANTITY_TOO_HIGH[language].format(max=max_quantity)
         case _:

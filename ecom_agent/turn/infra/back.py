@@ -15,10 +15,20 @@ class ToolFailed(Exception):
 
 
 class CommuneUnknown(Exception):
-    """createOrder: back does not know this commune in this wilaya. No order was made."""
+    """createOrder or modifyOrder: back does not know this commune in this wilaya. Nothing was written."""
+
+
+class ProductUnavailable(Exception):
+    """createOrder: the product is out of stock or gone. No order was made."""
+
+
+class OrderRefused(Exception):
+    """confirmOrder or cancelOrder: the order can no longer change (shipped, or cancelled before a confirm)."""
 
 
 _ErrorCode = tool_pb2.ExecuteToolResponse
+_NO_PENDING = _ErrorCode.ERROR_CODE_NO_PENDING_ORDER
+_CANCELLED = _ErrorCode.ERROR_CODE_ORDER_ALREADY_CANCELLED
 
 
 class BackTools:
@@ -48,7 +58,8 @@ class BackTools:
     def create_order(self, draft_id: str, item: CartItem, address: DeliveryAddress, *, timeout: float) -> str:
         """Makes the Draft's order. Returns its id. A repeated draft_id returns the order made the first time.
 
-        Raises CommuneUnknown when back does not know the commune.
+        Raises CommuneUnknown when back does not know the commune, ProductUnavailable when the product is out
+        of stock or gone.
         """
         args = {
             "productId": item.product.id, "quantity": item.quantity,
@@ -57,12 +68,17 @@ class BackTools:
         data = self._call("createOrder", args, timeout, idempotency_key=draft_id)
         if data.get("error_code") == _ErrorCode.ERROR_CODE_UNKNOWN_COMMUNE:
             raise CommuneUnknown(address.commune)
+        if data.get("error_code") in (_ErrorCode.ERROR_CODE_OUT_OF_STOCK, _ErrorCode.ERROR_CODE_NOT_FOUND):
+            raise ProductUnavailable(item.product.name)
         if "orderId" not in data:
             raise ToolFailed(f"createOrder: {data.get('error') or data}")
         return str(data["orderId"])
 
     def modify_order(self, *, quantity: int | None, address: DeliveryAddress | None, timeout: float) -> bool:
-        """Changes the Conversation's current order (back fills its id). False: the order can no longer change."""
+        """Changes the Conversation's current order (back fills its id). False: the order can no longer change.
+
+        Raises CommuneUnknown when back does not know the commune (nothing changed).
+        """
         args: dict = {}
         if quantity is not None:
             args["quantity"] = quantity
@@ -73,18 +89,31 @@ class BackTools:
             return True
         if data.get("error_code") == _ErrorCode.ERROR_CODE_NO_PENDING_ORDER:
             return False
+        if data.get("error_code") == _ErrorCode.ERROR_CODE_UNKNOWN_COMMUNE and address:
+            raise CommuneUnknown(address.commune)
         raise ToolFailed(f"modifyOrder: {data.get('error') or data}")
 
     def confirm_order(self, *, timeout: float) -> str | None:
-        """Confirms the Conversation's current order (back fills its id). Returns the product name."""
-        return self._order_write("confirmOrder", timeout)
+        """Confirms the Conversation's current order (back fills its id). Returns the product name.
+
+        A CONFIRMED order is a success. Raises OrderRefused for a cancelled or shipped order.
+        """
+        return self._order_write("confirmOrder", timeout, locked=(_NO_PENDING, _CANCELLED))
 
     def cancel_order(self, *, timeout: float) -> str | None:
-        """Cancels the Conversation's current order (back fills its id). Returns the product name."""
-        return self._order_write("cancelOrder", timeout)
+        """Cancels the Conversation's current order (back fills its id). Returns the product name.
 
-    def _order_write(self, name: str, timeout: float) -> str | None:
+        An order that is cancelled already is a success (no product name). Raises OrderRefused for a shipped one.
+        """
+        return self._order_write("cancelOrder", timeout, locked=(_NO_PENDING,))
+
+    def _order_write(self, name: str, timeout: float, locked: tuple[int, ...]) -> str | None:
         data = self._call(name, {}, timeout)
+        code = data.get("error_code")
+        if name == "cancelOrder" and code == _CANCELLED:
+            return None
+        if code in locked:
+            raise OrderRefused(name)
         if "orderId" not in data:
             raise ToolFailed(f"{name}: {data.get('error') or data}")
         return data.get("productName")

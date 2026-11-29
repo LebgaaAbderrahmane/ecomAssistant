@@ -76,8 +76,15 @@ class ConfirmSummary(BaseModel):
     kind: Literal["confirm_summary"] = "confirm_summary"
 
 
+class AnythingElseQuestion(BaseModel):
+    """The order is made. We asked if the customer needs anything else. It stays open after the closing reply."""
+
+    kind: Literal["anything_else"] = "anything_else"
+
+
 OpenQuestion = Annotated[
-    ConfirmCodOrder | KeepCodOrder | ReplaceItem | PickProduct | ConfirmSummary, Field(discriminator="kind"),
+    ConfirmCodOrder | KeepCodOrder | ReplaceItem | PickProduct | ConfirmSummary | AnythingElseQuestion,
+    Field(discriminator="kind"),
 ]
 
 

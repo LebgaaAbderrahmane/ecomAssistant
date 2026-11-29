@@ -134,6 +134,19 @@ class AnythingElse(BaseModel):
     kind: Literal["anything_else"] = "anything_else"
 
 
+class Goodbye(BaseModel):
+    """The order is made and the customer needs nothing more (a no or a thank you). Close the chat, short."""
+
+    kind: Literal["goodbye"] = "goodbye"
+
+
+class ProductUnavailable(BaseModel):
+    """back says this product is out of stock or gone, so no order was made. The Cart is empty again. Ask what else."""
+
+    kind: Literal["product_unavailable"] = "product_unavailable"
+    product_name: str
+
+
 class QuantityTooHigh(BaseModel):
     """More than max_quantity of one product. The Cart did not change. Ask how many they want."""
 
@@ -145,5 +158,5 @@ Reply = (
     ProductList | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
     | AskWhich | CartChanged | OfferReplace | AskWilaya | AskCommune | AskStreet
     | UnknownCommune | Summary | AskWhatToChange | OrderChanged | TooLateToChange | CannotChangeProduct | AnythingElse
-    | QuantityTooHigh | OneMoment
+    | Goodbye | ProductUnavailable | QuantityTooHigh | OneMoment
 )
