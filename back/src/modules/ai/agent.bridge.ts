@@ -19,7 +19,8 @@ async function escalateConversation(
 ): Promise<void> {
   await prisma.conversation.update({
     where: { id: conversation.id },
-    data: { takenOverByHuman: true, escalatedAt: new Date() },
+    // A chat resolved before must show on the Escalations page again.
+    data: { takenOverByHuman: true, escalatedAt: new Date(), status: 'ACTIVE' },
   });
   try {
     await prisma.notification.create({

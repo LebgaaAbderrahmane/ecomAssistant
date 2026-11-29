@@ -3,7 +3,8 @@ import prisma  from '../../config/db.config';
 import { PaginatedResult } from '../../types/pagination.types';
 import { Order } from '@prisma/client';
 import { enqueueOrderJob } from '../../queues/order.queue';
-import { enqueueAgentEventJob, enqueueOrderCreatedEvent } from '../../queues/message.queue';
+import { enqueueOrderCreatedEvent } from '../../queues/message.queue';
+import { handBackDeps } from '../escalations/handBack.deps';
 import { holdAgent } from './holdAgent';
 import { FakeOrderInput } from '../../validators/order.validator';
 import eventBus from '../../events/eventBus';
@@ -239,22 +240,21 @@ export const bulkHoldAgent = async (
   hold: boolean,
 ): Promise<number> =>
   holdAgent(merchantId, orderIds, hold, {
-    findHeld: async (merchant, ids) => {
-      const held = await prisma.conversation.findMany({
-        where: { merchantId: merchant, currentOrderId: { in: ids }, takenOverByHuman: true },
+    ...handBackDeps(merchantId),
+    findConversations: async (merchant, ids) => {
+      const conversations = await prisma.conversation.findMany({
+        where: { merchantId: merchant, currentOrderId: { in: ids } },
         select: { id: true },
       });
-      return held.map((c) => c.id);
+      return conversations.map((c) => c.id);
     },
-    setHold: async (merchant, ids, held) => {
+    pause: async (merchant, ids) => {
       const result = await prisma.conversation.updateMany({
         where: { merchantId: merchant, currentOrderId: { in: ids } },
-        data: { takenOverByHuman: held },
+        data: { takenOverByHuman: true },
       });
       return result.count;
     },
-    sendHandback: (conversationId) =>
-      enqueueAgentEventJob({ conversationId, trigger: 'TRIGGER_HANDBACK' }),
   });
 
 export const listOrderIds = async (

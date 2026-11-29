@@ -1,11 +1,10 @@
 // Pause or resume the agent for the chats behind some orders. Resuming a chat is a handback.
 // No Prisma or queue in this file: the caller passes those steps, so it can be tested with fakes.
+import { handBack, type HandBackDeps } from '../escalations/handBack';
 
-export interface HoldAgentDeps {
-  // The conversations behind these orders that a human holds right now.
-  findHeld: (merchantId: string, orderIds: string[]) => Promise<string[]>;
-  setHold: (merchantId: string, orderIds: string[], hold: boolean) => Promise<number>;
-  sendHandback: (conversationId: string) => Promise<void>;
+export interface HoldAgentDeps extends HandBackDeps {
+  findConversations: (merchantId: string, orderIds: string[]) => Promise<string[]>;
+  pause: (merchantId: string, orderIds: string[]) => Promise<number>;
 }
 
 export const holdAgent = async (
@@ -14,14 +13,9 @@ export const holdAgent = async (
   hold: boolean,
   deps: HoldAgentDeps,
 ): Promise<number> => {
-  const released = hold ? [] : await deps.findHeld(merchantId, orderIds);
-  const count = await deps.setHold(merchantId, orderIds, hold);
-  // The chats are already released, so a failed handback is only logged.
-  const sent = await Promise.allSettled(released.map((id) => deps.sendHandback(id)));
-  sent.forEach((result, i) => {
-    if (result.status === 'rejected') {
-      console.error(`[orders] handback for conversation ${released[i]} was not queued:`, result.reason);
-    }
-  });
-  return count;
+  if (hold) return deps.pause(merchantId, orderIds);
+
+  const conversationIds = await deps.findConversations(merchantId, orderIds);
+  for (const id of conversationIds) await handBack(id, deps);
+  return conversationIds.length;
 };
