@@ -153,6 +153,34 @@ def test_cart_ops(cart_ops, cart):
     assert cart_of(session) == cart
 
 
+WATCH_GUESS = Product(id="p4", name="Montre Guess", price=5000, currency="DZD", stock_status="in_stock")
+
+
+@pytest.mark.parametrize(
+    ("shown", "cart_op", "reply"),
+    [
+        ([WATCH], op("add"), OfferReplace(current=NIKE, new=WATCH)),
+        ([NIKE, WATCH], op("add"), AskWhich(products=[NIKE, WATCH])),
+        ([WATCH, WATCH_GUESS], op("add", quantity=2), AskWhich(products=[WATCH, WATCH_GUESS])),
+    ],
+    ids=["one-shown", "many-shown", "number-but-cart-product-not-shown"],
+)
+def test_it_means_what_was_just_shown(shown, cart_op, reply):
+    session, effects = transition(collecting((NIKE, 2), shown=shown), heard(cart_ops=[cart_op]))
+
+    assert cart_of(session) == [("Nike Air Max", 2)]
+    assert effects == [Say(reply=reply)]
+
+
+def test_one_more_with_nothing_shown_means_the_product_in_the_cart():
+    before = collecting((NIKE, 2))
+    before.shown_products = []
+
+    session, _ = transition(before, heard(cart_ops=[op("add", quantity=1)]))
+
+    assert cart_of(session) == [("Nike Air Max", 3)]
+
+
 def test_a_changed_cart_is_shown_then_the_next_question_asked():
     _, effects = transition(collecting((NIKE, 2)), heard(cart_ops=[op("set_qty", quantity=3)]))
 

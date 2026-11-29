@@ -95,7 +95,7 @@ def _answer_offer(session: Session, msg: Understood) -> None:
 def _cart_op(session: Session, op: CartOp) -> list[Effect]:
     if op.op in ("remove", "set_qty"):
         return _change_item(session, op)
-    picked = cart.pick_product(op, session.shown_products, _picked_history(session))
+    picked = cart.pick_product(op, session.shown_products, _cart(session))
     match picked:
         case Product():
             return _apply(session, op, picked)
@@ -166,10 +166,6 @@ def _next_question(session: Session) -> Reply:
     if draft is None or not draft.cart:
         return AskProduct()
     return AskWilaya()
-
-
-def _picked_history(session: Session) -> list[Product]:
-    return session.draft.picked_history if session.draft else []
 
 
 def _cart(session: Session) -> list[CartItem]:

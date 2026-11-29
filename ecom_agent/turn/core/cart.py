@@ -26,8 +26,8 @@ class NotShown:
 Pick = Product | Unclear | NotShown
 
 
-def pick_product(op: CartOp, shown: list[Product], picked_history: list[Product]) -> Pick:
-    """Which product the customer means: by position, by name, or "it" (the last pick, or the only one shown)."""
+def pick_product(op: CartOp, shown: list[Product], items: list[CartItem]) -> Pick:
+    """Which product the customer means: by position, by name, or "it" (the only one shown)."""
     if op.position is not None:
         if 1 <= op.position <= len(shown):
             return shown[op.position - 1]
@@ -38,10 +38,13 @@ def pick_product(op: CartOp, shown: list[Product], picked_history: list[Product]
         if len(matches) == 1:
             return matches[0]
         return Unclear(matches) if matches else NotShown(name)
-    if picked_history:
-        return picked_history[-1]
     if len(shown) == 1:
         return shown[0]
+    if op.op == "add" and op.quantity is not None and len(items) == 1:
+        # "zid wa7ed" is more of the product in the Cart, unless we just showed other products.
+        in_cart = items[0].product
+        if not shown or any(p.id == in_cart.id for p in shown):
+            return in_cart
     return Unclear(shown)
 
 
@@ -71,7 +74,7 @@ def match_name(name: str, products: list[Product]) -> list[Product]:
 
 
 def add(session: Session, product: Product, quantity: int | None) -> None:
-    """Put the product in the Cart. The same product adds up only with a quantity; a full Cart keeps it as a replace offer."""
+    """Put the product in the Cart. The same product adds up only with a quantity; a full Cart makes a replace offer."""
     draft = open_draft(session)
     item = CartItem(product=product, quantity=_at_least_one(quantity))
     draft.picked_history.append(product)
