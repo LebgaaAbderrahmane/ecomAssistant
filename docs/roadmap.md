@@ -27,6 +27,8 @@ How the system works is in [architecture.md](architecture.md).
 - [x] **Confirm an order from the customer's reply.** The customer says "oui" and the agent confirms the current order. It never asks for an id. (Tested in French. Other languages are in the language item below.)
 - [x] **Keep the agent's working notes after a restart.** The agent's own state (an order in progress, the fields already collected) is saved in Postgres with `PostgresStore`, one row per conversation.
 - [x] **Load what the backend knows at the start of each message.** The agent reads the last 20 chat messages, the current order, the current product and the customer from `back` (`GetConversationContext`).
+- [x] **Side questions keep the order open (new agent).** The customer asks the price, the delivery cost, the stock or the order status while an order is open. The agent answers with read-only tools and the order stays as it was. A second product after an order starts a new order, and "khlas, ma bghitch" closes the order request. Behind `AGENT_ENGINE=turn` (#131).
+- [x] **Take the chat back from the merchant (new agent).** After a handback the agent reads the current order from `back`, sets its memory from it (made, changed, cancelled or none) and sends no message. Behind `AGENT_ENGINE=turn` (#135).
 
 ### Next
 

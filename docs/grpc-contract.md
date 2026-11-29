@@ -223,7 +223,7 @@ are missing.
 | `TRIGGER_CUSTOMER_MESSAGE` | A customer message arrives. | Uses `decision` (next table). |
 | `TRIGGER_FOLLOW_UP` | Never yet (no follow-ups). | Not defined yet. |
 | `TRIGGER_ORDER_CREATED` | A website order (Shopify webhook or `simulate-order`) is `PENDING`, so it needs COD confirmation. Not sent while WhatsApp is not connected. Chat orders do not send it. | Ignores it. `back` sends the confirmation message itself. |
-| `TRIGGER_HANDBACK` | The merchant gives a held Conversation back to the agent: resolves its escalation (`POST /escalations/:id/resolve` or `resolve-all`), or resumes it (`PATCH /orders/bulk-hold` with `hold: false`). | Ignores it. The customer gets no message. |
+| `TRIGGER_HANDBACK` | The merchant gives a held Conversation back to the agent: resolves its escalation (`POST /escalations/:id/resolve` or `resolve-all`), or resumes it (`PATCH /orders/bulk-hold` with `hold: false`). | Ignores it. The customer gets no message. The agent reads the current order and sets its Session from it. |
 
 The two event triggers (`ORDER_CREATED`, `HANDBACK`):
 
@@ -233,7 +233,7 @@ The two event triggers (`ORDER_CREATED`, `HANDBACK`):
 - Have a 10 s deadline. A customer message call has 90 s while the old graph is live: it can wait 60 s for the turn lock and then run. #136 lowers it to 12 s (the new agent's 8 s Turn plus a margin) when `run_turn()` goes live (`back/src/grpc/agentDeadline.ts`). On a deadline the job fails and is retried.
 - Are not ordered against customer messages in the queue.
 
-The old graph ignores them: it answers OK with an empty response and runs nothing. The new agent (`AGENT_ENGINE=turn`) runs a Turn for `TRIGGER_ORDER_CREATED` and also answers an empty response. It ignores `TRIGGER_HANDBACK` for now.
+The old graph ignores them: it answers OK with an empty response and runs nothing. The new agent (`AGENT_ENGINE=turn`) runs a Turn for `TRIGGER_ORDER_CREATED` and for `TRIGGER_HANDBACK` and answers an empty response for both. For a handback the Turn reads the current order with `GetConversationContext` (the conversation identity, a deadline of the time left in the Turn) and sets its Session from it. If that read fails or the Turn has no time left, nothing is saved or counted and the agent answers the gRPC status `UNAVAILABLE`. `back` rejects the call (`agent.client.ts`), the job fails and the `message` queue sends it again: `MESSAGE_JOB_ATTEMPTS` = 5 with an exponential backoff of 1 s (`back/src/queues/messageQueueOptions.ts`). After the 5th failure the job is dropped, so the Session stays as it was until the customer's next message. It still ignores `TRIGGER_FOLLOW_UP`.
 
 ### Decisions
 
