@@ -6,7 +6,7 @@ import pytest
 TURN = Path(__file__).resolve().parents[2] / "turn"
 
 # core is pure: it may import only these. A new import there must be added here on purpose.
-CORE_ALLOWED = ("pydantic", "typing", "enum", "dataclasses", "decimal", "turn.core")
+CORE_ALLOWED = ("pydantic", "typing", "enum", "dataclasses", "decimal", "re", "unicodedata", "turn.core")
 
 FORBIDDEN = {
     "ai": ("turn.infra", "turn.run"),

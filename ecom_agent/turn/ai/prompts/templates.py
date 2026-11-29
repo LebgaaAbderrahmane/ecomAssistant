@@ -1,8 +1,8 @@
 from typing import assert_never
 
 from turn.core.reply import (
-    AskCodConfirm, AskKeepOrder, AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment,
-    OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
+    AddressComplete, AskCodConfirm, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
+    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
 )
 from turn.core.session import CartItem, Product
 from turn.core.understood import Language
@@ -82,6 +82,24 @@ _ASK_WILAYA: dict[Language, str] = {
     "french": "Dans quelle wilaya êtes-vous ?",
     "arabic": "في أي ولاية تقيم؟",
 }
+_ASK_COMMUNE: dict[Language, str] = {
+    "derdja_latin": "Men ay commune f {wilaya}?",
+    "derdja_arabic": "من أي بلدية في {wilaya}؟",
+    "french": "Dans quelle commune de la wilaya de {wilaya} êtes-vous ?",
+    "arabic": "في أي بلدية من ولاية {wilaya} تقيم؟",
+}
+_ASK_STREET: dict[Language, str] = {
+    "derdja_latin": "3tini l'adresse ta3ek (la rue, la cité...).",
+    "derdja_arabic": "عطيني العنوان تاعك (الشارع، الحي...).",
+    "french": "Quelle est votre adresse (rue, cité, bâtiment) ?",
+    "arabic": "ما هو عنوانك (الشارع، الحي)؟",
+}
+_ADDRESS: dict[Language, str] = {
+    "derdja_latin": "L'adresse ta3ek: {street}, {commune}, {wilaya}.",
+    "derdja_arabic": "العنوان تاعك: {street}، {commune}، {wilaya}.",
+    "french": "Votre adresse de livraison : {street}, {commune}, {wilaya}.",
+    "arabic": "عنوان التوصيل: {street}، {commune}، {wilaya}.",
+}
 
 _QUANTITY_TOO_HIGH: dict[Language, str] = {
     "derdja_latin": "Max {max} f kol commande. Ch7al thab?",
@@ -149,6 +167,12 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _OFFER_REPLACE[language].format(current=current.name, new=new.name)
         case AskWilaya():
             return _ASK_WILAYA[language]
+        case AskCommune(wilaya=wilaya):
+            return _ASK_COMMUNE[language].format(wilaya=wilaya)
+        case AskStreet():
+            return _ASK_STREET[language]
+        case AddressComplete(wilaya=wilaya, commune=commune, street=street):
+            return _ADDRESS[language].format(wilaya=wilaya, commune=commune, street=street)
         case QuantityTooHigh(max_quantity=max_quantity):
             return _QUANTITY_TOO_HIGH[language].format(max=max_quantity)
         case _:

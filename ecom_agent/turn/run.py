@@ -15,6 +15,7 @@ from turn.ai.models import default_models
 from turn.ai.phrase import phrase
 from turn.ai.prompts.templates import human_will_reply, template_text
 from turn.ai.understand import understand
+from turn.core.address import ignore_street_numbers
 from turn.core.reply import Reply
 from turn.core.session import Session
 from turn.core.transition import (
@@ -133,7 +134,8 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
     """A customer message goes through LLM 1. A trigger from back is already an event: no LLM call."""
     match turn.trigger:
         case Trigger.CUSTOMER_MESSAGE:
-            return understand(turn.text, session, budgeted(deps.understand_models or default_models(), budget))
+            heard = understand(turn.text, session, budgeted(deps.understand_models or default_models(), budget))
+            return ignore_street_numbers(heard, turn.text)
         case Trigger.ORDER_CREATED:
             return OrderCreated()
         case Trigger.FOLLOW_UP | Trigger.HANDBACK:

@@ -24,6 +24,9 @@ Facts by kind:
 - cart_changed: the customer's order now holds these products and quantities (empty = nothing). Show it.
 - offer_replace: an order can hold one product only. Ask if they want to replace "current" with "new".
 - ask_wilaya: ask the customer for their wilaya (the delivery province).
+- ask_commune: ask the customer for their commune (town) in the wilaya "wilaya".
+- ask_street: ask the customer for their street or home address.
+- address_complete: we have the whole delivery address. Show it. The order is not made yet: never say it is.
 - quantity_too_high: more than "max_quantity" of one product was asked. The order did not change. Say the maximum
   and ask how many they want.
 """

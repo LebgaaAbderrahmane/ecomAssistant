@@ -74,6 +74,24 @@ class AskWilaya(BaseModel):
     kind: Literal["ask_wilaya"] = "ask_wilaya"
 
 
+class AskCommune(BaseModel):
+    kind: Literal["ask_commune"] = "ask_commune"
+    wilaya: str
+
+
+class AskStreet(BaseModel):
+    kind: Literal["ask_street"] = "ask_street"
+
+
+class AddressComplete(BaseModel):
+    """Nothing is missing from the Delivery address. The Summary takes this place in #130."""
+
+    kind: Literal["address_complete"] = "address_complete"
+    wilaya: str
+    commune: str
+    street: str
+
+
 class QuantityTooHigh(BaseModel):
     """More than max_quantity of one product. The Cart did not change. Ask how many they want."""
 
@@ -83,5 +101,6 @@ class QuantityTooHigh(BaseModel):
 
 Reply = (
     ProductList | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
-    | AskWhich | CartChanged | OfferReplace | AskWilaya | QuantityTooHigh | OneMoment
+    | AskWhich | CartChanged | OfferReplace | AskWilaya | AskCommune | AskStreet
+    | AddressComplete | QuantityTooHigh | OneMoment
 )

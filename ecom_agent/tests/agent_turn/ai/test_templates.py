@@ -4,8 +4,8 @@ import pytest
 
 from turn.ai.prompts.templates import human_will_reply, template_reply
 from turn.core.reply import (
-    AskCodConfirm, AskKeepOrder, AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment,
-    OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
+    AddressComplete, AskCodConfirm, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
+    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
 )
 from turn.core.session import CartItem, Product
 from turn.core.understood import Language
@@ -26,6 +26,9 @@ ONE_OF_EACH = {
     CartChanged: CartChanged(cart=[CartItem(product=NIKE, quantity=2)]),
     OfferReplace: OfferReplace(current=NIKE, new=WATCH),
     AskWilaya: AskWilaya(),
+    AskCommune: AskCommune(wilaya="Oran"),
+    AskStreet: AskStreet(),
+    AddressComplete: AddressComplete(wilaya="Oran", commune="Es Senia", street="cité 200 logements"),
     QuantityTooHigh: QuantityTooHigh(max_quantity=20),
 }
 
@@ -66,3 +69,11 @@ def test_the_replace_offer_names_both_products():
 @pytest.mark.parametrize("language", get_args(Language))
 def test_the_quantity_text_names_the_max(language):
     assert "20" in template_reply(QuantityTooHigh(max_quantity=20), language)
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_the_address_texts_name_every_piece(language):
+    complete = template_reply(ONE_OF_EACH[AddressComplete], language)
+
+    assert all(piece in complete for piece in ("Oran", "Es Senia", "cité 200 logements"))
+    assert "Oran" in template_reply(ONE_OF_EACH[AskCommune], language)

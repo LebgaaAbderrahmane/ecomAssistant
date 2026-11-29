@@ -1,10 +1,10 @@
 from dataclasses import dataclass
 from typing import Literal, assert_never
 
-from turn.core import cart
+from turn.core import address, cart
 from turn.core.reply import (
-    AskCodConfirm, AskKeepOrder, AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment,
-    OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
+    AskCodConfirm, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged, NoMatch,
+    OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
 )
 from turn.core.session import CartItem, ConfirmCodOrder, KeepCodOrder, Product, ReplaceItem, Session, State
 from turn.core.understood import CartOp, Understood
@@ -160,6 +160,7 @@ def _message(session: Session, msg: Understood) -> list[Effect]:
     session.language = msg.language
     before = _cart(session)
     _answer_offer(session, msg)
+    address.update(session.delivery_address, msg.wilaya, msg.commune, msg.street)
     effects: list[Effect] = []
     for op in msg.cart_ops:
         effects += _cart_op(session, op)
@@ -246,7 +247,7 @@ def _finish(session: Session, before: list[CartItem], effects: list[Effect]) -> 
 
 
 # Replies that already ask the customer something. A Turn asks one question at most.
-_QUESTIONS = (AskProduct, AskWhich, AskWilaya, OfferReplace, NoMatch, QuantityTooHigh)
+_QUESTIONS = (AskProduct, AskWhich, AskWilaya, AskCommune, AskStreet, OfferReplace, NoMatch, QuantityTooHigh)
 
 
 def _is_question(effect: Effect) -> bool:
@@ -259,7 +260,7 @@ def _next_question(session: Session) -> Reply:
         return AskProduct()
     if isinstance(session.open_question, ReplaceItem):
         return OfferReplace(current=draft.cart[-1].product, new=session.open_question.offered.product)
-    return AskWilaya()
+    return address.next_reply(session.delivery_address)
 
 
 def _cart(session: Session) -> list[CartItem]:
