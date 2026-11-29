@@ -16,6 +16,7 @@ from grpc_gen.agent.v1 import agent_pb2
 from tests.agent_turn.helpers import FakeLLM, phrases, understands
 from tests.test_server_retry import FakeContext, request
 from turn.infra.back import BackTools
+from turn.core.session import Session, State
 from turn.infra.session_store import InMemorySessionStore
 from turn.run import TurnDeps
 from turn_guard import TurnGuard, TurnResult
@@ -79,7 +80,15 @@ def test_a_retried_message_runs_one_turn_and_gets_the_same_reply(shop):
     assert len(llm1.prompts) == 1
 
 
-def test_a_busy_conversation_answers_unavailable(shop):
+def event(trigger: str | int):
+    """A call from back about something that happened. It has no message id."""
+    return agent_pb2.ProcessMessageRequest(
+        conversation_id="c1", merchant_id="mer1", customer_id="cus1", trigger=trigger
+    )
+
+
+@pytest.mark.parametrize("call", [request(), event("TRIGGER_ORDER_CREATED")], ids=["message", "website-order"])
+def test_a_busy_conversation_answers_unavailable(shop, call):
     deps = make_deps(shop, lock_timeout=0.3)
     held, release = threading.Event(), threading.Event()
 
@@ -93,7 +102,7 @@ def test_a_busy_conversation_answers_unavailable(shop):
     assert held.wait(WAIT)
     context = FakeContext()
 
-    response = server.TurnAgentService(deps).ProcessMessage(request(), context)
+    response = server.TurnAgentService(deps).ProcessMessage(call, context)
 
     assert context.code == grpc.StatusCode.UNAVAILABLE
     assert response == Response()
@@ -121,19 +130,63 @@ def test_a_failed_turn_gets_the_one_moment_reply(shop):
     assert response == Response(decision=Response.DECISION_REPLY, text="Lahda bark, nwelilek.")
 
 
-@pytest.mark.parametrize("trigger", ["TRIGGER_ORDER_CREATED", "TRIGGER_HANDBACK", "TRIGGER_FOLLOW_UP"])
-def test_a_trigger_that_is_not_a_customer_message_runs_no_turn(shop, trigger):
-    llm1 = understands(search="Nike")
-    service = server.TurnAgentService(make_deps(shop, llm1))
+@pytest.mark.parametrize(
+    ("heard", "reason"), [({"wants_human": True}, "asked_human"), ({"angry": True}, "angry")]
+)
+def test_an_escalation_reaches_back_with_its_reason_and_text(shop, heard, reason):
+    service = server.TurnAgentService(make_deps(shop, understands(language="french", **heard)))
+
+    first = service.ProcessMessage(request(), FakeContext())
+    again = service.ProcessMessage(request(), FakeContext())
+
+    escalation = Response(
+        decision=Response.DECISION_ESCALATE,
+        escalate_reason=reason,
+        text="Une personne de la boutique va vous répondre bientôt.",
+    )
+    assert first == again == escalation
+
+
+def test_a_turn_that_crashes_escalates(shop):
+    # The ordered state has no rules yet, so run_turn raises.
+    deps = make_deps(shop)
+    deps.store.save(Session(conversation_id="c1", state=State.ORDERED))
+
+    response = server.TurnAgentService(deps).ProcessMessage(request(), FakeContext())
+
+    assert response == Response(decision=Response.DECISION_ESCALATE)
+
+
+def test_a_website_order_reaches_run_turn_and_the_customer_can_confirm_it(shop):
+    llm1 = understands(answer="yes")
+    deps = make_deps(shop, llm1, phrases("Saha, la commande confirmée."))
+    service = server.TurnAgentService(deps)
     context = FakeContext()
 
-    response = service.ProcessMessage(
-        agent_pb2.ProcessMessageRequest(conversation_id="c1", trigger=trigger), context
-    )
+    response = service.ProcessMessage(event("TRIGGER_ORDER_CREATED"), context)
+
+    assert (context.code, response) == (None, Response())
+    assert llm1.prompts == []
+    assert deps.store.load("c1").state == State.COD_PENDING
+
+    answer = service.ProcessMessage(request(), FakeContext())
+
+    assert answer == Response(decision=Response.DECISION_REPLY, text="Saha, la commande confirmée.")
+    assert [c["name"] for c in shop.calls] == ["confirmOrder"]
+
+
+@pytest.mark.parametrize("trigger", ["TRIGGER_HANDBACK", "TRIGGER_FOLLOW_UP", 99])
+def test_a_trigger_without_rules_runs_no_turn(shop, trigger):
+    llm1 = understands(search="Nike")
+    deps = make_deps(shop, llm1)
+    context = FakeContext()
+
+    response = server.TurnAgentService(deps).ProcessMessage(event(trigger), context)
 
     assert context.code is None
     assert response == Response()
     assert llm1.prompts == []
+    assert deps.store.load("c1") == Session(conversation_id="c1")
 
 
 class DownStore(InMemorySessionStore):
@@ -141,12 +194,13 @@ class DownStore(InMemorySessionStore):
         raise psycopg.OperationalError("connection refused")
 
 
-def test_a_database_failure_fails_the_call_so_back_retries(shop):
+@pytest.mark.parametrize("call", [request(), event("TRIGGER_ORDER_CREATED")], ids=["message", "website-order"])
+def test_a_database_failure_fails_the_call_so_back_retries(shop, call):
     deps = make_deps(shop)
     deps.store = DownStore()
 
     with pytest.raises(psycopg.OperationalError):
-        server.TurnAgentService(deps).ProcessMessage(request(), FakeContext())
+        server.TurnAgentService(deps).ProcessMessage(call, FakeContext())
 
 
 DATABASE_URL = "postgresql://agent@db/ecom"

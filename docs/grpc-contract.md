@@ -233,7 +233,7 @@ The two event triggers (`ORDER_CREATED`, `HANDBACK`):
 - Have a 10 s deadline. A customer message call has 90 s while the old graph is live: it can wait 60 s for the turn lock and then run. #136 lowers it to 12 s (the new agent's 8 s Turn plus a margin) when `run_turn()` goes live (`back/src/grpc/agentDeadline.ts`). On a deadline the job fails and is retried.
 - Are not ordered against customer messages in the queue.
 
-The old graph ignores them: it answers OK with an empty response and runs nothing.
+The old graph ignores them: it answers OK with an empty response and runs nothing. The new agent (`AGENT_ENGINE=turn`) runs a Turn for `TRIGGER_ORDER_CREATED` and also answers an empty response. It ignores `TRIGGER_HANDBACK` for now.
 
 ### Decisions
 
@@ -242,7 +242,7 @@ The old graph ignores them: it answers OK with an empty response and runs nothin
 | Decision | Meaning |
 | --- | --- |
 | `DECISION_REPLY` | Agent produced `text`; backend sends it to the customer and persists it. |
-| `DECISION_ESCALATE` | Agent wants a human (empty reply text, graph error, or non-customer message); backend sets `takenOverByHuman`. The new agent will also set `escalate_reason` (`refund`, `angry`, `asked_human`, `stuck`) and a short `text` for the customer; `back` ignores both today. |
+| `DECISION_ESCALATE` | Agent wants a human (empty reply text, graph error, or non-customer message); backend sets `takenOverByHuman`. The new agent (`AGENT_ENGINE=turn`) also sets `escalate_reason` (`refund`, `angry`, `asked_human`, `stuck`) and a short `text` for the customer; `back` ignores both today. |
 
 Auth failure → `UNAUTHENTICATED` (code 16); a customer message with an empty `message_id` → `NOT_FOUND` (5).
 

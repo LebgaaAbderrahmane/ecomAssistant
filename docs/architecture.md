@@ -404,7 +404,7 @@ Tests: pytest, for the Draft and for safe retries (see 12.5). No linter and no t
 
 It has two RPCs.
 - `Health`: no auth. It always says `SERVING`.
-- `ProcessMessage(message_id, conversation_id, merchant_id, customer_id, trigger, settings)`: checks the bearer key. For a `trigger` that is not a customer message (`order_created`, `handback`, `follow_up`) it answers an empty response and runs nothing. It ignores `settings`. Otherwise:
+- `ProcessMessage(message_id, conversation_id, merchant_id, customer_id, trigger, settings)`: checks the bearer key. For a `trigger` that is not a customer message (`order_created`, `handback`, `follow_up`) it answers an empty response. The graph runs nothing. With `turn`, `order_created` runs `run_turn()` (see below). It ignores `settings`. A customer message goes like this:
   1. Loads the `Message` row with `db.py::get_message`.
   2. If the message is not from a customer, or has no text, it replies with a fixed greeting.
   3. Otherwise the agent picked by `AGENT_ENGINE` runs the Turn. If the Conversation stays busy, the answer is the gRPC status `UNAVAILABLE` (see 6.2.1).
@@ -415,9 +415,9 @@ With `graph`:
 3. It takes the last AI message of this turn (after the latest customer message) as the reply. If the graph raised an error, or produced no reply, it answers `DECISION_ESCALATE`.
 
 With `turn`:
-1. It builds a `TurnInput` from the four ids and the message text, and calls `run_turn()` with the Postgres session store and the real `back` tools. `trigger` and `settings` are not passed: `TurnInput` has no field for them yet.
-2. A reply is sent back as `DECISION_REPLY`. With no reply the response is empty, and `back` hands a customer message to the merchant. Today this happens only for a message that has a saved escalation from the graph and is sent again.
-3. A database error fails the call, so `back` sends the message again. Any other error answers `DECISION_ESCALATE`.
+1. It builds a `TurnInput` from the four ids, the trigger and the message text, and calls `run_turn()` with the Postgres session store and the real `back` tools. `order_created` has no message and no text. `settings` are not passed: `TurnInput` has no field for them yet. `handback` and `follow_up` are ignored: `run_turn()` has no rules for them.
+2. A reply is sent back as `DECISION_REPLY`. An escalation is sent back as `DECISION_ESCALATE` with `escalate_reason` and the fixed "a person will reply soon" text. With no reply and no escalation the response is empty (`order_created`, or a saved escalation from the graph that is sent again). `back` hands a customer message with an empty response to the merchant.
+3. A busy Conversation answers `UNAVAILABLE`, and a database error fails the call, so `back` sends it again. Any other error answers `DECISION_ESCALATE`, with no reason and no text.
 
 #### 6.2.1 Retries (`turn_guard.py`)
 
@@ -659,7 +659,7 @@ Escalation happens in four ways:
 - The agent picks `escalateConversation` (nothing else fits).
 - The customer gives a Draft nothing new for 3 Turns in a row (stalled Turns). The agent removes the Draft and escalates. The reason names the tool and the missing fields.
 - The agent graph fails, or produces no text. `ProcessMessage` answers `DECISION_ESCALATE`.
-- New agent (`turn/`, not switched on yet): the customer asks for a human (`asked_human`) or is angry (`angry`), or 3 Turns fail in a row (`stuck`). `TurnOutput` carries the reason and a fixed text for the customer. Today `back` ignores `escalate_reason` and the text on `DECISION_ESCALATE`, so they are dropped until `back` reads them.
+- New agent (`turn/`, only with `AGENT_ENGINE=turn`): the customer asks for a human (`asked_human`) or is angry (`angry`), or 3 Turns fail in a row (`stuck`). `TurnOutput` carries the reason and a fixed text for the customer. Today `back` ignores `escalate_reason` and the text on `DECISION_ESCALATE`, so they are dropped until `back` reads them.
 - The merchant puts a conversation on hold (`PATCH /orders/bulk-hold`). This sets only `takenOverByHuman`.
 
 On escalation `back` sets `takenOverByHuman=true`, `escalatedAt` and `status=ACTIVE`, and creates a `Notification`. The customer receives no message. `status=ACTIVE` puts a chat that was resolved before back on the Escalations page.
