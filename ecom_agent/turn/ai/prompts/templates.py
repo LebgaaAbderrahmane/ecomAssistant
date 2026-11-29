@@ -2,6 +2,7 @@ from decimal import Decimal
 from typing import assert_never
 
 from turn.core.reply import (
+    AnswerCodFirst, AskDeliveryPlace, AskNewOrder, DeliveryCost, DeliveryUnknown, DraftClosed, NoOrder, OrderStatusInfo,
     AnythingElse, AskWhatToChange, CannotChangeProduct, Goodbye, OrderChanged, ProductUnavailable, TooLateToChange,
     UnknownCommune,
     AskCodConfirm, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
@@ -170,6 +171,72 @@ _QUANTITY_TOO_HIGH: dict[Language, str] = {
     "french": "Le maximum est de {max} par commande. Combien en voulez-vous ?",
     "arabic": "الحد الأقصى هو {max} في كل طلب. كم تريد؟",
 }
+_DELIVERY_COST: dict[Language, str] = {
+    "derdja_latin": "La livraison l {wilaya}: {cost} {currency}.",
+    "derdja_arabic": "الليفريزون ل {wilaya}: {cost} {currency}.",
+    "french": "La livraison vers {wilaya} coûte {cost} {currency}.",
+    "arabic": "تكلفة التوصيل إلى {wilaya}: {cost} {currency}.",
+}
+_ANSWER_COD_FIRST: dict[Language, str] = {
+    "derdja_latin": "Awel haja, jawbni 3la la commande ta3ek li rahi mazalha: t'confirmiha? \"wah\" ola \"la\".",
+    "derdja_arabic": "أول حاجة، جاوبني على الكوموند تاعك لي مازالها: تأكدها؟ «واه» ولا «لا».",
+    "french": "D'abord, répondez pour votre commande en attente : la confirmez-vous ? « oui » ou « non ».",
+    "arabic": "أولاً، أجبني عن طلبك المعلّق: هل تؤكده؟ «نعم» أو «لا».",
+}
+_ANSWER_COD_FIRST_KEEP: dict[Language, str] = {
+    "derdja_latin": "Awel haja, jawbni 3la la commande ta3ek: nkhalliwha? \"wah\" bach nkhalliwha, \"la\" bach n'annuliwha.",
+    "derdja_arabic": "أول حاجة، جاوبني على الكوموند تاعك: نخليوها؟ «واه» باش نخليوها، «لا» باش نلغيوها.",
+    "french": "D'abord, répondez pour votre commande : la garde-t-on ? « oui » pour la garder, « non » pour l'annuler.",
+    "arabic": "أولاً، أجبني عن طلبك: هل نبقي عليه؟ «نعم» للإبقاء عليه، «لا» لإلغائه.",
+}
+_ASK_DELIVERY_PLACE: dict[Language, str] = {
+    "derdja_latin": "La livraison l ay wilaya thab t3ref ch7al?",
+    "derdja_arabic": "الليفريزون لأي ولاية تحب تعرف شحال؟",
+    "french": "Pour quelle wilaya voulez-vous connaître le prix de la livraison ?",
+    "arabic": "لأي ولاية تريد معرفة تكلفة التوصيل؟",
+}
+_DELIVERY_UNKNOWN: dict[Language, str] = {
+    "derdja_latin": "Ma3reftch ch7al la livraison l \"{place}\".",
+    "derdja_arabic": "ما عرفتش شحال الليفريزون ل «{place}».",
+    "french": "Je ne connais pas le prix de la livraison vers « {place} ».",
+    "arabic": "لا أعرف تكلفة التوصيل إلى «{place}».",
+}
+_ORDER_STATUS: dict[Language, str] = {
+    "derdja_latin": "La commande ta3ek ({quantity} x {product}): {status}.{tracking}",
+    "derdja_arabic": "الكوموند تاعك ({quantity} x {product}): {status}.{tracking}",
+    "french": "Votre commande ({quantity} x {product}) : {status}.{tracking}",
+    "arabic": "طلبك ({quantity} x {product}): {status}.{tracking}",
+}
+_TRACKING: dict[Language, str] = {
+    "derdja_latin": " Numéro de suivi: {number}",
+    "derdja_arabic": " رقم التتبع: {number}",
+    "french": " Numéro de suivi : {number}",
+    "arabic": " رقم التتبع: {number}",
+}
+_NO_ORDER: dict[Language, str] = {
+    "derdja_latin": "Ma 3andekch commande 3andna.",
+    "derdja_arabic": "ما عندكش كوموند عندنا.",
+    "french": "Nous n'avons aucune commande à votre nom.",
+    "arabic": "لا يوجد أي طلب باسمك لدينا.",
+}
+_DRAFT_CLOSED: dict[Language, str] = {
+    "derdja_latin": "Mlih, khlina l commande. Ida thab haja, ana hna.",
+    "derdja_arabic": "مليح، خلينا الكوموند. إذا تحب حاجة، أنا هنا.",
+    "french": "D'accord, on laisse la commande. Si vous voulez autre chose, je suis là.",
+    "arabic": "حسنًا، أوقفنا الطلب. إذا أردت شيئًا آخر فأنا هنا.",
+}
+_ASK_NEW_ORDER: dict[Language, str] = {
+    "derdja_latin": "3andek déjà commande ({current}) w qadra tetbedel. Thab commande jdida l {new}? Qoul \"wah\" ola \"la\".",
+    "derdja_arabic": "عندك كوموند ({current}) وتقدر تتبدل. تحب كوموند جديدة ل {new}؟ قول «واه» ولا «لا».",
+    "french": "Vous avez déjà une commande ({current}) qui peut encore changer. Une nouvelle commande pour {new} ? Répondez « oui » ou « non ».",
+    "arabic": "لديك طلب ({current}) لا يزال قابلاً للتعديل. هل تريد طلبًا جديدًا لـ {new}؟ أجب بـ«نعم» أو «لا».",
+}
+_THIS_PRODUCT: dict[Language, str] = {
+    "derdja_latin": "had le produit",
+    "derdja_arabic": "هذا المنتوج",
+    "french": "ce produit",
+    "arabic": "هذا المنتج",
+}
 _ONE_MOMENT: dict[Language, str] = {
     "derdja_latin": "Lahda bark, nwelilek.",
     "derdja_arabic": "لحظة برك، نولّيلك.",
@@ -224,6 +291,25 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _ORDER_CANCELLED[language]
         case OneMoment():
             return _ONE_MOMENT[language]
+        case DeliveryCost(wilaya=wilaya, cost=cost, currency=currency):
+            return _DELIVERY_COST[language].format(wilaya=wilaya, cost=_price(cost), currency=currency)
+        case AnswerCodFirst(keep=keep):
+            return (_ANSWER_COD_FIRST_KEEP if keep else _ANSWER_COD_FIRST)[language]
+        case AskDeliveryPlace():
+            return _ASK_DELIVERY_PLACE[language]
+        case DeliveryUnknown(place=place):
+            return _DELIVERY_UNKNOWN[language].format(place=place)
+        case OrderStatusInfo(status=status, product_name=name, quantity=quantity, tracking_number=tracking):
+            return _ORDER_STATUS[language].format(
+                status=status, product=name, quantity=quantity,
+                tracking=_TRACKING[language].format(number=tracking) if tracking else "",
+            )
+        case NoOrder():
+            return _NO_ORDER[language]
+        case DraftClosed():
+            return _DRAFT_CLOSED[language]
+        case AskNewOrder(new_product=new_product, current_product=current):
+            return _ASK_NEW_ORDER[language].format(current=current, new=new_product or _THIS_PRODUCT[language])
         case AskWhich(products=products):
             return "\n".join([_ASK_WHICH[language], *(_line(p) for p in products)])
         case CartChanged(cart=[]):

@@ -249,16 +249,6 @@ def test_a_new_commune_after_the_order_asks_the_street_first(make_deps, shop, st
     ]
 
 
-def test_another_product_after_the_order_is_not_possible(make_deps, shop, store):
-    ordered(make_deps, shop)
-
-    _, sent = say(make_deps, "nheb montre", cart_ops=[op("add", "montre", 1)])
-
-    assert shop.calls == []
-    assert "cannot_change_product" in sent
-    assert store.load("c1").order.cart[0].product.id == "p1"
-
-
 def test_cancel_after_the_order_asks_are_you_sure_first(make_deps, shop, store):
     ordered(make_deps, shop)
 

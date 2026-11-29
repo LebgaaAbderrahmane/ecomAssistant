@@ -18,7 +18,7 @@ from tools.grpc import tool_identity
 from turn.ai.models import default_models
 from turn.infra.back import BackTools
 from turn.infra.session_store import PostgresSessionStore
-from turn.run import Trigger, TurnDeps, TurnInput, run_turn
+from turn.run import Trigger, TriggerFailed, TurnDeps, TurnInput, run_turn
 from turn_guard import TurnBusy, TurnGuard, TurnResult
 
 log = logging.getLogger("ecom_agent.server")
@@ -42,6 +42,13 @@ def _authorized(metadata) -> bool:
     return False
 
 
+# The triggers run_turn has rules for, apart from a customer message.
+_EVENT_TRIGGERS = {
+    agent_pb2.ProcessMessageRequest.TRIGGER_ORDER_CREATED: Trigger.ORDER_CREATED,
+    agent_pb2.ProcessMessageRequest.TRIGGER_HANDBACK: Trigger.HANDBACK,
+}
+
+
 def _trigger_name(trigger: int) -> str:
     # A newer back may send a number these stubs do not know, and Name() would raise on it.
     value = agent_pb2.ProcessMessageRequest.Trigger.DESCRIPTOR.values_by_number.get(trigger)
@@ -55,6 +62,18 @@ def _busy(request, context) -> agent_pb2.ProcessMessageResponse:
     )
     context.set_code(grpc.StatusCode.UNAVAILABLE)
     context.set_details("another Turn of this conversation is still running")
+    return agent_pb2.ProcessMessageResponse()
+
+
+def _retry_later(request, context) -> agent_pb2.ProcessMessageResponse:
+    """The trigger could not be handled and nothing changed: back sees an error and sends it again."""
+    log.warning(
+        "trigger %s failed for conversation %s, back will retry",
+        _trigger_name(request.trigger),
+        request.conversation_id,
+    )
+    context.set_code(grpc.StatusCode.UNAVAILABLE)
+    context.set_details("the trigger could not be handled, send it again")
     return agent_pb2.ProcessMessageResponse()
 
 
@@ -107,6 +126,8 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
                 return self._answer_event(request)
             except TurnBusy:
                 return _busy(request, context)
+            except TriggerFailed:
+                return _retry_later(request, context)
         if not request.message_id:
             context.set_code(grpc.StatusCode.NOT_FOUND)
             context.set_details("message_id is empty")
@@ -210,10 +231,11 @@ class TurnAgentService(AgentService):
         return self._run(request, Trigger.CUSTOMER_MESSAGE, text)
 
     def _answer_event(self, request) -> agent_pb2.ProcessMessageResponse:
-        # run_turn has no rules for handback and follow_up yet.
-        if request.trigger != agent_pb2.ProcessMessageRequest.TRIGGER_ORDER_CREATED:
+        # follow_up has no rules in run_turn yet.
+        trigger = _EVENT_TRIGGERS.get(request.trigger)
+        if trigger is None:
             return super()._answer_event(request)
-        return self._run(request, Trigger.ORDER_CREATED, "")
+        return self._run(request, trigger, "")
 
     def _run(self, request, trigger: Trigger, text: str) -> agent_pb2.ProcessMessageResponse:
         turn = TurnInput(
@@ -227,7 +249,7 @@ class TurnAgentService(AgentService):
         # No run_once here: run_turn takes the Turn lock itself.
         try:
             output = run_turn(turn, self.deps)
-        except (TurnBusy, psycopg.Error):
+        except (TurnBusy, TriggerFailed, psycopg.Error):
             # The call fails, so back sends it again.
             raise
         except Exception as exc:

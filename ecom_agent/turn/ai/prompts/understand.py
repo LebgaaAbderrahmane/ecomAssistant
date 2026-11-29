@@ -3,7 +3,8 @@ from typing import assert_never
 from turn.core import address
 from turn.core.reply import AskCommune, AskStreet, AskWilaya
 from turn.core.session import (
-    AnythingElseQuestion, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, PickProduct, ReplaceItem, Session, State,
+    AnythingElseQuestion, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, NewOrderQuestion, PickProduct, ReplaceItem,
+    Session, State,
 )
 
 UNDERSTAND = """\
@@ -15,14 +16,19 @@ Never guess. Only fill what the message says.
   derdja_latin = Algerian Arabic in Latin letters (often mixed with French), derdja_arabic = Algerian Arabic in
   Arabic letters, french = French, arabic = Modern Standard Arabic.
 - answer: "yes" or "no" only when the message answers our last question. Else null.
-- cancel: true only when the customer wants to stop their order.
+- cancel: true only when the customer wants to stop their whole order ("khlas, ma bghitch", "annuli", "laisse
+  tomber", "j'annule"). A "no" to one of our questions is only answer "no".
 - wants_human: true only when the customer asks for a person.
 - angry: true only when the customer is clearly angry: insults, threats or a strong complaint. A plain question,
   a "no" or a cancel is not anger.
 - search: the product name the customer only asks about, in their words ("Nike", "montre"). Null if none.
   When the customer wants to order the product, put it in cart_ops instead and leave search null.
-- question: what the customer asks about: price, delivery (cost or time), stock, order_status, or other.
-  Null when the message asks nothing.
+- question: what the customer asks about, when the message asks something: price ("bch7al"), delivery (cost or
+  time of the delivery), stock (is it available), order_status (where is my order, did it ship), or other.
+  Null when the message asks nothing. A question never changes the order: answer, cart_ops and the address
+  fields stay empty unless the message also says them.
+- delivery_question_place: the place a delivery question is about ("delivery to Alger, how much?" -> "Alger").
+  Null when the question names no place. It is never the customer's own address: wilaya, commune and street stay null.
 - cart_ops: changes to the order, in the order the customer said them. One entry per change:
   - add: the customer wants a product ("nheb", "bghit", "je veux", "zid", "أريد").
   - remove: the customer takes a product out of the order ("na7i", "enlève").
@@ -37,7 +43,8 @@ Never guess. Only fill what the message says.
 - wilaya, commune, street: the customer's delivery place, only what this message says, in their words.
   wilaya = the province, commune = the town inside it, street = the street, cité, building or neighbourhood, with
   its numbers. One place name with nothing else is the wilaya, or the commune when "Missing for delivery" says the
-  commune. A place they only ask about ("delivery to Alger, how much?") is not their delivery place: leave null.
+  commune. A place they only ask about ("delivery to Alger, how much?") is not their delivery place: leave these
+  null and use delivery_question_place.
 
 Examples (other fields null, false or []):
 - "3andkom Nike?" -> search "Nike", question "other"
@@ -45,6 +52,10 @@ Examples (other fields null, false or []):
 - "bghit lewla" -> cart_ops [add position 1]
 - "dir 3" (the order holds a product) -> cart_ops [set_qty quantity 3]
 - "wah" after "replace X with Y?" -> answer "yes"
+- "bch7al la livraison l Alger?" -> question "delivery", delivery_question_place "Alger", wilaya null
+- "win wsalet commande ta3i?" -> question "order_status"
+- "bch7al?" (a product is in the order) -> question "price"
+- "khlas, ma bghitch" -> cancel true
 - "Oran, Es Senia" -> wilaya "Oran", commune "Es Senia"
 - "cité 200 logements" -> street "cité 200 logements", cart_ops []
 """
@@ -58,6 +69,9 @@ A change in the same message ("wah, w zid wa7ed") goes in the other fields too."
 _ANYTHING_ELSE = """\
 We asked if the customer needs anything else (the order is made). yes = they do, no = they don't.
 A thank you alone ("shukran", "merci") has no answer."""
+_NEW_ORDER = """\
+The customer's order is made and can still change, but it holds one product. We asked: a new, separate order for
+the new product? yes = a new order, no = no new order (only the current order stays)."""
 _KEEP_ORDER = """\
 You said no. Are you sure? Do you want to keep the order? yes = keep it, no = cancel it.
 A message that asks to cancel is "no", even when it starts with "wah" or "oui"."""
@@ -81,6 +95,12 @@ def understand_prompt(text: str, session: Session) -> str:
     question = _last_question(session)
     if question:
         parts.append(f"Our last question:\n{question}")
+    if session.asked_delivery_place:
+        parts.append(
+            "We also asked which place the customer wants the delivery cost for.\n"
+            "A place in the message answers that: question \"delivery\", delivery_question_place = the place, "
+            "wilaya, commune and street null."
+        )
     missing = _missing_for_delivery(session)
     if missing:
         parts.append(f"Missing for delivery:\n{missing}")
@@ -106,6 +126,8 @@ def _last_question(session: Session) -> str | None:
             return _CONFIRM_SUMMARY
         case AnythingElseQuestion():
             return _ANYTHING_ELSE
+        case NewOrderQuestion():
+            return _NEW_ORDER
         case _:
             assert_never(session.open_question)
 

@@ -21,8 +21,8 @@ from turn.core.reply import Reply
 from turn.core.session import Session
 from turn.core.transition import (
     READ_EFFECTS, CancelOrder, CancelResult, CommuneRejected, ConfirmOrder, ConfirmResult, CreateOrder, Escalate, EscalationReason,
-    Event, ModifyOrder, ModifyResult, OrderCreated, OrderLocked, OrderMade, ProductGone, Say, SearchProducts, SearchResult,
-    ToolCall, TurnFailed, transition,
+    CalculateShipping, Event, HandbackReceived, ModifyOrder, ModifyResult, OrderCreated, OrderLocked, OrderMade, OrderRead, ProductGone,
+    ReadOrder, Say, SearchProducts, SearchResult, ShippingFound, ToolCall, TurnFailed, transition,
 )
 from turn.core.understood import Language, Understood
 from turn.infra.back import BackTools, CommuneUnknown, OrderCancelled, OrderRefused, ProductUnavailable, ToolFailed
@@ -39,6 +39,10 @@ MAX_WRITES = 2
 
 class TooManySteps(RuntimeError):
     """transition asked for more reads than MAX_READS, or more writes than MAX_WRITES, in one Turn."""
+
+
+class TriggerFailed(RuntimeError):
+    """A read for a trigger from back failed. Nothing is counted or saved: back must send the trigger again."""
 
 
 class Trigger(StrEnum):
@@ -64,7 +68,7 @@ class TurnInput:
 class TurnOutput:
     """reply is the text for the customer. With an escalation, back must also hand the Conversation to a human."""
 
-    # None: send the customer nothing (after order_created, back messages the customer itself).
+    # None: send the customer nothing (after order_created back messages the customer itself; a handback sends nothing).
     reply: str | None
     escalation: EscalationReason | None = None
 
@@ -116,8 +120,11 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
             return _fail(turn.conversation_id, before, None, deps, budget)
         try:
             session, replies, escalation = _run_effects(before, first, deps, budget, uuid.uuid4().hex)
-        except (ToolFailed, TooManySteps, BudgetSpent):
+        except (ToolFailed, TooManySteps, BudgetSpent) as exc:
             logger.warning("tool step failed for conversation=%s", turn.conversation_id, exc_info=True)
+            if turn.trigger != Trigger.CUSTOMER_MESSAGE:
+                # No customer waits for this. back sends the trigger again, so the Session stays as it is.
+                raise TriggerFailed(f"{turn.trigger} for conversation={turn.conversation_id}") from exc
             language = first.language if isinstance(first, Understood) else None
             return _fail(turn.conversation_id, before, language, deps, budget)
     deps.store.save(session)
@@ -139,7 +146,9 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
             return ignore_street_numbers(heard, turn.text)
         case Trigger.ORDER_CREATED:
             return OrderCreated()
-        case Trigger.FOLLOW_UP | Trigger.HANDBACK:
+        case Trigger.HANDBACK:
+            return HandbackReceived()
+        case Trigger.FOLLOW_UP:
             raise NotImplementedError(f"no rules for trigger {turn.trigger} yet")
         case _:
             assert_never(turn.trigger)
@@ -212,6 +221,10 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
                 return CommuneRejected(request=effect)
             except ProductUnavailable:
                 return ProductGone(request=effect)
+        case CalculateShipping(wilaya=wilaya):
+            return ShippingFound(request=effect, cost=tools.shipping_cost(wilaya, timeout=timeout))
+        case ReadOrder():
+            return OrderRead(request=effect, order=tools.current_order(timeout=timeout))
         case ConfirmOrder():
             try:
                 return ConfirmResult(product_name=tools.confirm_order(timeout=timeout))

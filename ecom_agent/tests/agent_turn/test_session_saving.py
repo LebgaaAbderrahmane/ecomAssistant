@@ -15,7 +15,9 @@ from psycopg.types.json import Jsonb
 
 from tools.grpc import ToolCallError
 from turn import run
-from turn.core.session import CartItem, DeliveryAddress, PickProduct, PlacedOrder, Product, Session, State
+from turn.core.session import (
+    CartItem, DeliveryAddress, NewOrderQuestion, PickProduct, PlacedOrder, Product, Session, State,
+)
 from turn.core.transition import SearchProducts, TurnFailed
 from turn.core.understood import CartOp, Understood
 from turn.infra.back import BackTools
@@ -204,6 +206,15 @@ def test_a_made_order_and_its_exact_prices_survive_a_save(any_store, conversatio
         order=PlacedOrder(id="o1", cart=[item], delivery_address=address),
         open_question=PickProduct(op=CartOp(op="add", product="nike", position=None, quantity=2), products=[product]),
     )
+
+    any_store.save(session)
+
+    assert any_store.load(conversation_id) == session
+
+
+def test_a_new_order_question_and_the_last_order_id_survive_a_save(any_store, conversation_id):
+    asked = NewOrderQuestion(ops=[CartOp(op="add", product="montre", position=None, quantity=1)])
+    session = Session(conversation_id=conversation_id, state=State.ORDERED, open_question=asked, last_order_id="o1")
 
     any_store.save(session)
 

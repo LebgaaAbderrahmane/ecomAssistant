@@ -5,6 +5,7 @@ import pytest
 
 from turn.ai.prompts.templates import human_will_reply, template_reply
 from turn.core.reply import (
+    AnswerCodFirst, AskDeliveryPlace, AskNewOrder, DeliveryCost, DeliveryUnknown, DraftClosed, NoOrder, OrderStatusInfo,
     AnythingElse, AskCodConfirm, AskWhatToChange, CannotChangeProduct, Goodbye, OrderChanged, ProductUnavailable,
     Summary, TooLateToChange,
     UnknownCommune, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
@@ -46,7 +47,20 @@ ONE_OF_EACH = {
     Goodbye: Goodbye(),
     ProductUnavailable: ProductUnavailable(product_name="Nike Air Max"),
     QuantityTooHigh: QuantityTooHigh(max_quantity=20),
+    DeliveryCost: DeliveryCost(wilaya="Alger", cost=Decimal("400")),
+    AskDeliveryPlace: AskDeliveryPlace(),
+    AnswerCodFirst: AnswerCodFirst(keep=False),
+    DeliveryUnknown: DeliveryUnknown(place="Tizi Ouzou"),
+    OrderStatusInfo: OrderStatusInfo(status="SHIPPED", product_name="Nike Air Max", quantity=2, tracking_number="TRK1"),
+    NoOrder: NoOrder(),
+    DraftClosed: DraftClosed(),
+    AskNewOrder: AskNewOrder(new_product="montre", current_product="Nike Air Max"),
 }
+
+
+def test_the_keep_question_of_answer_cod_first_has_its_own_text():
+    for language in get_args(Language):
+        assert template_reply(AnswerCodFirst(keep=True), language) != template_reply(AnswerCodFirst(keep=False), language)
 
 
 def test_every_reply_kind_has_a_sample():
