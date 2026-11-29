@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import psycopg
 import pytest
 from langgraph.store.memory import InMemoryStore
+from psycopg.types.json import Jsonb
 
 from tools.grpc import ToolCallError
 from turn import run
@@ -61,6 +62,21 @@ def test_the_session_table_is_in_the_agent_schema(postgres_url):
         rows = conn.execute("SELECT table_schema FROM information_schema.tables WHERE table_name = 'sessions'").fetchall()
 
     assert rows == [("agent",)]
+
+
+def test_a_stored_session_that_no_longer_matches_starts_fresh(postgres_url, conversation_id, caplog):
+    store = PostgresSessionStore(postgres_url)
+    old_row = {"conversation_id": conversation_id, "state": "a_removed_state", "drafts_opened": 2}
+    with psycopg.connect(postgres_url) as conn:
+        conn.execute(
+            "INSERT INTO agent.sessions (conversation_id, session) VALUES (%s, %s)", (conversation_id, Jsonb(old_row)),
+        )
+
+    session = store.load(conversation_id)
+
+    # The Draft counter stays: a used Draft id would make createOrder return the old order.
+    assert session == Session(conversation_id=conversation_id, drafts_opened=2)
+    assert conversation_id in caplog.text
 
 
 def test_the_session_is_saved_before_the_reply_is_phrased(make_deps, any_store, conversation_id):
