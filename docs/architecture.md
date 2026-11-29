@@ -385,7 +385,7 @@ The merchant's reply does not change the agent: it is not enqueued and it does n
 
 ### 6.1 Stack
 
-Python 3.12, LangGraph 1.2, LangChain, `langchain-groq`, `langchain-google-genai`, gRPC (`grpcio` 1.66), `psycopg` 3, pydantic 2.
+Python 3.12, LangGraph 1.2, LangChain, `langchain-groq`, `langchain-google-genai`, gRPC (`grpcio` 1.66), `psycopg` 3, pydantic 2. `pydantic-ai-slim` (Google and Groq extras) is installed for the new agent (ADR 0007). No code uses it yet.
 The Docker image runs as a non-root user. `entrypoint.sh` runs `python -m server`.
 Tests: pytest, for the Draft and for safe retries (see 12.5). No linter and no type checker are configured.
 
