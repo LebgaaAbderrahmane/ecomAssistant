@@ -143,7 +143,9 @@ def _run_effects(
         effect = pending.popleft()
         match effect:
             case Say(reply=reply):
-                replies.append(reply)
+                # Two events of one Turn can ask the same question; the customer reads it once.
+                if reply not in replies:
+                    replies.append(reply)
             case Escalate(reason=reason):
                 return session, [], reason
             case _:
@@ -163,6 +165,6 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
     timeout = budget.seconds_left()
     match effect:
         case SearchProducts(query=query):
-            return SearchResult(query=query, products=tools.search_products(query, timeout=timeout))
+            return SearchResult(request=effect, products=tools.search_products(query, timeout=timeout))
         case _:
             assert_never(effect)

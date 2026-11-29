@@ -24,8 +24,8 @@ def heard(**fields) -> Understood:
         (heard(search="Nike", question="price"), [SearchProducts(query="Nike")]),
         (heard(search="  ", question="price"), [Say(reply=AskProduct())]),
         (heard(question="price"), [Say(reply=AskProduct())]),
-        (SearchResult(query="Nike", products=[NIKE]), [Say(reply=ProductList(query="Nike", products=[NIKE]))]),
-        (SearchResult(query="iPhone", products=[]), [Say(reply=NoMatch(query="iPhone"))]),
+        (SearchResult(request=SearchProducts(query="Nike"), products=[NIKE]), [Say(reply=ProductList(query="Nike", products=[NIKE]))]),
+        (SearchResult(request=SearchProducts(query="iPhone"), products=[]), [Say(reply=NoMatch(query="iPhone"))]),
     ],
 )
 def test_browsing(event, effects):
@@ -38,7 +38,7 @@ def test_browsing(event, effects):
 def test_search_result_remembers_the_shown_products():
     before = Session(conversation_id="c1", shown_products=[WATCH])
 
-    session, _ = transition(before, SearchResult(query="Nike", products=[NIKE]))
+    session, _ = transition(before, SearchResult(request=SearchProducts(query="Nike"), products=[NIKE]))
 
     assert session.shown_products == [NIKE]
 
@@ -46,7 +46,7 @@ def test_search_result_remembers_the_shown_products():
 def test_empty_search_result_keeps_the_shown_products():
     before = Session(conversation_id="c1", shown_products=[WATCH])
 
-    session, _ = transition(before, SearchResult(query="iPhone", products=[]))
+    session, _ = transition(before, SearchResult(request=SearchProducts(query="iPhone"), products=[]))
 
     assert session.shown_products == [WATCH]
 
@@ -61,7 +61,7 @@ def test_transition_does_not_change_the_given_session():
     before = Session(conversation_id="c1")
 
     transition(before, heard(language="arabic", search="Nike"))
-    transition(before, SearchResult(query="Nike", products=[NIKE]))
+    transition(before, SearchResult(request=SearchProducts(query="Nike"), products=[NIKE]))
 
     assert before == Session(conversation_id="c1")
 

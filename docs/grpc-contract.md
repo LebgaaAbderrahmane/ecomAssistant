@@ -59,6 +59,10 @@ currently emits it (liveness, not readiness).
 | `identity` | Identity | `conversation_id` (required), `merchant_id`, `customer_id`. |
 | `idempotency_key` | string | Same value on every try of the same customer message. The agent sends the message id. Empty means the caller has none. Only `createOrder` reads it: it makes one order per key and returns the first order on a repeat. |
 
+`identity` selects the conversation row, which is the **authoritative scope**:
+merchant/customer are materialized from the row, and a mismatched
+`merchant_id`/`customer_id` is rejected (cross-tenant guard).
+
 ### Deadline
 
 Every `ExecuteTool` call has a deadline. The agent sets 15 s
@@ -68,10 +72,6 @@ in its 8 s Turn instead, never more than 15 s. A call that passes it fails with
 `DEADLINE_EXCEEDED`. `back` does not stop a tool that is already running, so a
 write may still happen. `createOrder` is safe to repeat with the same
 `idempotency_key`.
-
-`identity` selects the conversation row, which is the **authoritative scope**:
-merchant/customer are materialized from the row, and a mismatched
-`merchant_id`/`customer_id` is rejected (cross-tenant guard).
 
 ### Response
 
@@ -97,8 +97,9 @@ succeeded. The business outcome is carried in the body:
 
 ### `error_code`
 
-Every `success=false` response has one. The agent acts on the code, not on the
-`error` text. `back` keeps the list in `modules/ai/tools/errorCodes.ts`.
+Every `success=false` response has one, so an agent can act on the code instead
+of the `error` text. The old graph does not read it: it passes the `error` text
+on. `back` keeps the list in `modules/ai/tools/errorCodes.ts`.
 
 | Wire `error_code` | When |
 | --- | --- |
@@ -221,7 +222,7 @@ are missing.
 | `TRIGGER_UNSPECIFIED` | Never. Callers from before the field. The agent reads it as a customer message. | As below. |
 | `TRIGGER_CUSTOMER_MESSAGE` | A customer message arrives. | Uses `decision` (next table). |
 | `TRIGGER_FOLLOW_UP` | Never yet (no follow-ups). | Not defined yet. |
-| `TRIGGER_ORDER_CREATED` | A website order (Shopify webhook or `simulate-order`) is `PENDING`, so it needs COD confirmation. Chat orders do not send it. | Ignores it. `back` sends the confirmation message itself. |
+| `TRIGGER_ORDER_CREATED` | A website order (Shopify webhook or `simulate-order`) is `PENDING`, so it needs COD confirmation. Not sent while WhatsApp is not connected. Chat orders do not send it. | Ignores it. `back` sends the confirmation message itself. |
 | `TRIGGER_HANDBACK` | The merchant gives a held Conversation back to the agent: resolves its escalation (`POST /escalations/:id/resolve` or `resolve-all`), or resumes it (`PATCH /orders/bulk-hold` with `hold: false`). | Ignores it. The customer gets no message. |
 
 The two event triggers (`ORDER_CREATED`, `HANDBACK`):

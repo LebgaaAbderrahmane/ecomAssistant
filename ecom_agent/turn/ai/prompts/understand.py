@@ -1,4 +1,4 @@
-from turn.core.session import Product
+from turn.core.session import Session
 
 UNDERSTAND = """\
 You read one WhatsApp message from a customer of an Algerian online shop.
@@ -13,17 +13,42 @@ Never guess. Only fill what the message says.
 - wants_human: true only when the customer asks for a person.
 - angry: true only when the customer is clearly angry: insults, threats or a strong complaint. A plain question,
   a "no" or a cancel is not anger.
-- search: the product name the customer asks about, in their words ("Nike", "montre"). Null if none.
+- search: the product name the customer only asks about, in their words ("Nike", "montre"). Null if none.
+  When the customer wants to order the product, put it in cart_ops instead and leave search null.
 - question: what the customer asks about: price, delivery (cost or time), stock, order_status, or other.
   Null when the message asks nothing.
-- cart_ops: changes to the order. add / remove / set_qty / replace. product = the name the customer used,
-  position = its number in the products we showed (1 = the first one), quantity = how many. Use null for
-  what is not said. A number inside a street address is never a quantity.
+- cart_ops: changes to the order, in the order the customer said them. One entry per change:
+  - add: the customer wants a product ("nheb", "bghit", "je veux", "zid", "أريد").
+  - remove: the customer takes a product out of the order ("na7i", "enlève").
+  - set_qty: the customer gives a new total quantity for a product already in the order.
+  - replace: the customer wants this product instead of the one in the order ("bedel", "plutôt").
+  product = the product name the customer used, null for "it", "this one" or "the first one".
+  position = its number in "Products we showed" when the customer points at one ("the first one" = 1,
+  "lewla" = 1, "tanya" = 2). Else null.
+  quantity = how many, only when the customer says a number ("2", "zouj", "deux"). Else null.
+  "zid wa7ed" (one more) with no product = add with product null, quantity 1.
+  A number inside a street address is never a quantity.
 - wilaya, commune, street: the delivery place, only when the customer gives it.
+
+Examples (other fields null, false or []):
+- "3andkom Nike?" -> search "Nike", question "other"
+- "nheb nakhod 2 Nike" -> cart_ops [add product "Nike" quantity 2]
+- "bghit lewla" -> cart_ops [add position 1]
+- "dir 3" (the order holds a product) -> cart_ops [set_qty quantity 3]
+- "wah" after "replace X with Y?" -> answer "yes"
 """
 
 
-def understand_prompt(text: str, shown: list[Product]) -> str:
-    lines = [f"{i}. {p.name}" for i, p in enumerate(shown, start=1)]
-    products = "\n".join(lines) if lines else "(none)"
-    return f"Products we showed:\n{products}\n\nCustomer message:\n{text}"
+def understand_prompt(text: str, session: Session) -> str:
+    shown = [f"{i}. {p.name}" for i, p in enumerate(session.shown_products, start=1)]
+    draft = session.draft
+    cart = [f"- {item.quantity} x {item.product.name}" for item in draft.cart] if draft else []
+    parts = [
+        "Products we showed:\n" + ("\n".join(shown) or "(none)"),
+        "The customer's order:\n" + ("\n".join(cart) or "(empty)"),
+    ]
+    if draft and draft.replace_offer and draft.cart:
+        current, new = draft.cart[-1].product.name, draft.replace_offer.product.name
+        parts.append(f"Our last question:\nAn order holds one product. Replace {current} with {new}?")
+    parts.append(f"Customer message:\n{text}")
+    return "\n\n".join(parts)
