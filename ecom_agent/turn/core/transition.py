@@ -244,9 +244,9 @@ def _shopping(session: Session, event: StateEvent) -> list[Effect]:
             session.open_question = None
             return [ConfirmOrder()]
         case ProductGone(request=CreateOrder(item=item)) if session.state == State.SUMMARY_SENT:
-            # The Draft stays with its address, but the gone product leaves the Cart and the shown products.
+            # The Draft stays with its address, but the gone product leaves the Cart. The shown products stay as
+            # they were: the customer sees them numbered, so "the 3rd" must point at the same product.
             session.draft.cart = [i for i in session.draft.cart if i.product.id != item.product.id]
-            session.shown_products = [p for p in session.shown_products if p.id != item.product.id]
             session.state = State.COLLECTING
             session.open_question = None
             return [Say(reply=ProductUnavailable(product_name=item.product.name))]
@@ -448,10 +448,7 @@ def _cod_pending(session: Session, event: StateEvent) -> list[Effect]:
                 session.order.confirmed = True
             return [Say(reply=OrderConfirmed(product_name=product_name))]
         case CancelResult(product_name=product_name):
-            session.state = State.BROWSING
-            session.open_question = None
-            session.order = None
-            return [Say(reply=OrderCancelled(product_name=product_name))]
+            return _cancelled(session, product_name)
         case OrderLocked():
             # The order is shipped or closed: the question is over and nothing changed.
             session.state = State.ORDERED
@@ -461,6 +458,15 @@ def _cod_pending(session: Session, event: StateEvent) -> list[Effect]:
             raise ValueError(f"unexpected event in state {session.state}: {event}")
         case _:
             assert_never(event)
+
+
+def _cancelled(session: Session, product_name: str | None) -> list[Effect]:
+    """The order is cancelled (by the customer, or already by someone else): nothing is open any more."""
+    session.state = State.BROWSING
+    session.open_question = None
+    session.order = None
+    session.draft = None
+    return [Say(reply=OrderCancelled(product_name=product_name))]
 
 
 def _cod_answer(session: Session, msg: Understood) -> list[Effect]:
@@ -508,7 +514,10 @@ def _ordered(session: Session, event: StateEvent) -> list[Effect]:
         case SearchResult(request=SearchProducts(query=query), products=products):
             session.shown_products = products
             return [Say(reply=ProductList(query=query, products=products))]
-        case OrderCreated() | OrderMade() | CommuneRejected() | ProductGone() | CancelResult():
+        case CancelResult(product_name=product_name):
+            # confirmOrder found the order cancelled already (the retry of a failed confirm).
+            return _cancelled(session, product_name)
+        case OrderCreated() | OrderMade() | CommuneRejected() | ProductGone():
             raise ValueError(f"unexpected event in state {session.state}: {event}")
         case _:
             assert_never(event)

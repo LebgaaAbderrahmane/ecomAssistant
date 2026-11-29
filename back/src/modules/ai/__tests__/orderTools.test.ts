@@ -117,6 +117,38 @@ describe('cancelOrder', () => {
   });
 });
 
+// A write that finds no row, like Prisma when the filter no longer matches. The next read sees `after`.
+const raceWith = (before: Row, after: Row) => {
+  const rows = [before, after];
+  fakeModel('order', {
+    findFirst: async () => ({ ...(rows.shift() ?? after), merchantId: 'm1', customerId: 'c1', productName: 'Nike' }),
+    update: async () => {
+      throw Object.assign(new Error('not found'), { code: 'P2025' });
+    },
+  });
+  fakeModel('conversation', { update: async () => ({}) });
+};
+
+describe('a status that changes between the read and the write', () => {
+  it('cancelOrder says ORDER_ALREADY_CANCELLED when a parallel call cancelled it', async () => {
+    raceWith({ id: 'o1', status: 'PENDING', trackingNumber: null }, { id: 'o1', status: 'CANCELLED', trackingNumber: null });
+    const result = await executeTool('cancelOrder', ids);
+    assert.equal(result.errorCode, 'ORDER_ALREADY_CANCELLED');
+  });
+
+  it('cancelOrder says NO_PENDING_ORDER when the order shipped meanwhile', async () => {
+    raceWith({ id: 'o1', status: 'CONFIRMED', trackingNumber: null }, { id: 'o1', status: 'SHIPPED', trackingNumber: 'T1' });
+    const result = await executeTool('cancelOrder', ids);
+    assert.equal(result.errorCode, 'NO_PENDING_ORDER');
+  });
+
+  it('confirmOrder says ORDER_ALREADY_CANCELLED when it was cancelled meanwhile', async () => {
+    raceWith({ id: 'o1', status: 'PENDING', trackingNumber: null }, { id: 'o1', status: 'CANCELLED', trackingNumber: null });
+    const result = await executeTool('confirmOrder', ids);
+    assert.equal(result.errorCode, 'ORDER_ALREADY_CANCELLED');
+  });
+});
+
 describe('createOrder', () => {
   it('makes a PENDING order and leaves the COD confirmation job out', async () => {
     const created: unknown[] = [];

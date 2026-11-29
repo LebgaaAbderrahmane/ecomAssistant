@@ -214,6 +214,18 @@ const calculateShipping: ToolHandler = async (entities) => {
   return { success: true, data: { wilaya: cost.wilaya, cost: cost.cost } };
 };
 
+// The guarded write found no row: the order changed after the read. Look again to say why.
+const refusedAfterRace = async (
+  mine: { id: string; merchantId: string; customerId: string },
+  error: string,
+): Promise<ToolResult> => {
+  const now = await prisma.order.findFirst({ where: mine });
+  if (now?.status === 'CANCELLED') {
+    return { success: false, errorCode: 'ORDER_ALREADY_CANCELLED', error: 'Order is already cancelled' };
+  }
+  return { success: false, errorCode: 'NO_PENDING_ORDER', error };
+};
+
 const confirmOrder: ToolHandler = async (entities) => {
   const parsedArgs = ConfirmOrderArgsSchema.safeParse(entities);
 
@@ -247,7 +259,7 @@ const confirmOrder: ToolHandler = async (entities) => {
       order = await prisma.order.update({ where: { ...mine, status: 'PENDING' }, data: { status: 'CONFIRMED' } });
     } catch (err: any) {
       if (err?.code === 'P2025') {
-        return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'Order can no longer be confirmed' };
+        return refusedAfterRace(mine, 'Order can no longer be confirmed');
       }
       throw err;
     }
@@ -271,12 +283,12 @@ const cancelOrder: ToolHandler = async (entities) => {
     return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'Missing order cancellation parameters' };
   }
 
+  const mine = {
+    id: parsedArgs.data.orderId,
+    merchantId: parsedArgs.data.merchantId,
+    customerId: parsedArgs.data.customerId,
+  };
   try {
-    const mine = {
-      id: parsedArgs.data.orderId,
-      merchantId: parsedArgs.data.merchantId,
-      customerId: parsedArgs.data.customerId,
-    };
     const existing = await prisma.order.findFirst({ where: mine });
 
     if (!existing) {
@@ -314,7 +326,7 @@ const cancelOrder: ToolHandler = async (entities) => {
     };
   } catch (err: any) {
     if (err?.code === 'P2025') {
-      return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'Order can no longer be cancelled' };
+      return refusedAfterRace(mine, 'Order can no longer be cancelled');
     }
 
     throw err;

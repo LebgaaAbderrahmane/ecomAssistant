@@ -107,7 +107,7 @@ on. `back` keeps the list in `modules/ai/tools/errorCodes.ts`.
 | `ERROR_CODE_NOT_FOUND` | No such product, order, conversation or delivery cost. |
 | `ERROR_CODE_UNKNOWN_COMMUNE` | `createOrder` / `modifyOrder`: the commune is not known, or not in that wilaya. |
 | `ERROR_CODE_OUT_OF_STOCK` | `createOrder`: the product is out of stock. The `turn/` agent also treats `ERROR_CODE_NOT_FOUND` from `createOrder` (the product is gone) the same way: it tells the customer the product is no longer available. |
-| `ERROR_CODE_ORDER_ALREADY_CANCELLED` | `cancelOrder`, `confirmOrder`: the order is already cancelled. The `turn/` agent treats it as a success for `cancelOrder`, and as "can no longer change" for `confirmOrder`. |
+| `ERROR_CODE_ORDER_ALREADY_CANCELLED` | `cancelOrder`, `confirmOrder`: the order is already cancelled. The `turn/` agent treats it as "the order is cancelled" for both: it tells the customer the order is cancelled. Also answered when a parallel call cancelled the order between the read and the write. |
 | `ERROR_CODE_NO_PENDING_ORDER` | `confirmOrder`, `cancelOrder`, `modifyOrder`: the order can no longer change. `modifyOrder` and `cancelOrder` accept only `PENDING` and `CONFIRMED` orders with no `trackingNumber` (a chat order is `CONFIRMED` right after the yes); `confirmOrder` accepts only `PENDING` (a `CONFIRMED` order is a success). Anything from `SHIPPED` on, or a parcel (`trackingNumber`), is refused. `modifyOrder` also answers it for a `CANCELLED` or missing order. |
 | `ERROR_CODE_HUMAN_TAKEOVER` | A read tool was refused (see below). |
 | `ERROR_CODE_INTERNAL` | The tool crashed. |

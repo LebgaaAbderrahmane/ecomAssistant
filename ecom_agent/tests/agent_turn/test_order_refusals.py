@@ -4,6 +4,7 @@ import json
 import pytest
 
 from turn.core.session import DeliveryAddress, State
+from turn.core.understood import CartOp
 from turn.infra.back import BackTools
 from turn.run import run_turn
 
@@ -88,17 +89,44 @@ def cod_pending(make_deps) -> None:
     run_turn(order_created(), make_deps(understands(), phrases("...")))
 
 
-@pytest.mark.parametrize("code", [NO_PENDING_ORDER, ALREADY_CANCELLED], ids=["shipped", "cancelled"])
-def test_a_yes_to_an_order_that_can_no_longer_change_says_it_is_too_late(make_deps, shop, store, code):
+def test_a_yes_to_a_shipped_order_says_it_is_too_late(make_deps, shop, store):
     cod_pending(make_deps)
 
-    sent = say_with(make_deps, refusing(shop, "confirmOrder", code), "wah", answer="yes")
+    sent = say_with(make_deps, refusing(shop, "confirmOrder", NO_PENDING_ORDER), "wah", answer="yes")
 
     assert "too_late_to_change" in sent
     session = store.load("c1")
     assert session.state == State.ORDERED
     assert session.open_question is None
     assert session.failed_turns == 0
+
+
+def test_a_yes_to_an_order_that_was_cancelled_says_it_is_cancelled(make_deps, shop, store):
+    say(make_deps, "nheb montre", cart_ops=[op("add", "Montre", 1)])
+    run_turn(order_created(), make_deps(understands(), phrases("...")))
+
+    sent = say_with(make_deps, refusing(shop, "confirmOrder", ALREADY_CANCELLED), "wah", answer="yes")
+
+    assert "order_cancelled" in sent
+    assert "too_late_to_change" not in sent
+    session = store.load("c1")
+    assert session.state == State.BROWSING
+    assert session.order is None and session.draft is None
+    assert session.open_question is None
+    assert session.failed_turns == 0
+
+
+def test_a_confirm_retry_that_finds_the_order_cancelled_says_it_is_cancelled(make_deps, shop, store):
+    fill_draft(make_deps)
+    deps = make_deps(understands(answer="yes"), phrases("..."))
+    deps.tools = failing(shop, "confirmOrder")
+    run_turn(customer_says("wah"), deps)
+
+    sent = say_with(make_deps, refusing(shop, "confirmOrder", ALREADY_CANCELLED), "allo?")
+
+    assert "order_cancelled" in sent
+    session = store.load("c1")
+    assert (session.state, session.order, session.draft) == (State.BROWSING, None, None)
 
 
 def test_a_cancel_of_an_order_that_can_no_longer_change_says_it_is_too_late(make_deps, shop, store):
@@ -154,12 +182,26 @@ def test_a_product_that_is_gone_at_create_goes_back_to_collecting(make_deps, sho
     assert session.draft is not None and session.draft.cart == []
     assert session.open_question is None
     assert session.delivery_address == DeliveryAddress(wilaya="Oran", commune="Es Senia", street="cité 200 logements")
-    assert [p.id for p in session.shown_products if p.id == "p1"] == []
+    assert [p.id for p in session.shown_products] == ["p1"]
 
     _, sent = say(make_deps, "nheb montre", cart_ops=[op("add", "Montre", 1)])
 
     assert '"kind":"summary"' in sent
     assert store.load("c1").draft.cart[0].product.id == "p2"
+
+
+def test_a_gone_product_keeps_the_shown_list_so_the_numbers_still_point_at_the_same_products(make_deps, shop, store):
+    say(make_deps, "3andkom Nike, Casio, Adidas?", search="Nike Casio Adidas")
+    assert [p.id for p in store.load("c1").shown_products] == ["p1", "p2", "p3"]
+    say(make_deps, "nheb 2 lewla", cart_ops=[CartOp(op="add", product=None, position=1, quantity=2).model_dump()])
+    say(make_deps, "Oran, Es Senia", wilaya="Oran", commune="Es Senia")
+    say(make_deps, "cité 200 logements", street="cité 200 logements")
+    say_with(make_deps, refusing(shop, "createOrder", OUT_OF_STOCK), "wah", answer="yes")
+
+    say(make_deps, "nheb talta", cart_ops=[CartOp(op="add", product=None, position=3, quantity=1).model_dump()])
+
+    assert [p.id for p in store.load("c1").shown_products] == ["p1", "p2", "p3"]
+    assert store.load("c1").draft.cart[0].product.id == "p3"
 
 
 def test_a_thank_you_after_anything_else_gets_a_closing_not_the_same_question(make_deps, shop, store):

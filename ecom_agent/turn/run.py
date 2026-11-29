@@ -25,7 +25,7 @@ from turn.core.transition import (
     ToolCall, TurnFailed, transition,
 )
 from turn.core.understood import Language, Understood
-from turn.infra.back import BackTools, CommuneUnknown, OrderRefused, ProductUnavailable, ToolFailed
+from turn.infra.back import BackTools, CommuneUnknown, OrderCancelled, OrderRefused, ProductUnavailable, ToolFailed
 from turn.infra.session_store import InMemorySessionStore, SessionStore
 from turn_guard import TurnGuard, TurnResult
 
@@ -215,6 +215,8 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
         case ConfirmOrder():
             try:
                 return ConfirmResult(product_name=tools.confirm_order(timeout=timeout))
+            except OrderCancelled:
+                return CancelResult(product_name=None)
             except OrderRefused:
                 return OrderLocked(request=effect)
         case CancelOrder():

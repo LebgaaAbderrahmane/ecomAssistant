@@ -23,7 +23,11 @@ class ProductUnavailable(Exception):
 
 
 class OrderRefused(Exception):
-    """confirmOrder or cancelOrder: the order can no longer change (shipped, or cancelled before a confirm)."""
+    """confirmOrder or cancelOrder: the order can no longer change (shipped)."""
+
+
+class OrderCancelled(Exception):
+    """confirmOrder: the order is cancelled already (the merchant cancelled it, or another call did)."""
 
 
 _ErrorCode = tool_pb2.ExecuteToolResponse
@@ -96,9 +100,9 @@ class BackTools:
     def confirm_order(self, *, timeout: float) -> str | None:
         """Confirms the Conversation's current order (back fills its id). Returns the product name.
 
-        A CONFIRMED order is a success. Raises OrderRefused for a cancelled or shipped order.
+        A CONFIRMED order is a success. Raises OrderCancelled for a cancelled order, OrderRefused for a shipped one.
         """
-        return self._order_write("confirmOrder", timeout, locked=(_NO_PENDING, _CANCELLED))
+        return self._order_write("confirmOrder", timeout, locked=(_NO_PENDING,))
 
     def cancel_order(self, *, timeout: float) -> str | None:
         """Cancels the Conversation's current order (back fills its id). Returns the product name.
@@ -110,7 +114,9 @@ class BackTools:
     def _order_write(self, name: str, timeout: float, locked: tuple[int, ...]) -> str | None:
         data = self._call(name, {}, timeout)
         code = data.get("error_code")
-        if name == "cancelOrder" and code == _CANCELLED:
+        if code == _CANCELLED:
+            if name == "confirmOrder":
+                raise OrderCancelled(name)
             return None
         if code in locked:
             raise OrderRefused(name)
