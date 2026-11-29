@@ -2,16 +2,17 @@ import json
 
 import pytest
 
-from tools.grpc import get_identity
+from tools.grpc import ToolCallError, get_identity
 from turn import run
+from turn.ai import budget
 from turn.core.reply import AskProduct, NoMatch
-from turn.core.session import State
-from turn.core.transition import Say, SearchProducts
+from turn.core.session import Session, State
+from turn.core.transition import Say, SearchProducts, TurnFailed
 from turn.core.understood import Understood
 from turn.infra.back import BackTools
 from turn.run import run_turn
 
-from .helpers import FakeLLM, customer_says, phrases, understands
+from .helpers import FakeLLM, customer_says, down, phrases, understands
 
 
 def test_product_question_gets_a_reply_from_the_search(make_deps, shop, store):
@@ -29,7 +30,7 @@ def test_product_question_gets_a_reply_from_the_search(make_deps, shop, store):
 
 
 def test_reply_falls_back_to_a_template_when_llm2_fails(make_deps):
-    deps = make_deps(understands(language="french", search="Nike", question="price"), FakeLLM(RuntimeError("down")))
+    deps = make_deps(understands(language="french", search="Nike", question="price"), down())
 
     out = run_turn(customer_says("Combien coûte la Nike ?"), deps)
 
@@ -72,7 +73,7 @@ def test_question_without_a_product_asks_which_one(make_deps, shop):
 def test_tools_run_for_this_conversation(make_deps, shop):
     seen = []
 
-    def call_tool(name: str, args: dict) -> str:
+    def call_tool(name: str, args: dict, **_) -> str:
         seen.append(get_identity())
         return shop.fake_call_tool(name, args)
 
@@ -99,13 +100,21 @@ def test_every_reply_of_the_turn_reaches_llm2(make_deps, monkeypatch):
     assert "no_match" in llm2.prompts[0]
 
 
-def test_a_turn_stops_after_max_steps(make_deps, shop, monkeypatch):
-    monkeypatch.setattr(run, "transition", lambda session, event: (session, [SearchProducts(query="Nike")]))
+def test_a_turn_stops_after_max_steps_and_keeps_the_session(make_deps, shop, store, monkeypatch):
+    real = run.transition
 
-    with pytest.raises(run.TooManySteps):
-        run_turn(customer_says("3andkom Nike?"), make_deps(understands(search="Nike"), phrases("...")))
+    def reducer(session, event):
+        if isinstance(event, TurnFailed):
+            return real(session, event)
+        return session.model_copy(update={"state": State.COLLECTING}), [SearchProducts(query="Nike")]
 
+    monkeypatch.setattr(run, "transition", reducer)
+
+    out = run_turn(customer_says("3andkom Nike?"), make_deps(understands(search="Nike"), phrases("...")))
+
+    assert out.reply == "Lahda bark, nwelilek."
     assert len(shop.calls) == run.MAX_STEPS
+    assert store.load("c1").state == State.BROWSING
 
 
 def test_llm2_writes_in_the_customer_language(make_deps):
@@ -115,7 +124,7 @@ def test_llm2_writes_in_the_customer_language(make_deps):
     out = run_turn(customer_says("Vous avez des Nike ?"), deps)
 
     assert out.reply == "Oui, nous avons la Nike Air Max à 12000 DA."
-    assert "french" in llm2.prompts[0]
+    assert "Language: french" in llm2.prompts[0]
 
 
 @pytest.mark.parametrize(
@@ -123,13 +132,177 @@ def test_llm2_writes_in_the_customer_language(make_deps):
     [(1_200_000, "1200000 DZD"), (123456.5, "123456.50 DZD"), (12000.0, "12000 DZD")],
 )
 def test_template_shows_the_exact_price(make_deps, price, shown):
-    def call_tool(name: str, args: dict) -> str:
+    def call_tool(name: str, args: dict, **_) -> str:
         product = {"id": "p1", "name": "Canapé", "price": price, "currency": "DZD", "stockStatus": "in_stock"}
         return json.dumps({"products": [product]})
 
-    deps = make_deps(understands(search="canapé"), FakeLLM(RuntimeError("down")))
+    deps = make_deps(understands(search="canapé"), down())
     deps.tools = BackTools(call_tool=call_tool)
 
     out = run_turn(customer_says("3andkom canapé?"), deps)
 
     assert f"Canapé: {shown}" in out.reply
+
+
+def test_asking_for_a_human_escalates_with_asked_human(make_deps, shop):
+    llm2 = phrases("...")
+
+    out = run_turn(customer_says("Je veux parler à quelqu'un"), make_deps(understands(language="french", wants_human=True), llm2))
+
+    assert out.escalation == "asked_human"
+    assert out.reply == "Une personne de la boutique va vous répondre bientôt."
+    assert shop.calls == []
+    assert llm2.prompts == []
+
+
+def test_an_angry_customer_escalates_with_angry(make_deps, shop):
+    llm2 = phrases("...")
+
+    out = run_turn(customer_says("C'est une arnaque !"), make_deps(understands(language="french", angry=True), llm2))
+
+    assert out.escalation == "angry"
+    assert out.reply == "Une personne de la boutique va vous répondre bientôt."
+    assert shop.calls == []
+    assert llm2.prompts == []
+
+
+def test_llm1_failure_sends_one_moment_and_keeps_the_session(make_deps, shop, store):
+    run_turn(customer_says("Vous avez des Nike ?"), make_deps(understands(language="french", search="Nike"), phrases("...")))
+    before = store.load("c1")
+    llm2 = phrases("...")
+
+    out = run_turn(customer_says("et la montre ?"), make_deps(down(), llm2))
+
+    assert out.reply == "Un instant, je reviens vers vous."
+    assert out.escalation is None
+    assert llm2.prompts == []
+    assert len(shop.calls) == 1
+    after = store.load("c1")
+    assert after.shown_products == before.shown_products
+    assert after.state == before.state
+
+
+def _broken_back(name: str, args: dict, **_) -> str:
+    raise ToolCallError("UNAVAILABLE: back is down")
+
+
+def test_tool_failure_sends_one_moment_in_the_customer_language(make_deps, store):
+    llm2 = phrases("...")
+    deps = make_deps(understands(language="french", search="Nike"), llm2)
+    deps.tools = BackTools(call_tool=_broken_back)
+
+    out = run_turn(customer_says("Vous avez des Nike ?"), deps)
+
+    assert out.reply == "Un instant, je reviens vers vous."
+    assert out.escalation is None
+    assert llm2.prompts == []
+    assert store.load("c1") == Session(conversation_id="c1", failed_turns=1)
+
+
+def _fail_a_turn(make_deps) -> "run.TurnOutput":
+    return run_turn(customer_says("..."), make_deps(down(), phrases("...")))
+
+
+def test_three_failed_turns_in_a_row_escalate_with_stuck(make_deps):
+    first, second, third = (_fail_a_turn(make_deps) for _ in range(3))
+
+    assert [first.escalation, second.escalation] == [None, None]
+    assert third.escalation == "stuck"
+    assert third.reply == "Wahed men l'boutique ghadi yjawbek dorka."
+
+
+def test_a_good_turn_resets_the_failed_count(make_deps):
+    _fail_a_turn(make_deps)
+    _fail_a_turn(make_deps)
+    run_turn(customer_says("3andkom Nike?"), make_deps(understands(search="Nike"), phrases("...")))
+
+    after = [_fail_a_turn(make_deps).escalation for _ in range(2)]
+
+    assert after == [None, None]
+
+
+def test_fallback_model_answers_when_the_main_model_fails(make_deps, shop):
+    main, fallback = down(), understands(search="Nike")
+
+    out = run_turn(customer_says("3andkom Nike?"), make_deps([main, fallback], phrases("3andna Nike.")))
+
+    assert out.reply == "3andna Nike."
+    assert len(main.prompts) == 1
+    assert shop.calls == [{"name": "searchProducts", "args": {"product": "Nike"}}]
+
+
+def test_a_slow_main_model_times_out_and_the_fallback_answers(make_deps, monkeypatch):
+    monkeypatch.setattr(budget, "LLM_CALL_SECONDS", 0.05)
+    slow = FakeLLM("{}", sleeps=5)
+
+    out = run_turn(customer_says("3andkom Nike?"), make_deps([slow, understands(search="Nike")], phrases("3andna Nike.")))
+
+    assert out.reply == "3andna Nike."
+
+
+def test_a_turn_makes_at_most_three_llm_calls(make_deps):
+    llm2_main, llm2_fallback = down(), phrases("never sent")
+
+    out = run_turn(customer_says("3andkom Nike?"), make_deps([down(), understands(search="Nike")], [llm2_main, llm2_fallback]))
+
+    assert len(llm2_main.prompts) == 1
+    assert llm2_fallback.prompts == []
+    assert out.reply.startswith("Hadou li 3andna:")
+
+
+def test_each_llm_call_gets_a_timeout_inside_the_turn_budget(make_deps, clock):
+    llm1 = FakeLLM(understands(search="Nike").answer, clock=clock, takes=6.5)
+    llm2 = phrases("...")
+
+    run_turn(customer_says("3andkom Nike?"), make_deps(llm1, llm2))
+
+    assert llm1.timeouts == [budget.LLM_CALL_SECONDS]
+    assert llm2.timeouts == [pytest.approx(1.5)]
+
+
+def test_the_provider_sdk_never_retries_on_its_own(make_deps):
+    llm1, llm2 = understands(search="Nike"), phrases("...")
+
+    run_turn(customer_says("3andkom Nike?"), make_deps(llm1, llm2))
+
+    # A hidden SDK retry is an LLM call the budget does not see, and it delays the fallback model.
+    assert llm1.sdk_retries == [0]
+    assert llm2.sdk_retries == [0]
+
+
+def test_a_turn_out_of_time_sends_one_moment_and_calls_no_tool(make_deps, shop, clock):
+    llm1 = FakeLLM(understands(search="Nike").answer, clock=clock, takes=budget.TURN_SECONDS)
+
+    out = run_turn(customer_says("3andkom Nike?"), make_deps(llm1, phrases("...")))
+
+    assert out.reply == "Lahda bark, nwelilek."
+    assert shop.calls == []
+
+
+def test_tool_calls_get_a_deadline_inside_the_turn_budget(make_deps, shop, clock):
+    timeouts = []
+
+    def call_tool(name: str, args: dict, *, timeout: float) -> str:
+        timeouts.append(timeout)
+        return shop.fake_call_tool(name, args)
+
+    llm1 = FakeLLM(understands(search="Nike").answer, clock=clock, takes=3)
+    deps = make_deps(llm1, phrases("..."))
+    deps.tools = BackTools(call_tool=call_tool)
+
+    run_turn(customer_says("3andkom Nike?"), deps)
+
+    assert timeouts == [pytest.approx(5.0)]
+
+
+@pytest.mark.parametrize(
+    "answer", ['{"products": [{"id": "p1"}]}', '{"products": null}', "[]", "not json"],
+    ids=["missing-field", "null-list", "not-an-object", "not-json"],
+)
+def test_a_bad_answer_from_back_counts_as_a_tool_failure(make_deps, answer):
+    deps = make_deps(understands(language="french", search="Nike"), phrases("..."))
+    deps.tools = BackTools(call_tool=lambda name, args, **_: answer)
+
+    out = run_turn(customer_says("Vous avez des Nike ?"), deps)
+
+    assert out.reply == "Un instant, je reviens vers vous."

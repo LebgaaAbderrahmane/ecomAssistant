@@ -11,6 +11,8 @@ Never guess. Only fill what the message says.
 - answer: "yes" or "no" only when the message answers our last question. Else null.
 - cancel: true only when the customer wants to stop their order.
 - wants_human: true only when the customer asks for a person.
+- angry: true only when the customer is clearly angry: insults, threats or a strong complaint. A plain question,
+  a "no" or a cancel is not anger.
 - search: the product name the customer asks about, in their words ("Nike", "montre"). Null if none.
 - question: what the customer asks about: price, delivery (cost or time), stock, order_status, or other.
   Null when the message asks nothing.

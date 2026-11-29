@@ -6,7 +6,7 @@ from turn.infra.back import BackTools
 from turn.infra.session_store import InMemorySessionStore
 from turn.run import TurnDeps
 
-from .helpers import FakeLLM
+from .helpers import FakeClock, FakeLLM
 
 # Tests use fake models only. A real model request fails the test.
 models.ALLOW_MODEL_REQUESTS = False
@@ -25,13 +25,24 @@ def store() -> InMemorySessionStore:
 
 
 @pytest.fixture
-def make_deps(shop, store):
-    def make(llm1: FakeLLM, llm2: FakeLLM) -> TurnDeps:
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+def _models(llms: FakeLLM | list[FakeLLM]) -> list:
+    """One fake, or a main fake and its fallbacks."""
+    return [llm.model for llm in (llms if isinstance(llms, list) else [llms])]
+
+
+@pytest.fixture
+def make_deps(shop, store, clock):
+    def make(llm1: FakeLLM | list[FakeLLM], llm2: FakeLLM | list[FakeLLM]) -> TurnDeps:
         return TurnDeps(
             store=store,
             tools=BackTools(call_tool=shop.fake_call_tool),
-            understand_model=llm1.model,
-            phrase_model=llm2.model,
+            understand_models=_models(llm1),
+            phrase_models=_models(llm2),
+            clock=clock,
         )
 
     return make

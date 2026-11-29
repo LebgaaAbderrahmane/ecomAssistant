@@ -492,7 +492,7 @@ Code around the nodes:
 - `tools/registry.py` declares the 11 tools as LangChain tools. Each one calls `tools/grpc.py::call_tool`.
 - `call_tool` reads the conversation identity from a context variable set by `tool_identity(...)` in `server.py`. It sends `ExecuteTool` with the bearer key.
 - Recoverable results (not found, takeover) come back as a JSON string. Hard errors raise `ToolCallError`. The old graph does not read `error_code`.
-- Each call has a 15 s deadline (`TOOL_TIMEOUT_SECONDS`).
+- Each call has a 15 s deadline (`TOOL_TIMEOUT_SECONDS`). A caller may pass a shorter `timeout`; the new agent passes the time left in its Turn.
 
 ### 6.7 What the agent does not do
 
@@ -506,10 +506,16 @@ Code around the nodes:
 
 ADR 0007, spec #124. Built beside the graph. `server.py` does not call it yet.
 
-- `turn/run.py`: `run_turn(TurnInput, deps) -> TurnOutput` is the only entry point. `TurnDeps` holds the session store, the `back` tools and the two models. Tests pass fakes there. `run.py` holds no rules. It feeds the first event (LLM 1's `Understood`) to `transition()`, runs each effect, and feeds each tool result back as a new event (for example `SearchResult`). It keeps every `Say` reply in a list, then LLM 2 phrases them all in one call. A Turn runs at most `MAX_STEPS` (2) tool calls; one more raises `TooManySteps`.
-- `turn/core/`: pure models and rules. `Session` (state, language, shown products), the `State` enum (5 states), `Understood` (LLM 1 output), the reply kinds, and `transition(session, event) -> (session, effects)`. `Event = Understood | SearchResult`; `Effect = SearchProducts | Say`. `transition()` picks one handler per state first; only `browsing` has rules today, the other states raise `NotImplementedError`. `core/` may import only `pydantic`, `typing`, `enum`, `dataclasses`, `decimal` and `turn.core` (`tests/agent_turn/test_layers.py` checks it).
-- `turn/ai/`: `understand()` (LLM 1, strict JSON schema output) and `phrase()` (LLM 2) with Pydantic AI. The model is Gemini (`gemini-3.1-flash-lite`) with Groq (`openai/gpt-oss-120b`) as the fallback. A provider without an API key is skipped. If LLM 2 fails, `phrase()` sends fixed template texts. Prompts and templates live in `turn/ai/prompts/`.
-  - `turn/` does not read `LLM_PROVIDER`, `GEMINI_MODEL`, `GROQ_MODEL` or `LLM_TIMEOUT_SECONDS` yet. The model names are fixed in `turn/ai/models.py`, and there is no model timeout. Only the API keys are read.
+- `turn/run.py`: `run_turn(TurnInput, deps) -> TurnOutput` is the only entry point. `TurnDeps` holds the session store, the `back` tools, the model lists for LLM 1 and LLM 2 (main model first, then the fallbacks) and the clock. Tests pass fakes there. `run.py` holds no rules. It feeds the first event (LLM 1's `Understood`) to `transition()`, runs each effect, and feeds each tool result back as a new event (for example `SearchResult`). It keeps every `Say` reply in a list, then LLM 2 phrases them all in one call. A tool call effect (`ToolEffect`) is every effect that is not `Say` or `Escalate`. They are counted in one place: a Turn runs at most `MAX_STEPS` (2).
+  - `TurnOutput` has the `reply` text and an optional `escalation` reason. With an escalation, `back` must hand the Conversation to a human. The server does not call `run_turn()` yet; when it does, it answers `DECISION_ESCALATE` with `escalate_reason` and the text (see 8.4).
+- **Failures and budget** (`run.py`, `turn/ai/budget.py`). `run_turn()` never raises for a model, tool or budget failure:
+  - LLM 1 fails (every model, a bad answer, or no budget left), a tool fails (`ToolFailed`: a gRPC error, an error result, or an answer that can't be read), the Turn passes `MAX_STEPS`, or time runs out before a tool call: `run_turn()` feeds `TurnFailed` to `transition()` with the Session from before the Turn. Nothing from the failed Turn is saved; only the failure count moves. The customer gets the fixed "one moment" text (`OneMoment`), in the language LLM 1 read in this Turn, else the Session's. LLM 2 is not called. A session store failure is not covered: it still raises.
+  - `Session.failed_turns` counts failed Turns in a row. A Turn where LLM 1 answers sets it back to 0. The 3rd failure (`MAX_FAILED_TURNS`) escalates with reason `stuck` and resets the count. This is not the Stalled Turn count: that one is about the Draft.
+  - `wants_human` escalates with `asked_human` and `angry` escalates with `angry` (`asked_human` wins when both are set), in any state. Only the language and the failure count move. The customer gets the fixed "a person will reply soon" text (`human_will_reply`). The reasons are `refund`, `angry`, `asked_human`, `stuck`; `Understood` has no field for refunds yet, so `refund` is not used.
+  - `TurnBudget`: at most 3 LLM calls (`MAX_LLM_CALLS`) and 8 s (`TURN_SECONDS`) per Turn. Each model request counts, also a fallback attempt and Pydantic AI's one output retry in LLM 1. The provider SDKs do not retry on their own (`max_retries=0`). Each request gets a timeout of at most 3 s (`LLM_CALL_SECONDS`), so a slow Gemini leaves time for Groq. The timeout goes to the provider client and to an `anyio` limit around the call. A request is not started with less than 0.5 s left. The fallback model is tried on any request error except a spent budget. An answer LLM 1 can't parse is not a request error: the retry goes to the main model again. LLM 2 with no budget left falls back to the template texts. Each tool call gets the time left as its gRPC deadline (at most 15 s).
+- `turn/core/`: pure models and rules. `Session` (state, language, shown products, failed Turns), the `State` enum (5 states), `Understood` (LLM 1 output), the reply kinds, and `transition(session, event) -> (session, effects)`. `Event = Understood | SearchResult | TurnFailed`; `Effect = ToolEffect | Say | Escalate`, where `ToolEffect` is `SearchProducts` today. `transition()` handles `TurnFailed`, `wants_human` and `angry` first, in every state, then picks one handler per state; only `browsing` has rules today, the other states raise `NotImplementedError`. `core/` may import only `pydantic`, `typing`, `enum`, `dataclasses`, `decimal` and `turn.core` (`tests/agent_turn/test_layers.py` checks it).
+- `turn/ai/`: `understand()` (LLM 1, strict JSON schema output) and `phrase()` (LLM 2) with Pydantic AI. The models are Gemini (`gemini-3.1-flash-lite`) with Groq (`openai/gpt-oss-120b`) as the fallback; `budgeted()` wraps them in the Turn budget. A provider without an API key is skipped. If LLM 2 fails, `phrase()` sends fixed template texts. Prompts and templates live in `turn/ai/prompts/`.
+  - `turn/` does not read `LLM_PROVIDER`, `GEMINI_MODEL`, `GROQ_MODEL` or `LLM_TIMEOUT_SECONDS` yet. The model names are fixed in `turn/ai/models.py`, and the timeouts in `turn/ai/budget.py`. Only the API keys are read.
 - `turn/infra/`: `BackTools` wraps the old gRPC client (`tools/grpc.py`). `InMemorySessionStore` keeps Sessions in RAM until the Postgres store lands (#127).
 - Today it handles one path: a product question in `browsing`. LLM 1 reads the message, code runs `searchProducts`, LLM 2 writes the reply. The Session stays in `browsing` and remembers the shown products.
 
@@ -530,7 +536,7 @@ Two services, defined in `contracts/proto/`.
 - **Regenerate.** After a `.proto` change run `ecom_agent/scripts/gen_stubs.sh`. Commit the `.proto` and `grpc_gen/` together.
 - **Payloads.** `ProcessMessageRequest` has four ids, a `trigger` and the merchant's `settings`. The agent reads the message text from Postgres itself. `ExecuteTool` sends and returns JSON strings, plus an `idempotency_key` (the message id) that only `createOrder` uses. `GetConversationContext` returns typed fields: the customer, the current order, the current product and the last messages. The agent calls it at the start of every message (`hydrate`).
 - **Decisions.** `DECISION_REPLY` and `DECISION_ESCALATE` are used. `DECISION_UNAVAILABLE` exists, and `back` treats it like escalate, but the agent never sends it.
-- **Deadlines.** `ExecuteTool` 15 s and `GetConversationContext` 5 s from the agent. Agent event calls 10 s from `back`. The customer message call has none.
+- **Deadlines.** `ExecuteTool` 15 s (or the time left in a new-agent Turn) and `GetConversationContext` 5 s from the agent. From `back` (`back/src/grpc/agentDeadline.ts`): a customer message 12 s (the 8 s Turn plus room for the Session row, the turn lock and the network), an agent event 10 s. On a deadline the job fails and BullMQ retries it.
 - **Tool list.** `contracts/src/generated/tools.json` is generated from the backend registry by `back/scripts/export-contract.ts`. `back` has a test that fails if it drifts. The Python tool definitions are a hand copy and no test covers them.
 
 Full rules: [grpc-contract.md](grpc-contract.md), [contracts/README.md](../contracts/README.md).
@@ -626,6 +632,7 @@ Escalation happens in four ways:
 - The agent picks `escalateConversation` (nothing else fits).
 - The customer gives a Draft nothing new for 3 Turns in a row (stalled Turns). The agent removes the Draft and escalates. The reason names the tool and the missing fields.
 - The agent graph fails, or produces no text. `ProcessMessage` answers `DECISION_ESCALATE`.
+- New agent (`turn/`, not switched on yet): the customer asks for a human (`asked_human`) or is angry (`angry`), or 3 Turns fail in a row (`stuck`). `TurnOutput` carries the reason and a fixed text for the customer. Today `back` ignores `escalate_reason` and the text on `DECISION_ESCALATE`, so they are dropped until `back` reads them.
 - The merchant puts a conversation on hold (`PATCH /orders/bulk-hold`). This sets only `takenOverByHuman`.
 
 **Handback.** The merchant gives the chat back with `PATCH /orders/bulk-hold` and `hold: false`. For each conversation that was really held, `back` releases it, then queues `trigger = handback`. No message goes to the customer. It is the only handback action, and it finds conversations by their current order.
@@ -763,7 +770,7 @@ Weak (details in the report):
 ### 12.3 Reliability
 
 - Queue jobs retry with backoff. The agent side is safe to repeat: one Turn at a time per Conversation, one saved result per message, and one order per message (see 6.2.1). `back` still has no queue-level order per conversation.
-- No deadline on the customer message call from `back`. The agent limits each LLM call to 20 s, so a stuck model no longer holds a thread forever. A whole Turn can still run for minutes.
+- `back` gives the customer message call a 12 s deadline, sized for the new agent's 8 s Turn. The old graph can run longer: its call then fails and BullMQ retries; the retry waits for the turn lock and gets the saved result. A Turn longer than about 75 s (5 tries with backoff) loses the message. The agent does not stop a Turn when `back` cuts the call.
 - A Turn that waits for the conversation lock holds one of the 5 worker slots of `back` for up to 60 s. A customer who sends many quick messages can slow other merchants. If all 5 tries answer busy, `relay.worker` only logs it and the message is lost. The real fix is an order per conversation in `back`'s queue.
 - No graceful shutdown on the agent, and `Health` only says the process is alive.
 - Agent notes are saved in Postgres. The RAM saver still grows with every conversation.
@@ -820,7 +827,7 @@ Grouped by what they block.
 | No follow-ups | `followUpDelays` stored, no queue | [roadmap.md](roadmap.md) |
 | Confirmed orders are not shipped | `confirmOrder` only changes status | [roadmap.md](roadmap.md) |
 | Delivery price table cannot be edited | placeholder tab, no routes | [roadmap.md](roadmap.md) |
-| `back` does not limit the agent call | no gRPC deadline on customer messages, no graceful shutdown on the agent (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
+| The agent does not stop when `back` cuts the call | the customer message call has a 12 s deadline, but the agent never checks `context.is_active()` and has no graceful shutdown (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | Not deployable | dev-mode images, `db push`, no CI, tests run by hand | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | The agent cannot match a product photo to the catalog | back only writes a text caption | [roadmap.md](roadmap.md) |
 | Real billing, KPIs, WooCommerce, official WhatsApp API | stubs and placeholders | [roadmap.md](roadmap.md) |

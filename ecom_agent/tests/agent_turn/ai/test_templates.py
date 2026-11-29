@@ -2,8 +2,8 @@ from typing import get_args
 
 import pytest
 
-from turn.ai.prompts.templates import template_reply
-from turn.core.reply import AskProduct, NoMatch, ProductList, Reply
+from turn.ai.prompts.templates import human_will_reply, template_reply
+from turn.core.reply import AskProduct, NoMatch, OneMoment, ProductList, Reply
 from turn.core.session import Product
 from turn.core.understood import Language
 
@@ -13,6 +13,7 @@ ONE_OF_EACH = {
     ProductList: ProductList(query="Nike", products=[NIKE]),
     NoMatch: NoMatch(query="iPhone"),
     AskProduct: AskProduct(),
+    OneMoment: OneMoment(),
 }
 
 
@@ -24,3 +25,8 @@ def test_every_reply_kind_has_a_sample():
 @pytest.mark.parametrize("reply", ONE_OF_EACH.values(), ids=lambda r: r.kind)
 def test_every_reply_kind_has_a_text_in_every_language(reply, language):
     assert template_reply(reply, language).strip()
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_escalation_text_exists_in_every_language(language):
+    assert human_will_reply(language).strip()

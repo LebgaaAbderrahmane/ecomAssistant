@@ -22,4 +22,10 @@ class AskProduct(BaseModel):
     kind: Literal["ask_product"] = "ask_product"
 
 
-Reply = ProductList | NoMatch | AskProduct
+class OneMoment(BaseModel):
+    """The Turn failed. Always the fixed text, never phrased by LLM 2."""
+
+    kind: Literal["one_moment"] = "one_moment"
+
+
+Reply = ProductList | NoMatch | AskProduct | OneMoment

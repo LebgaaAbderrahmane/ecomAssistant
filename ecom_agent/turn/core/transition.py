@@ -1,9 +1,12 @@
 from dataclasses import dataclass
-from typing import assert_never
+from typing import Literal, assert_never
 
-from turn.core.reply import AskProduct, NoMatch, ProductList, Reply
+from turn.core.reply import AskProduct, NoMatch, OneMoment, ProductList, Reply
 from turn.core.session import Product, Session, State
 from turn.core.understood import Understood
+
+# Failed Turns in a row before the agent escalates with "stuck".
+MAX_FAILED_TURNS = 3
 
 # Events: what happened. The customer's message (Understood) or the result of an effect.
 
@@ -14,7 +17,12 @@ class SearchResult:
     products: list[Product]
 
 
-Event = Understood | SearchResult
+@dataclass(frozen=True)
+class TurnFailed:
+    """An LLM, a tool or the Turn budget failed. Sent with the Session from before the Turn."""
+
+
+Event = Understood | SearchResult | TurnFailed
 
 # Effects: what run_turn must do next.
 
@@ -29,12 +37,33 @@ class Say:
     reply: Reply
 
 
-Effect = SearchProducts | Say
+EscalationReason = Literal["refund", "angry", "asked_human", "stuck"]
+
+
+@dataclass(frozen=True)
+class Escalate:
+    """Hand the Conversation to a human. It ends the Turn: other effects are dropped."""
+
+    reason: EscalationReason
+
+
+# Effects that call a tool. Each one counts as a step of the Turn.
+ToolEffect = SearchProducts
+Effect = ToolEffect | Say | Escalate
 
 
 def transition(session: Session, event: Event) -> tuple[Session, list[Effect]]:
     """Pure: returns a new Session and the effects to run. Never touches the DB, an LLM or gRPC."""
     session = session.model_copy(deep=True)
+    match event:
+        case TurnFailed():
+            return _failed(session)
+        case Understood():
+            session.failed_turns = 0
+            reason = _human_needed(event)
+            if reason:
+                session.language = event.language
+                return session, [Escalate(reason=reason)]
     match session.state:
         case State.BROWSING:
             return _browsing(session, event)
@@ -44,7 +73,23 @@ def transition(session: Session, event: Event) -> tuple[Session, list[Effect]]:
             assert_never(session.state)
 
 
-def _browsing(session: Session, event: Event) -> tuple[Session, list[Effect]]:
+def _human_needed(heard: Understood) -> EscalationReason | None:
+    if heard.wants_human:
+        return "asked_human"
+    if heard.angry:
+        return "angry"
+    return None
+
+
+def _failed(session: Session) -> tuple[Session, list[Effect]]:
+    session.failed_turns += 1
+    if session.failed_turns >= MAX_FAILED_TURNS:
+        session.failed_turns = 0
+        return session, [Escalate(reason="stuck")]
+    return session, [Say(reply=OneMoment())]
+
+
+def _browsing(session: Session, event: Understood | SearchResult) -> tuple[Session, list[Effect]]:
     match event:
         case Understood():
             session.language = event.language
