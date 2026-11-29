@@ -53,14 +53,17 @@ def guard() -> TurnGuard:
     return TurnGuard(InMemoryStore())
 
 
-def _models(llms: FakeLLM | list[FakeLLM]) -> list:
+def _models(llms: FakeLLM | list[FakeLLM] | None) -> list | None:
     """One fake, or a main fake and its fallbacks."""
+    if llms is None:
+        return None
     return [llm.model for llm in (llms if isinstance(llms, list) else [llms])]
 
 
 @pytest.fixture
 def make_deps(shop, store, guard, clock):
-    def make(llm1: FakeLLM | list[FakeLLM], llm2: FakeLLM | list[FakeLLM]) -> TurnDeps:
+    def make(llm1: FakeLLM | list[FakeLLM] | None, llm2: FakeLLM | list[FakeLLM] | None) -> TurnDeps:
+        """None means the default models."""
         return TurnDeps(
             store=store,
             tools=BackTools(call_tool=shop.fake_call_tool),

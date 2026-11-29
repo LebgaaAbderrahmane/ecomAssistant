@@ -1,5 +1,5 @@
 import os
-from functools import cache
+import threading
 
 from pydantic_ai.models import Model
 from pydantic_ai.models.google import GoogleModel
@@ -9,10 +9,23 @@ from pydantic_ai.models.groq import GroqModel
 GEMINI_MODEL = "gemini-3.1-flash-lite"
 GROQ_MODEL = "openai/gpt-oss-120b"
 
+_per_thread = threading.local()
 
-@cache
+
 def default_models() -> tuple[Model, ...]:
-    """Gemini first, Groq as the fallback. A provider without an API key is skipped."""
+    """The models of this thread, built on first use: Gemini, then Groq as the fallback.
+
+    Threads must not share one: run_sync gives each thread its own event loop, and an open HTTP
+    connection belongs to the loop that made it.
+    """
+    models = getattr(_per_thread, "models", None)
+    if models is None:
+        models = _per_thread.models = _build_models()
+    return models
+
+
+def _build_models() -> tuple[Model, ...]:
+    """A provider without an API key is skipped."""
     models: list[Model] = []
     if os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY"):
         models.append(GoogleModel(GEMINI_MODEL))
