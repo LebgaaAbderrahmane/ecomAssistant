@@ -178,7 +178,7 @@ Lists use cursor pagination (`types/pagination.types.ts`).
 
 | Queue | Producer | Worker | What it does | Attempts |
 |---|---|---|---|---|
-| `message` | WhatsApp webhook, fake messages; website orders and `bulk-hold` resume (agent events) | `relay.worker.ts` (concurrency 5) | Calls the agent for one message (see section 8.1), or tells it about `order_created` / `handback` (8.2, 8.4) | 5, backoff 1 s exponential |
+| `message` | WhatsApp webhook, fake messages; website orders, `bulk-hold` resume and escalation resolve (agent events) | `relay.worker.ts` (concurrency 5) | Calls the agent for one message (see section 8.1), or tells it about `order_created` / `handback` (8.2, 8.4) | 5, backoff 1 s exponential |
 | `order-confirmation` | `orders.service.ts::ingestOrder` | `order.worker.ts` (concurrency 5) | Sends the confirmation text for an order | 3, backoff 2 s exponential |
 | `email` | auth service | `email.worker.ts` | Sends verification and reset emails | with backoff |
 
@@ -628,10 +628,17 @@ Escalation happens in four ways:
 - The agent graph fails, or produces no text. `ProcessMessage` answers `DECISION_ESCALATE`.
 - The merchant puts a conversation on hold (`PATCH /orders/bulk-hold`). This sets only `takenOverByHuman`.
 
-**Handback.** The merchant gives the chat back with `PATCH /orders/bulk-hold` and `hold: false`. For each conversation that was really held, `back` releases it, then queues `trigger = handback`. No message goes to the customer. It is the only handback action, and it finds conversations by their current order.
+On escalation `back` sets `takenOverByHuman=true`, `escalatedAt` and `status=ACTIVE`, and creates a `Notification`. The customer receives no message. `status=ACTIVE` puts a chat that was resolved before back on the Escalations page.
+The merchant sees it in the dashboard (Escalations page and notifications), then answers from their own phone.
 
-On escalation `back` sets `takenOverByHuman=true` and `escalatedAt`, and creates a `Notification`. The customer receives no message.
-The merchant sees it in the dashboard (Escalations page and notifications), then answers from their own phone. `POST /escalations/:id/resolve` marks it resolved.
+**Handback.** The merchant gives the chat back to the agent in one of two ways:
+
+| Action | Chats it covers | Also sets |
+|---|---|---|
+| `POST /escalations/:id/resolve` or `POST /escalations/resolve-all` | The escalated chat (resolve all: every open escalation), with or without an order | `status=RESOLVED` |
+| `PATCH /orders/bulk-hold` with `hold: false` | The chats whose current order is picked | nothing |
+
+`modules/escalations/handBack.ts` runs both. It releases a chat with one write that matches only a held chat, then queues `trigger = handback` if that write changed the row. So a chat that is already released gets no second handback, even when two requests arrive together. If the job cannot be queued, the chat stays released and the error is only logged. No message goes to the customer.
 
 ### 8.5 Delivery status
 

@@ -221,7 +221,7 @@ are missing.
 | `TRIGGER_CUSTOMER_MESSAGE` | A customer message arrives. | Uses `decision` (next table). |
 | `TRIGGER_FOLLOW_UP` | Never yet (no follow-ups). | Not defined yet. |
 | `TRIGGER_ORDER_CREATED` | A website order (Shopify webhook or `simulate-order`) is `PENDING`, so it needs COD confirmation. Chat orders do not send it. | Ignores it. `back` sends the confirmation message itself. |
-| `TRIGGER_HANDBACK` | The merchant resumes the agent (`PATCH /orders/bulk-hold` with `hold: false`) on a held Conversation. | Ignores it. The customer gets no message. |
+| `TRIGGER_HANDBACK` | The merchant gives a held Conversation back to the agent: resolves its escalation (`POST /escalations/:id/resolve` or `resolve-all`), or resumes it (`PATCH /orders/bulk-hold` with `hold: false`). | Ignores it. The customer gets no message. |
 
 The two event triggers (`ORDER_CREATED`, `HANDBACK`):
 
