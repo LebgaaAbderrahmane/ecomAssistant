@@ -1,6 +1,8 @@
 import pytest
 
-from turn.core.reply import AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, ProductList
+from turn.core.reply import (
+    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, ProductList, QuantityTooHigh,
+)
 from turn.core.session import CartItem, Draft, Product, Session, State
 from turn.core.transition import Say, SearchProducts, SearchResult, transition
 from turn.core.understood import CartOp, Understood
@@ -256,3 +258,35 @@ def test_a_side_question_keeps_the_draft_and_asks_again():
     assert session.state == State.COLLECTING
     assert cart_of(session) == [("Nike Air Max", 2)]
     assert effects == [Say(reply=ProductList(query="Montre", products=[WATCH])), Say(reply=AskWilaya())]
+
+
+def test_a_new_order_over_the_max_quantity_is_refused():
+    session, effects = transition(browsing(NIKE), heard(cart_ops=[op("add", position=1, quantity=1500)]))
+
+    assert session.state == State.BROWSING
+    assert session.draft is None
+    assert effects == [Say(reply=QuantityTooHigh(max_quantity=20))]
+
+
+@pytest.mark.parametrize(
+    "cart_op",
+    [
+        op("set_qty", quantity=21),
+        op("add", quantity=19),
+        op("replace", position=2, quantity=21),
+        op("add", position=2, quantity=21),
+    ],
+    ids=["set-qty", "adding-up", "replace", "replace-offer"],
+)
+def test_a_change_over_the_max_quantity_keeps_the_cart(cart_op):
+    session, effects = transition(collecting((NIKE, 2)), heard(cart_ops=[cart_op]))
+
+    assert cart_of(session) == [("Nike Air Max", 2)]
+    assert session.draft.replace_offer is None
+    assert effects == [Say(reply=QuantityTooHigh(max_quantity=20))]
+
+
+def test_the_max_quantity_itself_is_allowed():
+    session, _ = transition(collecting((NIKE, 2)), heard(cart_ops=[op("set_qty", quantity=20)]))
+
+    assert cart_of(session) == [("Nike Air Max", 20)]

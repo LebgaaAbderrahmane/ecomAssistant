@@ -3,7 +3,8 @@ from typing import Literal, assert_never
 
 from turn.core import cart
 from turn.core.reply import (
-    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment, ProductList, Reply,
+    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment, ProductList, QuantityTooHigh,
+    Reply,
 )
 from turn.core.session import CartItem, Product, Session, State
 from turn.core.understood import CartOp, Understood
@@ -161,17 +162,18 @@ def _change_item(session: Session, op: CartOp) -> list[Effect]:
         return [_ask_which(item.candidates)]
     if op.op == "remove":
         cart.remove(draft, item)
-    elif op.quantity is not None:
-        cart.set_quantity(draft, item, op.quantity)
+    elif op.quantity is not None and not cart.set_quantity(draft, item, op.quantity):
+        return [_too_high()]
     return []
 
 
 def _apply(session: Session, op: CartOp, product: Product) -> list[Effect]:
-    if op.op == "replace":
-        cart.replace(session, product, op.quantity)
-    else:
-        cart.add(session, product, op.quantity)
-    return []
+    change = cart.replace if op.op == "replace" else cart.add
+    return [] if change(session, product, op.quantity) else [_too_high()]
+
+
+def _too_high() -> Say:
+    return Say(reply=QuantityTooHigh(max_quantity=cart.MAX_QUANTITY))
 
 
 def _ask_which(candidates: list[Product]) -> Say:
@@ -198,7 +200,7 @@ def _finish(session: Session, before: list[CartItem], effects: list[Effect]) -> 
 
 
 # Replies that already ask the customer something. A Turn asks one question at most.
-_QUESTIONS = (AskProduct, AskWhich, AskWilaya, OfferReplace, NoMatch)
+_QUESTIONS = (AskProduct, AskWhich, AskWilaya, OfferReplace, NoMatch, QuantityTooHigh)
 
 
 def _is_question(effect: Effect) -> bool:

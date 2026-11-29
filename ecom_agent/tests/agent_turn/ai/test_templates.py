@@ -4,7 +4,8 @@ import pytest
 
 from turn.ai.prompts.templates import human_will_reply, template_reply
 from turn.core.reply import (
-    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment, ProductList, Reply,
+    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment, ProductList, QuantityTooHigh,
+    Reply,
 )
 from turn.core.session import CartItem, Product
 from turn.core.understood import Language
@@ -21,6 +22,7 @@ ONE_OF_EACH = {
     CartChanged: CartChanged(cart=[CartItem(product=NIKE, quantity=2)]),
     OfferReplace: OfferReplace(current=NIKE, new=WATCH),
     AskWilaya: AskWilaya(),
+    QuantityTooHigh: QuantityTooHigh(max_quantity=20),
 }
 
 
@@ -55,3 +57,8 @@ def test_the_replace_offer_names_both_products():
 
     assert "Nike Air Max" in text
     assert "Montre Casio" in text
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_the_quantity_text_names_the_max(language):
+    assert "20" in template_reply(QuantityTooHigh(max_quantity=20), language)

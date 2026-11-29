@@ -1,7 +1,8 @@
 from typing import assert_never
 
 from turn.core.reply import (
-    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment, ProductList, Reply,
+    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment, ProductList, QuantityTooHigh,
+    Reply,
 )
 from turn.core.session import CartItem, Product
 from turn.core.understood import Language
@@ -58,6 +59,12 @@ _ASK_WILAYA: dict[Language, str] = {
     "arabic": "في أي ولاية تقيم؟",
 }
 
+_QUANTITY_TOO_HIGH: dict[Language, str] = {
+    "derdja_latin": "Max {max} f kol commande. Ch7al thab?",
+    "derdja_arabic": "الماكس {max} في كل كوموند. شحال تحب؟",
+    "french": "Le maximum est de {max} par commande. Combien en voulez-vous ?",
+    "arabic": "الحد الأقصى هو {max} في كل طلب. كم تريد؟",
+}
 _ONE_MOMENT: dict[Language, str] = {
     "derdja_latin": "Lahda bark, nwelilek.",
     "derdja_arabic": "لحظة برك، نولّيلك.",
@@ -110,6 +117,8 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _OFFER_REPLACE[language].format(current=current.name, new=new.name)
         case AskWilaya():
             return _ASK_WILAYA[language]
+        case QuantityTooHigh(max_quantity=max_quantity):
+            return _QUANTITY_TOO_HIGH[language].format(max=max_quantity)
         case _:
             assert_never(reply)
 

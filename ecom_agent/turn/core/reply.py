@@ -52,6 +52,14 @@ class AskWilaya(BaseModel):
     kind: Literal["ask_wilaya"] = "ask_wilaya"
 
 
+class QuantityTooHigh(BaseModel):
+    """More than max_quantity of one product. The Cart did not change. Ask how many they want."""
+
+    kind: Literal["quantity_too_high"] = "quantity_too_high"
+    max_quantity: int
+
+
 Reply = (
-    ProductList | NoMatch | AskProduct | AskWhich | CartChanged | OfferReplace | AskWilaya | OneMoment
+    ProductList | NoMatch | AskProduct | AskWhich | CartChanged | OfferReplace | AskWilaya | QuantityTooHigh
+    | OneMoment
 )
