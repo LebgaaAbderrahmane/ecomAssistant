@@ -166,7 +166,7 @@
     },
     {
       "name": "modifyOrder",
-      "description": "Update an order's quantity, wilaya, or commune by its id and recompute the total",
+      "description": "Update an order's quantity, wilaya, commune, or street address by its id and recompute the total. Works until the order is shipped.",
       "args": [
         {
           "name": "orderId",
@@ -191,6 +191,12 @@
           "type": "integer",
           "required": false,
           "description": "New quantity"
+        },
+        {
+          "name": "address",
+          "type": "string",
+          "required": false,
+          "description": "New street address"
         }
       ]
     },

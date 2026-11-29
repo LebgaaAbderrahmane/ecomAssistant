@@ -143,11 +143,13 @@ export const ModifyOrderArgsSchema = z.object({
   wilaya: z.string().min(1).optional(),
   commune: z.string().min(1).optional(),
   quantity: z.number().int().positive().optional(),
+  address: z.string().min(1).optional(),
   ...InjectedMerchantId,
   ...InjectedCustomerId,
 }).refine(
-  data => data.wilaya !== undefined || data.commune !== undefined || data.quantity !== undefined,
-  { message: 'At least one of wilaya, commune, or quantity must be provided' },
+  data =>
+    data.wilaya !== undefined || data.commune !== undefined || data.quantity !== undefined || data.address !== undefined,
+  { message: 'At least one of wilaya, commune, quantity, or address must be provided' },
 );
 
 export const CancelOrderArgsSchema = z.object({

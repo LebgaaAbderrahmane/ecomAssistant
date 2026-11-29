@@ -18,6 +18,7 @@ import {
 } from '../schemas/intents.schemas';
 import { enqueueOrderJob } from '../../../queues/order.queue';
 import { createOrderOnce } from './createOrderOnce';
+import { MODIFIABLE_ORDER_STATUSES } from './orderRules';
 import type { ToolErrorCode } from './errorCodes';
 import {
   buildProductCatalog,
@@ -594,12 +595,12 @@ const modifyOrder: ToolHandler = async (entities) => {
       id: parsedArgs.data.orderId,
       merchantId: parsedArgs.data.merchantId,
       customerId: parsedArgs.data.customerId,
-      status: 'PENDING',
+      status: { in: [...MODIFIABLE_ORDER_STATUSES] },
     },
   });
 
   if (!order) {
-    return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'No pending order found to update' };
+    return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'No order found that can still be changed' };
   }
 
   // Resolve the product to get current price for total recalculation
@@ -621,6 +622,10 @@ const modifyOrder: ToolHandler = async (entities) => {
   // Handle wilaya change
   if (parsedArgs.data.wilaya) {
     updateData.wilaya = parsedArgs.data.wilaya;
+  }
+
+  if (parsedArgs.data.address) {
+    updateData.address = parsedArgs.data.address;
   }
 
   // Validate commune if provided
@@ -684,6 +689,7 @@ const modifyOrder: ToolHandler = async (entities) => {
       quantity: updatedOrder.quantity,
       wilaya: updatedOrder.wilaya,
       commune: updatedOrder.commune,
+      address: updatedOrder.address,
       deliveryCost: deliveryCostValue,
       totalAmount: newTotal,
     },
