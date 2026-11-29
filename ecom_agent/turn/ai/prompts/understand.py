@@ -1,6 +1,8 @@
 from typing import assert_never
 
-from turn.core.session import ConfirmCodOrder, KeepCodOrder, ReplaceItem, Session
+from turn.core import address
+from turn.core.reply import AskCommune, AskStreet, AskWilaya
+from turn.core.session import ConfirmCodOrder, KeepCodOrder, ReplaceItem, Session, State
 
 UNDERSTAND = """\
 You read one WhatsApp message from a customer of an Algerian online shop.
@@ -30,7 +32,10 @@ Never guess. Only fill what the message says.
   quantity = how many, only when the customer says a number ("2", "zouj", "deux"). Else null.
   "zid wa7ed" (one more) with no product = add with product null, quantity 1.
   A number inside a street address is never a quantity.
-- wilaya, commune, street: the delivery place, only when the customer gives it.
+- wilaya, commune, street: the customer's delivery place, only what this message says, in their words.
+  wilaya = the province, commune = the town inside it, street = the street, cité, building or neighbourhood, with
+  its numbers. One place name with nothing else is the wilaya, or the commune when "Missing for delivery" says the
+  commune. A place they only ask about ("delivery to Alger, how much?") is not their delivery place: leave null.
 
 Examples (other fields null, false or []):
 - "3andkom Nike?" -> search "Nike", question "other"
@@ -38,6 +43,8 @@ Examples (other fields null, false or []):
 - "bghit lewla" -> cart_ops [add position 1]
 - "dir 3" (the order holds a product) -> cart_ops [set_qty quantity 3]
 - "wah" after "replace X with Y?" -> answer "yes"
+- "Oran, Es Senia" -> wilaya "Oran", commune "Es Senia"
+- "cité 200 logements" -> street "cité 200 logements", cart_ops []
 """
 
 
@@ -59,6 +66,9 @@ def understand_prompt(text: str, session: Session) -> str:
     question = _last_question(session)
     if question:
         parts.append(f"Our last question:\n{question}")
+    missing = _missing_for_delivery(session)
+    if missing:
+        parts.append(f"Missing for delivery:\n{missing}")
     parts.append(f"Customer message:\n{text}")
     return "\n\n".join(parts)
 
@@ -76,3 +86,18 @@ def _last_question(session: Session) -> str | None:
             return f"An order holds one product. Replace {current} with {offered.product.name}?"
         case _:
             assert_never(session.open_question)
+
+
+def _missing_for_delivery(session: Session) -> str | None:
+    """The address piece the order needs next, so LLM 1 can tell what a bare place name or street means."""
+    if session.state != State.COLLECTING or not session.draft.cart or session.open_question:
+        return None
+    match address.next_reply(session.delivery_address):
+        case AskWilaya():
+            return "the wilaya (province)"
+        case AskCommune(wilaya=wilaya):
+            return f"the commune in the wilaya {wilaya}"
+        case AskStreet():
+            return "the street or home address"
+        case _:
+            return None

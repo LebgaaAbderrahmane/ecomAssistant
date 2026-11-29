@@ -32,6 +32,14 @@ class Draft(BaseModel):
     cart: list[CartItem] = []
 
 
+class DeliveryAddress(BaseModel):
+    """The latest wilaya, commune and street the customer gave."""
+
+    wilaya: str | None = None
+    commune: str | None = None
+    street: str | None = None
+
+
 class ConfirmCodOrder(BaseModel):
     """Do you confirm your website order?"""
 
@@ -64,5 +72,7 @@ class Session(BaseModel):
     # Failed Turns in a row. A good Turn sets it back to 0.
     failed_turns: int = 0
     draft: Draft | None = None
+    # Beside the Draft: a customer can give it before a product is picked.
+    delivery_address: DeliveryAddress = DeliveryAddress()
     # Counts Drafts so each Draft id is new. The Draft id is the createOrder idempotency key.
     drafts_opened: int = 0
