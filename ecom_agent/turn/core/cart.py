@@ -77,7 +77,6 @@ def add(session: Session, product: Product, quantity: int | None) -> None:
     """Put the product in the Cart. The same product adds up only with a quantity; a full Cart makes a replace offer."""
     draft = open_draft(session)
     item = CartItem(product=product, quantity=_at_least_one(quantity))
-    draft.picked_history.append(product)
     for existing in draft.cart:
         if existing.product.id == product.id:
             # "ok nheb Nike" again is not one more. Only a number adds.
@@ -96,7 +95,6 @@ def replace(session: Session, product: Product, quantity: int | None) -> None:
     old = draft.cart.pop() if draft.cart else None
     keep = old.quantity if old and quantity is None else quantity
     draft.cart.append(CartItem(product=product, quantity=_at_least_one(keep)))
-    draft.picked_history.append(product)
 
 
 def remove(draft: Draft, item: CartItem) -> None:

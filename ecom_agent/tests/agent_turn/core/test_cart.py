@@ -133,7 +133,7 @@ def test_a_found_product_becomes_the_shown_product(next_op, quantity):
 
 def collecting(*cart: tuple[Product, int], shown: list[Product] | None = None) -> Session:
     items = [CartItem(product=p, quantity=q) for p, q in cart]
-    draft = Draft(id="c1-1", cart=items, picked_history=[p for p, _ in cart])
+    draft = Draft(id="c1-1", cart=items)
     return Session(
         conversation_id="c1", state=State.COLLECTING, shown_products=shown or [NIKE, WATCH], draft=draft,
         drafts_opened=1,

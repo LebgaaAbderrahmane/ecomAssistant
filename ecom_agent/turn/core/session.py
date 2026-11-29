@@ -29,8 +29,6 @@ class CartItem(BaseModel):
 class Draft(BaseModel):
     id: str
     cart: list[CartItem] = []
-    # Every product the customer picked, oldest first.
-    picked_history: list[Product] = []
     # The item we asked "replace X with Y?" for. A yes puts it in the Cart.
     replace_offer: CartItem | None = None
 
