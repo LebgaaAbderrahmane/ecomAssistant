@@ -71,13 +71,15 @@ def match_name(name: str, products: list[Product]) -> list[Product]:
 
 
 def add(session: Session, product: Product, quantity: int | None) -> None:
-    """Put the product in the Cart. The same product adds up; a full Cart keeps it as a replace offer."""
+    """Put the product in the Cart. The same product adds up only with a quantity; a full Cart keeps it as a replace offer."""
     draft = open_draft(session)
     item = CartItem(product=product, quantity=_at_least_one(quantity))
     draft.picked_history.append(product)
     for existing in draft.cart:
         if existing.product.id == product.id:
-            existing.quantity += item.quantity
+            # "ok nheb Nike" again is not one more. Only a number adds.
+            if quantity is not None:
+                existing.quantity += item.quantity
             return
     if len(draft.cart) >= MAX_CART_ITEMS:
         draft.replace_offer = item

@@ -133,6 +133,7 @@ def collecting(*cart: tuple[Product, int], shown: list[Product] | None = None) -
         ([op("set_qty")], [("Nike Air Max", 2)]),
         ([op("add", quantity=1)], [("Nike Air Max", 3)]),
         ([op("add", product="nike air max", quantity=2)], [("Nike Air Max", 4)]),
+        ([op("add", product="nike")], [("Nike Air Max", 2)]),
         ([op("remove")], []),
         ([op("remove", product="Nike")], []),
         ([op("replace", position=2)], [("Montre Casio", 2)]),
@@ -141,7 +142,7 @@ def collecting(*cart: tuple[Product, int], shown: list[Product] | None = None) -
     ],
     ids=[
         "set-qty", "set-qty-by-name", "set-qty-zero-removes", "set-qty-without-number", "add-one-more",
-        "add-same-by-name", "remove", "remove-by-name", "replace-keeps-quantity", "replace-with-quantity",
+        "add-same-by-name", "add-same-without-number", "remove", "remove-by-name", "replace-keeps-quantity", "replace-with-quantity",
         "remove-then-add",
     ],
 )
