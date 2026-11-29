@@ -9,7 +9,7 @@ from turn.run import Trigger, TurnInput
 
 NOT_SAID = dict(
     language="derdja_latin", answer=None, cancel=False, wants_human=False, angry=False, search=None,
-    question=None, cart_ops=[], wilaya=None, commune=None, street=None,
+    question=None, delivery_question_place=None, cart_ops=[], wilaya=None, commune=None, street=None,
 )
 
 
@@ -81,4 +81,11 @@ def order_created(conversation_id: str = "c1") -> TurnInput:
     return TurnInput(
         conversation_id=conversation_id, message_id="", merchant_id="shop1", customer_id="cust1", text="",
         trigger=Trigger.ORDER_CREATED,
+    )
+
+
+def handback(conversation_id: str = "c1") -> TurnInput:
+    return TurnInput(
+        conversation_id=conversation_id, message_id="", merchant_id="shop1", customer_id="cust1", text="",
+        trigger=Trigger.HANDBACK,
     )

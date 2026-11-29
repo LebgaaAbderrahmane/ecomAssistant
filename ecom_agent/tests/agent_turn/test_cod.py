@@ -186,7 +186,7 @@ def test_a_failed_confirm_keeps_the_question_open(make_deps, shop, store):
     assert (session.state, session.open_question) == (State.COD_PENDING, ConfirmCodOrder())
 
 
-@pytest.mark.parametrize("trigger", [Trigger.FOLLOW_UP, Trigger.HANDBACK])
+@pytest.mark.parametrize("trigger", [Trigger.FOLLOW_UP])
 def test_a_trigger_without_rules_is_an_error_not_a_failed_turn(make_deps, store, trigger):
     turn = replace(order_created(), trigger=trigger)
 

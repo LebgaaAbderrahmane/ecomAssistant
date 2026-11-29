@@ -13,6 +13,7 @@ import config
 import server
 from evals import fake_tools
 from grpc_gen.agent.v1 import agent_pb2
+from tools.grpc import ToolCallError
 from tests.agent_turn.helpers import FakeLLM, phrases, understands
 from tests.test_server_retry import FakeContext, request
 from turn.infra.back import BackTools
@@ -49,7 +50,7 @@ def shop():
 def make_deps(shop, llm1=None, llm2=None, lock_timeout: float = WAIT) -> TurnDeps:
     return TurnDeps(
         store=InMemorySessionStore(),
-        tools=BackTools(call_tool=shop.fake_call_tool),
+        tools=BackTools(call_tool=shop.fake_call_tool, get_context=shop.fake_get_context),
         guard=TurnGuard(InMemoryStore(), lock_timeout=lock_timeout),
         understand_models=[(llm1 or understands(search="Nike")).model],
         phrase_models=[(llm2 or phrases("3andna Nike Air Max b 12000 DA.")).model],
@@ -88,7 +89,10 @@ def event(trigger: str | int):
     )
 
 
-@pytest.mark.parametrize("call", [request(), event("TRIGGER_ORDER_CREATED")], ids=["message", "website-order"])
+@pytest.mark.parametrize(
+    "call", [request(), event("TRIGGER_ORDER_CREATED"), event("TRIGGER_HANDBACK")],
+    ids=["message", "website-order", "handback"],
+)
 def test_a_busy_conversation_answers_unavailable(shop, call):
     deps = make_deps(shop, lock_timeout=0.3)
     held, release = threading.Event(), threading.Event()
@@ -178,7 +182,37 @@ def test_a_website_order_reaches_run_turn_and_the_customer_can_confirm_it(shop):
     assert [c["name"] for c in shop.calls] == ["confirmOrder"]
 
 
-@pytest.mark.parametrize("trigger", ["TRIGGER_HANDBACK", "TRIGGER_FOLLOW_UP", 99])
+def test_a_handback_reaches_run_turn_and_sends_nothing(shop):
+    shop.ORDERS["o1"]["status"] = "CONFIRMED"
+    llm1, llm2 = understands(search="Nike"), phrases("no reply wanted")
+    deps = make_deps(shop, llm1, llm2)
+    context = FakeContext()
+
+    response = server.TurnAgentService(deps).ProcessMessage(event("TRIGGER_HANDBACK"), context)
+
+    assert (context.code, response) == (None, Response())
+    assert llm1.prompts == [] and llm2.prompts == []
+    session = deps.store.load("c1")
+    assert (session.state, session.order.id) == (State.ORDERED, "o1")
+    assert shop.context_calls[0]["identity"]["conversation_id"] == "c1"
+
+
+def test_a_handback_whose_read_fails_answers_unavailable_so_back_sends_it_again(shop):
+    def broken(timeout=None):
+        raise ToolCallError("UNAVAILABLE: back is down")
+
+    deps = make_deps(shop)
+    deps.tools = BackTools(call_tool=shop.fake_call_tool, get_context=broken)
+    context = FakeContext()
+
+    response = server.TurnAgentService(deps).ProcessMessage(event("TRIGGER_HANDBACK"), context)
+
+    assert context.code == grpc.StatusCode.UNAVAILABLE
+    assert response == Response()
+    assert deps.store.load("c1") == Session(conversation_id="c1")
+
+
+@pytest.mark.parametrize("trigger", ["TRIGGER_FOLLOW_UP", 99])
 def test_a_trigger_without_rules_runs_no_turn(shop, trigger):
     llm1 = understands(search="Nike")
     deps = make_deps(shop, llm1)
@@ -197,7 +231,10 @@ class DownStore(InMemorySessionStore):
         raise psycopg.OperationalError("connection refused")
 
 
-@pytest.mark.parametrize("call", [request(), event("TRIGGER_ORDER_CREATED")], ids=["message", "website-order"])
+@pytest.mark.parametrize(
+    "call", [request(), event("TRIGGER_ORDER_CREATED"), event("TRIGGER_HANDBACK")],
+    ids=["message", "website-order", "handback"],
+)
 def test_a_database_failure_fails_the_call_so_back_retries(shop, call):
     deps = make_deps(shop)
     deps.store = DownStore()

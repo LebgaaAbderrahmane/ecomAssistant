@@ -18,9 +18,10 @@ models.ALLOW_MODEL_REQUESTS = False
 
 
 @pytest.fixture
-def shop():
+def shop(monkeypatch):
     """The fake shop from the evals answers instead of back's ToolService."""
     fake_tools.reset()
+    monkeypatch.setattr(fake_tools, "CURRENT_ORDER_ID", "o1")
     return fake_tools
 
 
@@ -66,7 +67,7 @@ def make_deps(shop, store, guard, clock):
         """None means the default models."""
         return TurnDeps(
             store=store,
-            tools=BackTools(call_tool=shop.fake_call_tool),
+            tools=BackTools(call_tool=shop.fake_call_tool, get_context=shop.fake_get_context),
             guard=guard,
             understand_models=_models(llm1),
             phrase_models=_models(llm2),

@@ -154,9 +154,74 @@ class QuantityTooHigh(BaseModel):
     max_quantity: int
 
 
+class DeliveryCost(BaseModel):
+    """The answer to a delivery cost question: the cost to this wilaya."""
+
+    kind: Literal["delivery_cost"] = "delivery_cost"
+    wilaya: str
+    cost: Decimal
+    currency: str = "DZD"
+
+
+class AnswerCodFirst(BaseModel):
+    """The customer asked for another product, but the website order still waits for its COD answer.
+
+    No new order is offered: the question about the current order comes first. keep: it is the "are you sure, do
+    we keep the order?" question (yes keeps it, no cancels it), else "do you confirm it?".
+    """
+
+    kind: Literal["answer_cod_first"] = "answer_cod_first"
+    keep: bool
+
+
+class AskDeliveryPlace(BaseModel):
+    """A delivery cost question named no place. Ask which wilaya the customer wants the cost for."""
+
+    kind: Literal["ask_delivery_place"] = "ask_delivery_place"
+
+
+class DeliveryUnknown(BaseModel):
+    """The shop has no delivery cost for this place. The customer's order did not change."""
+
+    kind: Literal["delivery_unknown"] = "delivery_unknown"
+    place: str
+
+
+class OrderStatusInfo(BaseModel):
+    """The answer to an order status question. status is back's word (PENDING, CONFIRMED, SHIPPED...)."""
+
+    kind: Literal["order_status"] = "order_status"
+    status: str
+    product_name: str
+    quantity: int
+    tracking_number: str | None
+
+
+class NoOrder(BaseModel):
+    """The customer asked about an order, but back has none for this chat."""
+
+    kind: Literal["no_order"] = "no_order"
+
+
+class DraftClosed(BaseModel):
+    """The customer stopped their order before it was made. Nothing was made or sent. Say it is closed."""
+
+    kind: Literal["draft_closed"] = "draft_closed"
+
+
+class AskNewOrder(BaseModel):
+    """The order is made and can still change, but holds one product. Make a new order for the new product?"""
+
+    kind: Literal["ask_new_order"] = "ask_new_order"
+    # What the customer asked for, in their words. None when we don't know it yet.
+    new_product: str | None
+    current_product: str
+
+
 Reply = (
     ProductList | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
     | AskWhich | CartChanged | OfferReplace | AskWilaya | AskCommune | AskStreet
     | UnknownCommune | Summary | AskWhatToChange | OrderChanged | TooLateToChange | CannotChangeProduct | AnythingElse
-    | Goodbye | ProductUnavailable | QuantityTooHigh | OneMoment
+    | Goodbye | ProductUnavailable | QuantityTooHigh | OneMoment | DeliveryCost | AnswerCodFirst | AskDeliveryPlace | DeliveryUnknown | OrderStatusInfo
+    | NoOrder | DraftClosed | AskNewOrder
 )

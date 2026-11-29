@@ -1,13 +1,23 @@
 import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from decimal import Decimal, InvalidOperation
 
 from grpc_gen.tools.v1 import tool_pb2
+from models.backend import BackendContext, BackendOrder
 from tools import grpc as tool_grpc
+from turn.core.orders import BackOrder
 from turn.core.session import CartItem, DeliveryAddress, Product
 
 # call_tool(name, args, timeout=seconds, idempotency_key=key or None) -> back's JSON answer.
 CallTool = Callable[..., str]
+# get_context(timeout=seconds) -> back's conversation context. Raises ToolCallError when back cannot answer.
+GetContext = Callable[..., BackendContext]
+
+
+def _fetch_context(timeout: float) -> BackendContext:
+    # One message is enough: only the current order is read.
+    return tool_grpc.fetch_conversation_context(limit=1, timeout=timeout)
 
 
 class ToolFailed(Exception):
@@ -36,10 +46,11 @@ _CANCELLED = _ErrorCode.ERROR_CODE_ORDER_ALREADY_CANCELLED
 
 
 class BackTools:
-    """back's ToolService, through the old gRPC client. Tests pass a fake call_tool."""
+    """back's ToolService, through the old gRPC client. Tests pass a fake call_tool and get_context."""
 
-    def __init__(self, call_tool: CallTool = tool_grpc.call_tool) -> None:
+    def __init__(self, call_tool: CallTool = tool_grpc.call_tool, get_context: GetContext = _fetch_context) -> None:
         self._call_tool = call_tool
+        self._get_context = get_context
 
     @contextmanager
     def for_turn(self, *, conversation_id: str, merchant_id: str, customer_id: str) -> Iterator[None]:
@@ -58,6 +69,26 @@ class BackTools:
         if data.get("outcome") == tool_pb2.ExecuteToolResponse.OUTCOME_NOT_FOUND:
             return []
         raise ToolFailed(f"searchProducts: {data.get('error') or data}")
+
+    def shipping_cost(self, wilaya: str, *, timeout: float) -> Decimal | None:
+        """The delivery cost of the wilaya. None when the shop has no cost for it."""
+        data = self._call("calculateShipping", {"wilaya": wilaya}, timeout)
+        if "cost" in data:
+            try:
+                return Decimal(str(data["cost"]))
+            except InvalidOperation as exc:
+                raise ToolFailed(f"calculateShipping: bad cost: {exc!r}") from exc
+        if data.get("outcome") == tool_pb2.ExecuteToolResponse.OUTCOME_NOT_FOUND:
+            return None
+        raise ToolFailed(f"calculateShipping: {data.get('error') or data}")
+
+    def current_order(self, *, timeout: float) -> BackOrder | None:
+        """The order back has for this Conversation (its current order), or None. Reads it, writes nothing."""
+        try:
+            order = self._get_context(timeout=timeout).current_order
+        except tool_grpc.ToolCallError as exc:
+            raise ToolFailed(f"conversation context: {exc}") from exc
+        return _back_order(order) if order else None
 
     def create_order(self, draft_id: str, item: CartItem, address: DeliveryAddress, *, timeout: float) -> str:
         """Makes the Draft's order. Returns its id. A repeated draft_id returns the order made the first time.
@@ -141,4 +172,22 @@ def _product(raw: dict) -> Product:
         price=raw["price"],
         currency=raw.get("currency") or "DZD",
         stock_status=raw.get("stockStatus") or "",
+    )
+
+
+def _back_order(raw: BackendOrder) -> BackOrder:
+    if raw.quantity < 1:
+        raise ToolFailed(f"the order {raw.order_id} has quantity {raw.quantity}")
+    # back keeps no unit price on the order: the total is the price times the quantity, plus delivery.
+    price = (Decimal(str(raw.total_amount)) - Decimal(str(raw.delivery_cost))) / raw.quantity
+    price = price.quantize(Decimal("0.01"))
+    return BackOrder(
+        id=raw.order_id,
+        status=raw.status,
+        product=Product(id=raw.product_id, name=raw.product_name, price=price, currency="DZD", stock_status=""),
+        quantity=raw.quantity,
+        delivery_address=DeliveryAddress(
+            wilaya=raw.wilaya or None, commune=raw.commune or None, street=raw.address or None,
+        ),
+        tracking_number=raw.tracking_number or None,
     )

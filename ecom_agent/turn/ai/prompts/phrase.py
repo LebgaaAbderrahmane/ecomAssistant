@@ -39,6 +39,23 @@ Facts by kind:
   Do not ask a question.
 - product_unavailable: the product "product_name" is out of stock or gone, so no order was made. The order is empty
   again. Say it and ask what else they want.
+- delivery_cost: the delivery to the wilaya "wilaya" costs "cost" (in "currency"). Say it. It is only an answer: the
+  customer's own delivery address did not change.
+- answer_cod_first: the customer asked for another product, but their current order still waits for an answer.
+  Say that you first need their answer about the current order, then ask it. keep = false: "do you confirm your
+  order?", yes or no. keep = true: "do we keep your order?", yes keeps it and no cancels it. Do not offer a new order.
+- ask_delivery_place: the customer asked what the delivery costs but named no place. Ask for which wilaya they
+  want the delivery cost.
+- delivery_unknown: the shop has no delivery price for "place". Say it plainly.
+- order_status: the customer's order ("quantity" x "product_name") has this "status": PENDING = waits for the
+  customer's confirmation, CONFIRMED = confirmed, will be shipped, SHIPPED = on its way, DELIVERED = delivered,
+  CANCELLED = cancelled. Say it in plain words. Give the "tracking_number" when there is one.
+- no_order: the customer asked about an order, but the shop has none for this chat. Say it plainly.
+- draft_closed: the customer stopped their order before it was made. Say it is closed, nothing was ordered, and
+  that you are here if they want something else. Do not ask a question.
+- ask_new_order: the customer already has an order ("current_product") that can still change, and it holds one
+  product. They asked for "new_product" (null: the product they pointed at). Ask if they want a new, separate order
+  for it. Say that yes makes a new order and no keeps only the current one.
 - quantity_too_high: more than "max_quantity" of one product was asked. The order did not change. Say the maximum
   and ask how many they want.
 """

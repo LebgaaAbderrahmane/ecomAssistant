@@ -1,8 +1,11 @@
 """A fake shop that replaces back's ToolService during evals."""
+import copy
 import json
 from typing import Any
 
 import tools.registry
+from models.backend import BackendContext, BackendOrder
+from tools.grpc import get_identity
 
 OUTCOME_NOT_FOUND = 2
 ERROR_CODE_UNKNOWN_COMMUNE = 3
@@ -27,10 +30,17 @@ ORDERS = {
 CURRENT_ORDER_ID: str | None = "o1"
 
 calls: list[dict] = []
+# What each GetConversationContext call got: the identity it ran for and its deadline.
+context_calls: list[dict] = []
+_ORIGINAL_ORDERS = copy.deepcopy(ORDERS)
 
 
 def reset() -> None:
     calls.clear()
+    context_calls.clear()
+    # A test may change an order the way a merchant does.
+    ORDERS.clear()
+    ORDERS.update(copy.deepcopy(_ORIGINAL_ORDERS))
 
 
 def _not_found(error: str, **data: Any) -> str:
@@ -102,6 +112,20 @@ def fake_call_tool(
     if tool_name == "escalateConversation":
         return json.dumps({"escalated": True, "reason": entities.get("reason", "")}, ensure_ascii=False)
     return _not_found(f"Unknown tool {tool_name}")
+
+
+def fake_get_context(timeout: float | None = None) -> BackendContext:
+    """Like back's GetConversationContext: the conversation's current order, or none."""
+    context_calls.append({"identity": get_identity(), "timeout": timeout})
+    o = ORDERS.get(str(CURRENT_ORDER_ID))
+    if o is None:
+        return BackendContext()
+    return BackendContext(current_order=BackendOrder(
+        order_id=o["orderId"], status=o["status"], product_id=o["productId"], product_name=o["productName"],
+        quantity=o["quantity"], total_amount=o["totalAmount"], delivery_cost=o["deliveryCost"],
+        wilaya=o["wilaya"], commune=o["commune"], address=o["address"] or "",
+        tracking_number=o["trackingNumber"] or "",
+    ))
 
 
 def install() -> None:

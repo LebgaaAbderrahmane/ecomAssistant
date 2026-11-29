@@ -82,8 +82,19 @@ class AnythingElseQuestion(BaseModel):
     kind: Literal["anything_else"] = "anything_else"
 
 
+class NewOrderQuestion(BaseModel):
+    """The customer wants another product while the made order can still change. A new order for it? Yes opens one.
+
+    ops is what the customer asked for, applied to the new Draft on a yes.
+    """
+
+    kind: Literal["new_order"] = "new_order"
+    ops: list[CartOp]
+
+
 OpenQuestion = Annotated[
-    ConfirmCodOrder | KeepCodOrder | ReplaceItem | PickProduct | ConfirmSummary | AnythingElseQuestion,
+    ConfirmCodOrder | KeepCodOrder | ReplaceItem | PickProduct | ConfirmSummary | AnythingElseQuestion
+    | NewOrderQuestion,
     Field(discriminator="kind"),
 ]
 
@@ -110,5 +121,11 @@ class Session(BaseModel):
     draft: Draft | None = None
     # Beside the Draft: a customer can give it before a product is picked.
     delivery_address: DeliveryAddress = DeliveryAddress()
-    # Set in ordered after a chat order. None for a website order: back knows it, the Session does not.
+    # The order the customer can still change: made in the chat, or read from back (a handback, a first change).
+    # None until the Session knows it.
     order: PlacedOrder | None = None
+    # The latest order the Session has seen, also after `order` is cleared. A handback must not mistake it for a new one.
+    last_order_id: str | None = None
+    # We asked which place the customer wants the delivery cost for. The next message answers it, and the place
+    # is not the customer's address.
+    asked_delivery_place: bool = False

@@ -21,8 +21,8 @@ def pending(question: OpenQuestion) -> Session:
 @pytest.mark.parametrize(
     ("asked", "event", "state", "asked_after", "effects"),
     [
-        (CONFIRM, heard(answer="yes"), State.COD_PENDING, CONFIRM, [ConfirmOrder()]),
-        (KEEP, heard(answer="yes"), State.COD_PENDING, KEEP, [ConfirmOrder()]),
+        (CONFIRM, heard(answer="yes"), State.COD_PENDING, None, [ConfirmOrder()]),
+        (KEEP, heard(answer="yes"), State.COD_PENDING, None, [ConfirmOrder()]),
         (CONFIRM, heard(answer="no"), State.COD_PENDING, KEEP, [Say(reply=AskKeepOrder())]),
         (KEEP, heard(answer="no"), State.COD_PENDING, KEEP, [CancelOrder()]),
         (CONFIRM, heard(cancel=True), State.COD_PENDING, KEEP, [Say(reply=AskKeepOrder())]),

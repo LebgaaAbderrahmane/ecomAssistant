@@ -17,7 +17,7 @@ def transition(session: Session, event) -> tuple[Session, list]:
 def heard(**fields) -> Understood:
     base = dict(
         language="derdja_latin", answer=None, cancel=False, wants_human=False, angry=False, search=None,
-        question=None, cart_ops=[], wilaya=None, commune=None, street=None,
+        question=None, delivery_question_place=None, cart_ops=[], wilaya=None, commune=None, street=None,
     )
     return Understood(**{**base, **fields})
 
