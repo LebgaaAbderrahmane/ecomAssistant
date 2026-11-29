@@ -90,7 +90,9 @@ def _run_effects(session: Session, first: Event, deps: TurnDeps) -> tuple[Sessio
     while pending:
         effect = pending.popleft()
         if isinstance(effect, Say):
-            replies.append(effect.reply)
+            # Two events of one Turn can ask the same question; the customer reads it once.
+            if effect.reply not in replies:
+                replies.append(effect.reply)
             continue
         steps += 1
         if steps > MAX_STEPS:
@@ -106,6 +108,6 @@ def _run_effects(session: Session, first: Event, deps: TurnDeps) -> tuple[Sessio
 def _call_tool(effect: ToolCall, tools: BackTools) -> Event:
     match effect:
         case SearchProducts(query=query):
-            return SearchResult(query=query, products=tools.search_products(query))
+            return SearchResult(request=effect, products=tools.search_products(query))
         case _:
             assert_never(effect)

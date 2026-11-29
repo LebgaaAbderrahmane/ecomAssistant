@@ -88,7 +88,7 @@ def test_every_reply_of_the_turn_reaches_llm2(make_deps, monkeypatch):
     def reducer(session, event):
         if isinstance(event, Understood):
             return session, [SearchProducts(query="Nike"), Say(reply=AskProduct())]
-        return session, [Say(reply=NoMatch(query=event.query))]
+        return session, [Say(reply=NoMatch(query=event.request.query))]
 
     monkeypatch.setattr(run, "transition", reducer)
     llm2 = phrases("...")
@@ -133,3 +133,17 @@ def test_template_shows_the_exact_price(make_deps, price, shown):
     out = run_turn(customer_says("3andkom canapé?"), deps)
 
     assert f"Canapé: {shown}" in out.reply
+
+
+def test_the_same_question_reaches_llm2_once(make_deps, monkeypatch):
+    def reducer(session, event):
+        if isinstance(event, Understood):
+            return session, [SearchProducts(query="Nike"), SearchProducts(query="Montre")]
+        return session, [Say(reply=AskProduct())]
+
+    monkeypatch.setattr(run, "transition", reducer)
+    llm2 = phrases("...")
+
+    run_turn(customer_says("Nike w Montre"), make_deps(understands(search="Nike"), llm2))
+
+    assert llm2.prompts[0].count("ask_product") == 1

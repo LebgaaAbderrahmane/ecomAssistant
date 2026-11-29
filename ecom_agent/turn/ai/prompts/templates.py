@@ -1,7 +1,7 @@
 from typing import assert_never
 
-from turn.core.reply import AskProduct, NoMatch, ProductList, Reply
-from turn.core.session import Product
+from turn.core.reply import AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, ProductList, Reply
+from turn.core.session import CartItem, Product
 from turn.core.understood import Language
 
 # Fixed customer texts, sent when LLM 2 fails.
@@ -25,6 +25,37 @@ _ASK_PRODUCT: dict[Language, str] = {
     "arabic": "ما المنتج الذي تريده؟",
 }
 
+_ASK_WHICH: dict[Language, str] = {
+    "derdja_latin": "Wach men wa7ed thab?",
+    "derdja_arabic": "واش من واحد تحب؟",
+    "french": "Lequel voulez-vous ?",
+    "arabic": "أيّ واحد تريد؟",
+}
+_CART: dict[Language, str] = {
+    "derdja_latin": "Commande ta3ek:",
+    "derdja_arabic": "الكوموند تاعك:",
+    "french": "Votre commande :",
+    "arabic": "طلبك:",
+}
+_CART_EMPTY: dict[Language, str] = {
+    "derdja_latin": "Commande ta3ek fergha.",
+    "derdja_arabic": "الكوموند تاعك فارغة.",
+    "french": "Votre commande est vide.",
+    "arabic": "طلبك فارغ.",
+}
+_OFFER_REPLACE: dict[Language, str] = {
+    "derdja_latin": "Nqedrou nab3thou ghir produit wa7ed f la commande. Tbedel {current} b {new}?",
+    "derdja_arabic": "نقدرو نبعثو غير منتوج واحد في الكوموند. تبدل {current} ب {new}؟",
+    "french": "Une commande ne peut contenir qu'un seul produit. Remplacer {current} par {new} ?",
+    "arabic": "يمكن أن يحتوي الطلب على منتج واحد فقط. هل تريد استبدال {current} بـ {new}؟",
+}
+_ASK_WILAYA: dict[Language, str] = {
+    "derdja_latin": "Men ay wilaya nta?",
+    "derdja_arabic": "من أي ولاية نتا؟",
+    "french": "Dans quelle wilaya êtes-vous ?",
+    "arabic": "في أي ولاية تقيم؟",
+}
+
 
 def _price(price: float) -> str:
     # Never :g, it prints 1.2e+06 and rounds 123456.5 to 123456.
@@ -35,6 +66,10 @@ def _line(p: Product) -> str:
     return f"- {p.name}: {_price(p.price)} {p.currency}"
 
 
+def _item(item: CartItem) -> str:
+    return f"- {item.quantity} x {item.product.name}: {_price(item.product.price * item.quantity)} {item.product.currency}"
+
+
 def template_reply(reply: Reply, language: Language) -> str:
     match reply:
         case ProductList(products=products):
@@ -43,5 +78,15 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _NO_MATCH[language].format(query=query)
         case AskProduct():
             return _ASK_PRODUCT[language]
+        case AskWhich(products=products):
+            return "\n".join([_ASK_WHICH[language], *(_line(p) for p in products)])
+        case CartChanged(cart=[]):
+            return _CART_EMPTY[language]
+        case CartChanged(cart=items):
+            return "\n".join([_CART[language], *(_item(i) for i in items)])
+        case OfferReplace(current=current, new=new):
+            return _OFFER_REPLACE[language].format(current=current.name, new=new.name)
+        case AskWilaya():
+            return _ASK_WILAYA[language]
         case _:
             assert_never(reply)
