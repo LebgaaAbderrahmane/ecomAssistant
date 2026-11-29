@@ -10,10 +10,15 @@ const makeDeps = (overrides: Partial<HoldAgentDeps> = {}) => {
   ]);
   const handbacks: string[] = [];
   const deps: HoldAgentDeps = {
-    findHeld: async () => [...takenOver].filter(([, held]) => held).map(([id]) => id),
-    setHold: async (_merchantId, _orderIds, hold) => {
-      for (const id of takenOver.keys()) takenOver.set(id, hold);
+    findConversations: async () => [...takenOver.keys()],
+    pause: async () => {
+      for (const id of takenOver.keys()) takenOver.set(id, true);
       return takenOver.size;
+    },
+    release: async (conversationId) => {
+      if (!takenOver.get(conversationId)) return false;
+      takenOver.set(conversationId, false);
+      return true;
     },
     sendHandback: async (conversationId) => {
       // The agent skips a conversation a human still owns, so the release comes first.
@@ -22,7 +27,7 @@ const makeDeps = (overrides: Partial<HoldAgentDeps> = {}) => {
     },
     ...overrides,
   };
-  return { deps, handbacks };
+  return { deps, takenOver, handbacks };
 };
 
 describe('holdAgent', () => {
@@ -35,16 +40,29 @@ describe('holdAgent', () => {
     assert.deepEqual(handbacks, ['conv-held']);
   });
 
-  it('hold: sends no handback', async () => {
+  it('resume twice at the same time sends one handback', async () => {
     const { deps, handbacks } = makeDeps();
 
-    await holdAgent('mer-1', ['o1', 'o2'], true, deps);
+    await Promise.all([
+      holdAgent('mer-1', ['o1', 'o2'], false, deps),
+      holdAgent('mer-1', ['o1', 'o2'], false, deps),
+    ]);
 
+    assert.deepEqual(handbacks, ['conv-held']);
+  });
+
+  it('hold: takes over every chat and sends no handback', async () => {
+    const { deps, takenOver, handbacks } = makeDeps();
+
+    const count = await holdAgent('mer-1', ['o1', 'o2'], true, deps);
+
+    assert.equal(count, 2);
+    assert.deepEqual([...takenOver.values()], [true, true]);
     assert.deepEqual(handbacks, []);
   });
 
   it('a handback that cannot be queued does not undo or fail the resume', async () => {
-    const { deps } = makeDeps({
+    const { deps, takenOver } = makeDeps({
       sendHandback: async () => {
         throw new Error('redis is down');
       },
@@ -53,5 +71,6 @@ describe('holdAgent', () => {
     const count = await holdAgent('mer-1', ['o1', 'o2'], false, deps);
 
     assert.equal(count, 2);
+    assert.equal(takenOver.get('conv-held'), false);
   });
 });

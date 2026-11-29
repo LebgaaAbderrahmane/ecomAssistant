@@ -121,3 +121,14 @@ def test_a_new_website_order_asks_are_you_sure_again(make_deps, shop):
     run_turn(customer_says("la"), make_deps(understands(answer="no"), phrases("...")))
 
     assert shop.calls == []
+
+
+def test_the_same_no_sent_twice_does_not_cancel(make_deps, shop):
+    run_turn(order_created(), make_deps(understands(), phrases("...")))
+    message = customer_says("la")
+    first = run_turn(message, make_deps(understands(answer="no"), phrases("Mt2akked?")))
+
+    again = run_turn(message, make_deps(understands(answer="no"), phrases("...")))
+
+    assert again == first
+    assert shop.calls == []

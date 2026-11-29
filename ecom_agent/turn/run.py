@@ -4,6 +4,7 @@ from enum import StrEnum
 from functools import cache
 from typing import assert_never
 
+from langgraph.store.memory import InMemoryStore
 from pydantic_ai.models import Model
 
 from turn.ai.phrase import phrase
@@ -11,11 +12,12 @@ from turn.ai.understand import understand
 from turn.core.reply import Reply
 from turn.core.session import Session
 from turn.core.transition import (
-    CancelOrder, CancelResult, ConfirmOrder, ConfirmResult, Event, OrderCreated, Say, SearchProducts, SearchResult,
-    transition,
+    READ_EFFECTS, CancelOrder, CancelResult, ConfirmOrder, ConfirmResult, Event, OrderCreated, Say, SearchProducts,
+    SearchResult, ToolCall, transition,
 )
 from turn.infra.back import BackTools
 from turn.infra.session_store import InMemorySessionStore, SessionStore
+from turn_guard import TurnGuard, TurnResult
 
 
 # Tool calls one Turn may run. Read-only Q&A needs at most 2 (#124).
@@ -57,18 +59,28 @@ class TurnDeps:
 
     store: SessionStore
     tools: BackTools
+    guard: TurnGuard
     understand_model: Model | None = None
     phrase_model: Model | None = None
 
 
 @cache
 def _default_deps() -> TurnDeps:
-    return TurnDeps(store=InMemorySessionStore(), tools=BackTools())
+    return TurnDeps(store=InMemorySessionStore(), tools=BackTools(), guard=TurnGuard(InMemoryStore()))
 
 
 def run_turn(turn: TurnInput, deps: TurnDeps | None = None) -> TurnOutput:
-    """The only entry point of the new agent: a customer message or a back event in, at most one reply out."""
+    """The only entry point of the new agent: a customer message or a back event in, at most one reply out.
+
+    One Turn per Conversation runs at a time, and a repeated message gets its first reply.
+    Raises TurnBusy when another Turn of this Conversation does not end in time.
+    """
     deps = deps or _default_deps()
+    result = deps.guard.run_once(turn.conversation_id, turn.message_id, lambda: _run_one(turn, deps))
+    return TurnOutput(reply=result.text or None)
+
+
+def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
     session = deps.store.load(turn.conversation_id)
     with deps.tools.for_turn(
         conversation_id=turn.conversation_id,
@@ -81,8 +93,8 @@ def run_turn(turn: TurnInput, deps: TurnDeps | None = None) -> TurnOutput:
     if not replies:
         if turn.trigger == Trigger.CUSTOMER_MESSAGE:
             raise RuntimeError("transition gave no reply to a customer message")
-        return TurnOutput(reply=None)
-    return TurnOutput(reply=phrase(replies, session.language, deps.phrase_model))
+        return TurnResult(escalate=False)
+    return TurnResult(escalate=False, text=phrase(replies, session.language, deps.phrase_model))
 
 
 def _first_event(turn: TurnInput, session: Session, deps: TurnDeps) -> Event:
@@ -99,31 +111,34 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps) -> Event:
 
 
 def _run_effects(session: Session, first: Event, deps: TurnDeps) -> tuple[Session, list[Reply]]:
-    """Feed events to transition, run its effects, and feed each tool result back as a new event."""
-    events: deque[Event] = deque([first])
+    """Run the effects of transition in order, and feed each tool result straight back to it."""
+    session, effects = transition(session, first)
+    pending = deque(effects)
     replies: list[Reply] = []
     steps = 0
-    while events:
-        session, effects = transition(session, events.popleft())
-        for effect in effects:
-            match effect:
-                case SearchProducts(query=query):
-                    steps = _step(steps)
-                    events.append(SearchResult(query=query, products=deps.tools.search_products(query)))
-                case ConfirmOrder():
-                    steps = _step(steps)
-                    events.append(ConfirmResult(product_name=deps.tools.confirm_order()))
-                case CancelOrder():
-                    steps = _step(steps)
-                    events.append(CancelResult(product_name=deps.tools.cancel_order()))
-                case Say(reply=reply):
-                    replies.append(reply)
-                case _:
-                    assert_never(effect)
+    while pending:
+        effect = pending.popleft()
+        if isinstance(effect, Say):
+            replies.append(effect.reply)
+            continue
+        steps += 1
+        if steps > MAX_STEPS:
+            raise TooManySteps(f"more than {MAX_STEPS} tool calls in one Turn")
+        session, effects = transition(session, _call_tool(effect, deps.tools))
+        if not isinstance(effect, READ_EFFECTS):
+            # Saved now, so a later failure cannot make the Session forget what back already did.
+            deps.store.save(session)
+        pending.extend(effects)
     return session, replies
 
 
-def _step(steps: int) -> int:
-    if steps >= MAX_STEPS:
-        raise TooManySteps(f"more than {MAX_STEPS} tool calls in one Turn")
-    return steps + 1
+def _call_tool(effect: ToolCall, tools: BackTools) -> Event:
+    match effect:
+        case SearchProducts(query=query):
+            return SearchResult(query=query, products=tools.search_products(query))
+        case ConfirmOrder():
+            return ConfirmResult(product_name=tools.confirm_order())
+        case CancelOrder():
+            return CancelResult(product_name=tools.cancel_order())
+        case _:
+            assert_never(effect)

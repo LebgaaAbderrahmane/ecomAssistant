@@ -1,5 +1,7 @@
 import prisma from "../../config/db.config";
 import { PaginatedResult } from "../../types/pagination.types";
+import { resolveChat, type ResolveDeps } from "./handBack";
+import { handBackDeps } from "./handBack.deps";
 
 interface GetEscalationsParams {
   merchantId: string;
@@ -81,25 +83,38 @@ export const getEscalations = async (
   };
 };
 
+const resolveDeps = (merchantId: string): ResolveDeps => ({
+  ...handBackDeps(merchantId, { status: "RESOLVED" }),
+  closeReleased: async (conversationId) => {
+    await prisma.conversation.updateMany({
+      where: { id: conversationId, merchantId, takenOverByHuman: false },
+      data: { status: "RESOLVED" },
+    });
+  },
+});
+
+/** Resolving also hands the chat back to the agent. */
 export const resolveEscalation = async (conversationId: string, merchantId: string) => {
   const conversation = await prisma.conversation.findFirst({
     where: { id: conversationId, merchantId },
+    select: { id: true },
   });
   if (!conversation) return null;
 
-  return prisma.conversation.update({
-    where: { id: conversationId },
-    data: { status: "RESOLVED" },
-  });
+  await resolveChat(conversationId, resolveDeps(merchantId));
+  return conversation;
 };
 
 export const resolveAllEscalations = async (merchantId: string) => {
-  return prisma.conversation.updateMany({
+  const open = await prisma.conversation.findMany({
     where: {
       merchantId,
       escalatedAt: { not: null },
       status: { not: "RESOLVED" },
     },
-    data: { status: "RESOLVED" },
+    select: { id: true },
   });
+  const deps = resolveDeps(merchantId);
+  for (const { id } of open) await resolveChat(id, deps);
+  return { count: open.length };
 };
