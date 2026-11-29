@@ -393,14 +393,31 @@ Tests: pytest, for the Draft and for safe retries (see 12.5). No linter and no t
 
 ### 6.2 Process
 
-`server.py` opens the Postgres store (`notes_store.py`), then starts a gRPC server with 10 threads on `0.0.0.0:50052`. If Postgres is down at start, the process exits and Docker restarts it. Without `DATABASE_URL` the agent falls back to RAM and logs a warning. It has two RPCs.
+`server.py` opens the Postgres store (`notes_store.py`), then starts a gRPC server with 10 threads on `0.0.0.0:50052`. If Postgres is down at start, the process exits and Docker restarts it.
+
+`AGENT_ENGINE` picks the agent that answers. Any value other than these two stops the start.
+
+| `AGENT_ENGINE` | Answers with | Without `DATABASE_URL` |
+|---|---|---|
+| `graph` (default, also when empty) | the old graph (`AgentService`) | falls back to RAM and logs a warning |
+| `turn` | `run_turn()` in `turn/` (`TurnAgentService`, see 6.8) | does not start |
+
+It has two RPCs.
 - `Health`: no auth. It always says `SERVING`.
 - `ProcessMessage(message_id, conversation_id, merchant_id, customer_id, trigger, settings)`: checks the bearer key. For a `trigger` that is not a customer message (`order_created`, `handback`, `follow_up`) it answers an empty response and runs nothing. It ignores `settings`. Otherwise:
   1. Loads the `Message` row with `db.py::get_message`.
   2. If the message is not from a customer, or has no text, it replies with a fixed greeting.
-  3. Otherwise it runs the Turn through `turn_guard.py` (see 6.2.1).
-  4. The Turn runs the graph with `thread_id = conversation_id`, inside `tool_identity(...)`. The `message_id` goes with every tool call as the idempotency key.
-  5. It takes the last AI message of this turn (after the latest customer message) as the reply. If the graph raised an error, or produced no reply, it answers `DECISION_ESCALATE`.
+  3. Otherwise the agent picked by `AGENT_ENGINE` runs the Turn. If the Conversation stays busy, the answer is the gRPC status `UNAVAILABLE` (see 6.2.1).
+
+With `graph`:
+1. The Turn runs through `turn_guard.py` (see 6.2.1).
+2. It runs the graph with `thread_id = conversation_id`, inside `tool_identity(...)`. The `message_id` goes with every tool call as the idempotency key.
+3. It takes the last AI message of this turn (after the latest customer message) as the reply. If the graph raised an error, or produced no reply, it answers `DECISION_ESCALATE`.
+
+With `turn`:
+1. It builds a `TurnInput` from the four ids and the message text, and calls `run_turn()` with the Postgres session store and the real `back` tools. `trigger` and `settings` are not passed: `TurnInput` has no field for them yet.
+2. A reply is sent back as `DECISION_REPLY`. With no reply the response is empty, and `back` hands a customer message to the merchant. Today this happens only for a message that has a saved escalation from the graph and is sent again.
+3. A database error fails the call, so `back` sends the message again. Any other error answers `DECISION_ESCALATE`.
 
 #### 6.2.1 Retries (`turn_guard.py`)
 
@@ -408,7 +425,7 @@ Tests: pytest, for the Draft and for safe retries (see 12.5). No linter and no t
 
 - **One Turn at a time per Conversation.** The guard takes a Postgres advisory lock on the `conversation_id` (`pg_advisory_lock(hashtextextended(...))`). It uses its own connection, not the pool. Postgres frees the lock when the connection closes, so a crash cannot leave it stuck. Without `DATABASE_URL` (bare mode) it uses a lock in the process instead.
 - **Wait limit.** A Turn waits up to `TURN_LOCK_TIMEOUT_SECONDS` (60). Then `ProcessMessage` answers the gRPC status `UNAVAILABLE`, and `back` retries later.
-- **One result per message.** After the lock is taken, the guard looks for a saved result for `message_id`. If there is one, it returns it and the graph does not run. If not, it runs the graph and saves the result (reply or escalate) in the agent store, namespace `("turns", conversation_id)`, key `message_id`. Nothing deletes these rows yet. Each row is small.
+- **One result per message.** After the lock is taken, the guard looks for a saved result for `message_id`. If there is one, it returns it and the Turn does not run. If not, it runs the Turn and saves the result (reply or escalate) in the agent store, namespace `("turns", conversation_id)`, key `message_id`. Both agents use these rows. Nothing deletes them yet. Each row is small.
 - **One order per message.** The graph can still die after `createOrder` and before the result is saved. So `call_tool` sends the `message_id` as `idempotency_key`. `back` builds the order's `platformOrderId` from it, and the unique index `(merchantId, platformOrderId)` makes a repeated call return the first order. See [grpc-contract.md](grpc-contract.md).
 - A connection is held for the whole Turn, so at most 10 are open (one per server thread), next to the pool.
 
@@ -504,14 +521,14 @@ Code around the nodes:
 
 ### 6.8 The new agent (`turn/`, in progress)
 
-ADR 0007, spec #124. Built beside the graph. `server.py` does not call it yet.
+ADR 0007, spec #124. Built beside the graph. `server.py` calls it only with `AGENT_ENGINE=turn` (see 6.2).
 
 - `turn/run.py`: `run_turn(TurnInput, deps) -> TurnOutput` is the only entry point. `TurnDeps` holds the session store, the `back` tools, the turn guard and the two models. Tests pass fakes there. Without `deps`, the store and the guard live in RAM. `run.py` holds no rules. It feeds the first event (LLM 1's `Understood`) to `transition()`, runs each effect in order, and feeds each tool result straight back as a new event (for example `SearchResult`). It keeps every `Say` reply in a list, then LLM 2 phrases them all in one call. A Turn runs at most `MAX_STEPS` (2) tool calls; one more raises `TooManySteps`.
 - `turn/core/`: pure models and rules. `Session` (state, language, shown products), the `State` enum (5 states), `Understood` (LLM 1 output), the reply kinds, and `transition(session, event) -> (session, effects)`. `Event = Understood | SearchResult`; `Effect = ToolCall | Say`, where `SearchProducts` is the only `ToolCall` today. `READ_EFFECTS` lists the tool calls that only read; any other tool call counts as a write. `transition()` picks one handler per state first; only `browsing` has rules today, the other states raise `NotImplementedError`. `core/` may import only `pydantic`, `typing`, `enum`, `dataclasses`, `decimal` and `turn.core` (`tests/agent_turn/test_layers.py` checks it).
-- `turn/ai/`: `understand()` (LLM 1, strict JSON schema output) and `phrase()` (LLM 2) with Pydantic AI. The model is Gemini (`gemini-3.1-flash-lite`) with Groq (`openai/gpt-oss-120b`) as the fallback. A provider without an API key is skipped. If LLM 2 fails, `phrase()` sends fixed template texts. Prompts and templates live in `turn/ai/prompts/`.
+- `turn/ai/`: `understand()` (LLM 1, strict JSON schema output) and `phrase()` (LLM 2) with Pydantic AI. The model is Gemini (`gemini-3.1-flash-lite`) with Groq (`openai/gpt-oss-120b`) as the fallback. A provider without an API key is skipped. Each thread builds its own model: `run_sync` gives each thread its own event loop, and an open HTTP connection belongs to one loop, so a model shared by the server threads fails under load. If LLM 2 fails, `phrase()` sends fixed template texts. Prompts and templates live in `turn/ai/prompts/`.
   - `turn/` does not read `LLM_PROVIDER`, `GEMINI_MODEL`, `GROQ_MODEL` or `LLM_TIMEOUT_SECONDS` yet. The model names are fixed in `turn/ai/models.py`, and there is no model timeout. Only the API keys are read.
 - `turn/infra/`: `BackTools` wraps the old gRPC client (`tools/grpc.py`). There are two session stores with the same interface (`load`, `save`): `PostgresSessionStore` and `InMemorySessionStore` (tests, no database).
-  - `PostgresSessionStore` keeps one JSONB row per Conversation in `agent.sessions` (`conversation_id`, `session`, `updated_at`). It creates the schema and the table with `CREATE ... IF NOT EXISTS` when it starts. It opens one short connection per call. A new field on `Session` needs a default value, so old rows still load.
+  - `PostgresSessionStore` keeps one JSONB row per Conversation in `agent.sessions` (`conversation_id`, `session`, `updated_at`). It creates the schema and the table with `CREATE ... IF NOT EXISTS` when it starts. It opens one short connection per call, with no pool yet. With the lock and the message read, a Turn opens at least 4 connections. A new field on `Session` needs a default value, so old rows still load.
 - **One Turn at a time.** `run_turn()` runs the whole Turn inside `TurnGuard.run_once` (see 6.2.1), so a repeated message gets its first reply and does not run again. It raises `TurnBusy` when the lock is not free in time. The caller must not wrap `run_turn()` in a second `run_once`: it would wait for its own lock.
 - **When the Session is saved.** It is loaded at the start of the Turn. It is saved right after the result of every write, and once more before LLM 2 phrases the reply. A Turn that fails after only reads leaves the Session as it was.
 - Today it handles one path: a product question in `browsing`. LLM 1 reads the message, code runs `searchProducts`, LLM 2 writes the reply. The Session stays in `browsing` and remembers the shown products.
@@ -628,7 +645,7 @@ Confirming an order does not create a shipment.
 Escalation happens in four ways:
 - The agent picks `escalateConversation` (nothing else fits).
 - The customer gives a Draft nothing new for 3 Turns in a row (stalled Turns). The agent removes the Draft and escalates. The reason names the tool and the missing fields.
-- The agent graph fails, or produces no text. `ProcessMessage` answers `DECISION_ESCALATE`.
+- The agent fails. `ProcessMessage` answers `DECISION_ESCALATE`. The graph does the same when it produces no text.
 - The merchant puts a conversation on hold (`PATCH /orders/bulk-hold`). This sets only `takenOverByHuman`.
 
 On escalation `back` sets `takenOverByHuman=true`, `escalatedAt` and `status=ACTIVE`, and creates a `Notification`. The customer receives no message. `status=ACTIVE` puts a chat that was resolved before back on the Escalations page.
@@ -733,6 +750,7 @@ Variables by owner:
 | WhatsApp | `OPENWA_URL`, `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET`, `INTERNAL_URL` | back |
 | LLM (agent) | `LLM_PROVIDER`, `GROQ_API_KEY`, `GROQ_MODEL`, `GOOGLE_API_KEY`, `GEMINI_MODEL`, `LLM_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES` | agent |
 | Turn lock (agent) | `TURN_LOCK_TIMEOUT_SECONDS` | agent |
+| Agent switch | `AGENT_ENGINE` (`graph` or `turn`, see 6.2) | agent |
 | LLM (back) | `GEMINI_API_KEY_1..6` | back media and catalog tools |
 | Shopify | `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `SHOPIFY_SCOPES` | back |
 | Billing | `CHARGILY_*` | back |
@@ -797,6 +815,7 @@ Weak (details in the report):
     They need no key and no network. They switch LangSmith tracing off, even when `.env` turns it on. Files in `tests/golden/` hold the exact text the Draft sends to the LLM;
     rewrite them with `UPDATE_GOLDEN=1 pytest` only when that text should change.
     The retry tests (`test_turn_guard.py`, `test_server_retry.py`, `test_retry_settings.py`) need no database. The Postgres lock cases in `test_turn_guard.py` are skipped unless `TEST_DATABASE_URL` is set. They only call `pg_advisory_lock` and create no table. The Postgres cases in `tests/agent_turn/test_session_saving.py` need the same variable. They create `agent.sessions` and leave their rows there, so use a test database.
+    `test_server_turn.py` covers the `AGENT_ENGINE` switch and `ProcessMessage` with `run_turn()`, with fake models and the fake shop. `tests/agent_turn/test_threads.py` runs Turns on 10 threads against a fake LLM server on localhost. Neither needs a database or a key.
   - The evals run test conversations through the graph with a fake shop instead
     of `back` (they swap `tools.registry.call_tool`), then score each case with
     code-only checks as a LangSmith experiment. They keep the notes in RAM, so

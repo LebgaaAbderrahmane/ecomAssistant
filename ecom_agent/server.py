@@ -4,6 +4,7 @@ import os
 from concurrent import futures
 
 import grpc
+import psycopg
 from langchain_core.messages import HumanMessage
 from langgraph.store.memory import InMemoryStore
 
@@ -14,6 +15,10 @@ from notes_store import open_postgres_store
 from prompts.common import GREETING
 from grpc_gen.agent.v1 import agent_pb2, agent_pb2_grpc
 from tools.grpc import tool_identity
+from turn.ai.models import default_model
+from turn.infra.back import BackTools
+from turn.infra.session_store import PostgresSessionStore
+from turn.run import TurnDeps, TurnInput, run_turn
 from turn_guard import TurnBusy, TurnGuard, TurnResult
 
 log = logging.getLogger("ecom_agent.server")
@@ -82,7 +87,7 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
             context.set_details("missing or invalid INTERNAL_API_KEY")
             return agent_pb2.ProcessMessageResponse()
         if request.trigger not in _MESSAGE_TRIGGERS:
-            # The graph only answers customer messages. back sends nothing from this empty answer.
+            # The agent only answers customer messages for now. back sends nothing from this empty answer.
             log.info("trigger %s ignored for conversation=%s", request.trigger, request.conversation_id)
             return agent_pb2.ProcessMessageResponse()
         if not request.message_id:
@@ -112,17 +117,21 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
             )
 
         try:
-            result = self.guard.run_once(
-                request.conversation_id,
-                request.message_id,
-                lambda: self._run_turn(request, text),
-            )
+            return self._answer(request, text)
         except TurnBusy:
             # back sees an error and sends the message again later.
             log.warning("conversation %s is busy, message %s will be retried", request.conversation_id, request.message_id)
             context.set_code(grpc.StatusCode.UNAVAILABLE)
             context.set_details("another Turn of this conversation is still running")
             return agent_pb2.ProcessMessageResponse()
+
+    def _answer(self, request, text: str) -> agent_pb2.ProcessMessageResponse:
+        """The old graph answers. TurnAgentService replaces this with run_turn()."""
+        result = self.guard.run_once(
+            request.conversation_id,
+            request.message_id,
+            lambda: self._run_turn(request, text),
+        )
         if result.escalate:
             return agent_pb2.ProcessMessageResponse(
                 decision=agent_pb2.ProcessMessageResponse.DECISION_ESCALATE,
@@ -171,7 +180,65 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
         return TurnResult(escalate=True)
 
 
+class TurnAgentService(AgentService):
+    """The same RPCs, answered by the new agent in turn/ instead of the graph."""
+
+    def __init__(self, deps: TurnDeps) -> None:
+        self.deps = deps
+
+    def _answer(self, request, text: str) -> agent_pb2.ProcessMessageResponse:
+        turn = TurnInput(
+            conversation_id=request.conversation_id,
+            message_id=request.message_id,
+            merchant_id=request.merchant_id,
+            customer_id=request.customer_id,
+            text=text,
+        )
+        # No run_once here: run_turn takes the Turn lock itself.
+        try:
+            output = run_turn(turn, self.deps)
+        except (TurnBusy, psycopg.Error):
+            # The call fails, so back sends the message again.
+            raise
+        except Exception as exc:
+            log.error("run_turn failed for message=%s: %s", request.message_id, exc, exc_info=True)
+            return agent_pb2.ProcessMessageResponse(
+                decision=agent_pb2.ProcessMessageResponse.DECISION_ESCALATE,
+            )
+        if not output.reply:
+            # back sends nothing. For a customer message it hands the chat to the merchant.
+            log.info("no reply for message=%s", request.message_id)
+            return agent_pb2.ProcessMessageResponse()
+        return agent_pb2.ProcessMessageResponse(
+            decision=agent_pb2.ProcessMessageResponse.DECISION_REPLY,
+            text=output.reply,
+        )
+
+
+def _lock_timeout() -> float:
+    return float(os.environ.get("TURN_LOCK_TIMEOUT_SECONDS", "60"))
+
+
+def _build_turn_service() -> TurnAgentService:
+    # Pydantic AI prints a banner on its first run. Keep it out of the server log.
+    os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
+    # Raises without an API key. Stop at start, so the container restarts.
+    default_model()
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("AGENT_ENGINE=turn needs DATABASE_URL: the Session is saved in Postgres")
+    # The guard keeps one saved result per message, in the same store as the graph.
+    guard = TurnGuard(open_postgres_store(database_url), database_url, _lock_timeout())
+    return TurnAgentService(TurnDeps(store=PostgresSessionStore(database_url), tools=BackTools(), guard=guard))
+
+
 def _build_agent_service() -> AgentService:
+    engine = os.environ.get("AGENT_ENGINE", "").strip().lower() or "graph"
+    if engine not in ("graph", "turn"):
+        raise RuntimeError(f"unknown AGENT_ENGINE {engine!r}: use graph or turn")
+    log.info("agent engine: %s", engine)
+    if engine == "turn":
+        return _build_turn_service()
     # Without an LLM provider every message would fail. Stop at start, so the container restarts.
     if not get_model().configured:
         raise RuntimeError("no LLM provider is configured: set GROQ_API_KEY or GOOGLE_API_KEY (see LLM_PROVIDER)")
@@ -183,8 +250,7 @@ def _build_agent_service() -> AgentService:
     else:
         # If Postgres is down this raises and the container restarts, instead of running without saving.
         store = open_postgres_store(database_url)
-    lock_timeout = float(os.environ.get("TURN_LOCK_TIMEOUT_SECONDS", "60"))
-    return AgentService(build_app(store), TurnGuard(store, database_url, lock_timeout))
+    return AgentService(build_app(store), TurnGuard(store, database_url, _lock_timeout()))
 
 
 def serve(addr: str = AGENT_GRPC_ADDR) -> None:
