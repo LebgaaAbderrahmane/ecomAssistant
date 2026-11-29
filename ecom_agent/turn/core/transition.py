@@ -136,6 +136,7 @@ def _ask_which(candidates: list[Product]) -> Say:
 def _apply_found(session: Session, op: CartOp, query: str, found: list[Product]) -> list[Effect]:
     exact = cart.match_name(query, found) if len(found) > 1 else found
     if len(exact) == 1:
+        session.shown_products = [exact[0]]
         return _apply(session, op, exact[0])
     session.shown_products = found
     return [Say(reply=AskWhich(products=found))]

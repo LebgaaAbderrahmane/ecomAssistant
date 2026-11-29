@@ -115,6 +115,22 @@ def test_many_found_become_the_shown_products():
     assert session.shown_products == [NIKE, NIKE_90]
 
 
+@pytest.mark.parametrize(
+    ("next_op", "quantity"),
+    [(op("add", quantity=1), 3), (op("add"), 2)],
+    ids=["zid-wa7ed", "nheb-ah"],
+)
+def test_a_found_product_becomes_the_shown_product(next_op, quantity):
+    request = SearchProducts(query="Nike", op=op("add", "Nike", quantity=2))
+    added, _ = transition(browsing(WATCH, WATCH_GUESS, NIKE_90), SearchResult(request=request, products=[NIKE]))
+
+    session, effects = transition(added, heard(cart_ops=[next_op]))
+
+    assert session.shown_products == [NIKE]
+    assert cart_of(session) == [("Nike Air Max", quantity)]
+    assert effects[-1] == Say(reply=AskWilaya())
+
+
 def collecting(*cart: tuple[Product, int], shown: list[Product] | None = None) -> Session:
     items = [CartItem(product=p, quantity=q) for p, q in cart]
     draft = Draft(id="c1-1", cart=items, picked_history=[p for p, _ in cart])
