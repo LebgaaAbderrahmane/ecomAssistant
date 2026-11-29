@@ -541,7 +541,7 @@ Two services, defined in `contracts/proto/`.
 - **Regenerate.** After a `.proto` change run `ecom_agent/scripts/gen_stubs.sh`. Commit the `.proto` and `grpc_gen/` together.
 - **Payloads.** `ProcessMessageRequest` has four ids, a `trigger` and the merchant's `settings`. The agent reads the message text from Postgres itself. `ExecuteTool` sends and returns JSON strings, plus an `idempotency_key` (the message id) that only `createOrder` uses. `GetConversationContext` returns typed fields: the customer, the current order, the current product and the last messages. The agent calls it at the start of every message (`hydrate`).
 - **Decisions.** `DECISION_REPLY` and `DECISION_ESCALATE` are used. `DECISION_UNAVAILABLE` exists, and `back` treats it like escalate, but the agent never sends it.
-- **Deadlines.** `ExecuteTool` 15 s (or the time left in a new-agent Turn) and `GetConversationContext` 5 s from the agent. From `back` (`back/src/grpc/agentDeadline.ts`): a customer message 12 s (the 8 s Turn plus room for the Session row, the turn lock and the network), an agent event 10 s. On a deadline the job fails and BullMQ retries it.
+- **Deadlines.** `ExecuteTool` 15 s (or the time left in a new-agent Turn) and `GetConversationContext` 5 s from the agent. From `back` (`back/src/grpc/agentDeadline.ts`): a customer message 90 s while the old graph is live (the 60 s turn lock wait plus the run; #136 lowers it to 12 s, the new agent's 8 s Turn plus a margin), an agent event 10 s. On a deadline the job fails and BullMQ retries it.
 - **Tool list.** `contracts/src/generated/tools.json` is generated from the backend registry by `back/scripts/export-contract.ts`. `back` has a test that fails if it drifts. The Python tool definitions are a hand copy and no test covers them.
 
 Full rules: [grpc-contract.md](grpc-contract.md), [contracts/README.md](../contracts/README.md).
@@ -784,7 +784,7 @@ Weak (details in the report):
 ### 12.3 Reliability
 
 - Queue jobs retry with backoff. The agent side is safe to repeat: one Turn at a time per Conversation, one saved result per message, and one order per message (see 6.2.1). `back` still has no queue-level order per conversation.
-- `back` gives the customer message call a 12 s deadline, sized for the new agent's 8 s Turn. The old graph can run longer: its call then fails and BullMQ retries; the retry waits for the turn lock and gets the saved result. A Turn longer than about 75 s (5 tries with backoff) loses the message. The agent does not stop a Turn when `back` cuts the call.
+- `back` gives the customer message call a 90 s deadline, sized for the old graph: it can wait 60 s for the turn lock and then run. #136 lowers it to 12 s when `run_turn()` goes live. A longer call fails and BullMQ retries; the retry waits for the turn lock and gets the saved result. The agent does not stop a Turn when `back` cuts the call.
 - A Turn that waits for the conversation lock holds one of the 5 worker slots of `back` for up to 60 s. A customer who sends many quick messages can slow other merchants. If all 5 tries answer busy, `relay.worker` only logs it and the message is lost. The real fix is an order per conversation in `back`'s queue.
 - No graceful shutdown on the agent, and `Health` only says the process is alive.
 - Agent notes are saved in Postgres. The RAM saver still grows with every conversation.
@@ -841,7 +841,7 @@ Grouped by what they block.
 | No follow-ups | `followUpDelays` stored, no queue | [roadmap.md](roadmap.md) |
 | Confirmed orders are not shipped | `confirmOrder` only changes status | [roadmap.md](roadmap.md) |
 | Delivery price table cannot be edited | placeholder tab, no routes | [roadmap.md](roadmap.md) |
-| The agent does not stop when `back` cuts the call | the customer message call has a 12 s deadline, but the agent never checks `context.is_active()` and has no graceful shutdown (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
+| The agent does not stop when `back` cuts the call | the customer message call has a 90 s deadline, but the agent never checks `context.is_active()` and has no graceful shutdown (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | Not deployable | dev-mode images, `db push`, no CI, tests run by hand | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | The agent cannot match a product photo to the catalog | back only writes a text caption | [roadmap.md](roadmap.md) |
 | Real billing, KPIs, WooCommerce, official WhatsApp API | stubs and placeholders | [roadmap.md](roadmap.md) |

@@ -39,7 +39,7 @@
 | 3 | Software | OpenWA admin API on `0.0.0.0:2785` with the public `dev-admin-key`; Postgres, Redis (no password) and Prisma Studio also published (`docker-compose.yml`). | Full WhatsApp session and database exposure on any shared network or VPS. |
 | 4 | Software | Hardcoded `ENCRYPTION_KEY` and plaintext delivery API keys (`back/src/lib/crypto.ts:5`, `delivery.service.ts:19-23`). | Shopify tokens and carrier credentials are effectively plaintext. |
 | 5 | Software | `/uploads` is public and a real customer photo is committed to git. | Customer PII exposure, in prod and in history. |
-| 6 | Agent | The agent does not stop a Turn when `back` cuts the call, and it has no graceful shutdown. | A restart can cut a Turn in the middle. (`back` now sets a 12 s deadline on the customer message call, so a hung call frees its worker slot. The agent side of retries is fixed: lock, saved result, idempotency key.) |
+| 6 | Agent | The agent does not stop a Turn when `back` cuts the call, and it has no graceful shutdown. | A restart can cut a Turn in the middle. (`back` now sets a 90 s deadline on the customer message call, so a hung call frees its worker slot. The agent side of retries is fixed: lock, saved result, idempotency key.) |
 | 7 | Both | No conversation inbox / takeover, no follow-ups, no agent-owned confirmation step. | The MVP promise in the PRD (§4.4, §4.8, §7) is not implemented on either side. |
 
 ---
@@ -103,7 +103,7 @@ Scope: `ecom_agent/` plus the two files on the back side that call it
 
 #### G. Reliability under load
 
-- `back` sets a 12 s deadline on customer messages (`back/src/grpc/agentDeadline.ts`), sized for the new agent's 8 s Turn. The agent never checks `context.is_active()`, so a cut Turn keeps running. An old-graph Turn longer than about 75 s runs out of retries and the message is lost.
+- `back` sets a 90 s deadline on customer messages (`back/src/grpc/agentDeadline.ts`), sized for the old graph; #136 lowers it to 12 s. The agent never checks `context.is_active()`, so a cut Turn keeps running.
 - `db.py::get_message` opens a new `psycopg` connection per message. No pool.
 - No graceful shutdown: `server.py:159` `wait_for_termination()` with no SIGTERM handler. Docker kills in-flight turns after 10 s.
 - `healthcheck.py` is liveness only. It reports `SERVING` with zero LLM providers and with back unreachable.
@@ -137,7 +137,7 @@ Scope: `ecom_agent/` plus the two files on the back side that call it
 
 1. Audit the other Latin-only regexes in `text/patterns.py`. Stop `NUM_RE` from auto-continuing a draft.
 2. Refuse to start when `INTERNAL_API_KEY` is unset or equals the default (the comparison already uses `hmac.compare_digest`).
-3. ~~Add a deadline in `back/src/grpc/agent.client.ts`.~~ Done: 12 s, sized for the new agent's 8 s Turn (#132). The retry waits for the lock and then gets the saved result.
+3. ~~Add a deadline in `back/src/grpc/agent.client.ts`.~~ Done (#132): 90 s while the old graph is live, 12 s with #136. The retry waits for the lock and then gets the saved result.
 4. Cap `text` length and trim history to the last N messages before `check_llm`.
 5. Capture the `createOrder` output into `Flow.order`.
 6. Fix the non-draft path in `calling_tool`: bind only the selected tool; never append a `ToolMessage` without a matching tool call.
@@ -186,7 +186,7 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 - **Unhandled promise rejections crash the API.** Express 4 does not catch rejected handlers. No try/catch in `listOrders`, `patchBulkStatus` (`status as any`), `createCheckout`, all `agent-config` handlers, delivery `getStatus/getProviders/getConfig/disconnectProvider`, `listProducts`, `storeConnections/index.ts:10`. A bad base64 cursor in `orders.service.ts:23-26` or an invalid status string kills the process (Node 22 exits on unhandled rejection). `prevCursor` derefs `orders[0]` on an empty page (`orders.service.ts:111-113`, same in products/customers/escalations).
 - **Inbound media is dropped by the body limit.** `app.ts:14` `express.json()` keeps the default 100 KB limit; OpenWA inlines base64 media up to 50 MB. Any voice note or image above roughly 75 KB gets a 413 and the message is lost. Media is also written with `fs.writeFileSync` on the request path (`whatsapp.controller.ts:211`) and transcription/caption run inline before the 200 (`:246-294`), so OpenWA's 10 s webhook timeout can fire and retry.
 - **Inbound duplicates are only partly handled.** Back now saves `data.id` in `Message.whatsappMessageId` (unique) and ignores a webhook whose id is already saved (`205d135`). Still open: it ignores `X-OpenWA-Idempotency-Key`; the check is read, then insert, so two deliveries at the same moment can race; worker concurrency 5 (`relay.worker.ts:11`) has no per-conversation ordering.
-- **After 5 failed BullMQ attempts** on a customer message, `relay.worker.ts:18` only logs; nobody is escalated and the customer gets nothing. The call now has a 12 s deadline, so a slow old-graph Turn can use up the tries.
+- **After 5 failed BullMQ attempts** on a customer message, `relay.worker.ts:18` only logs; nobody is escalated and the customer gets nothing. The call has a 90 s deadline, so a hung agent can use up the tries.
 - **Shopify gaps.** `products/delete` is registered on the same URL as create/update (`ShopifyConnection.ts:182`) and `handleProductWebhook` never checks `x-shopify-topic`, so deleted products are upserted. `upsertOrders` writes `commune: null` into a non-null column (`:410`) and creates customers with `phone: ""` (`:398-400`), which collides on `@@unique([merchantId, phone])` on the second such order. `saveStoreConnection` matches by `merchantId` only (`shopify.service.ts:156`), so reconnecting a different shop keeps the old domain. `refreshAccessToken` posts JSON where the exchange uses form encoding (`ShopifyConnection.ts:79-87`).
 - **Prisma schema drift.** `Customer.waJid` and its index (`schema.prisma:129,140`) exist in no migration. It only works because `back/Dockerfile:25` runs `prisma db push` on every boot.
 - **Dead columns and code after the legacy-agent removal (commit `cf535fe`).** Never written: `Message.intent/confidence/parsedIntents/toolResults`, `Conversation.owner`, `Conversation.followUpStep`, `Merchant.verificationTokenHash/ExpiresAt`, model `SuggestedIntent`. Never read: `AgentConfig.followUpDelays/maxFollowUps/deliveryProvider`. Dead in `modules/ai`: `memory.types.ts`, `suggestionHelpers.memoryExclusionIds`, the `excludedProductIds` injection (`toolContext.ts:67-80`), `isWriteTool` (`intents.schemas.ts:51`), the empty `LEGACY_ONLY_TOOL_NAMES` guard (`tool.server.ts:158-171`), `matchProductsWithLLM().isReference` (`searchHelpers.ts:15-45`), `openwaService.checkPhone`, `shopify.service.generateNonce`, every provider's `getFee`. Not dead: `clients/gemini.client.ts` is still used by `searchProducts`/`suggestProducts` (`searchHelpers.ts:87`), so back still calls an LLM; its default model `gemini-3.5-flash` (`gemini.client.ts:14`) disagrees with compose (`gemini-2.5-flash`).

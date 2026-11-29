@@ -230,7 +230,7 @@ The two event triggers (`ORDER_CREATED`, `HANDBACK`):
 - Go through the `message` queue, so a failed call is retried (5 tries).
 - Are skipped while a human owns the Conversation.
 - Carry no order id. The agent reads the current order with `GetConversationContext`.
-- Have a 10 s deadline. A customer message call has 12 s: the agent's 8 s Turn budget plus room for the Session row, the turn lock and the network (`back/src/grpc/agentDeadline.ts`). On a deadline the job fails and is retried.
+- Have a 10 s deadline. A customer message call has 90 s while the old graph is live: it can wait 60 s for the turn lock and then run. #136 lowers it to 12 s (the new agent's 8 s Turn plus a margin) when `run_turn()` goes live (`back/src/grpc/agentDeadline.ts`). On a deadline the job fails and is retried.
 - Are not ordered against customer messages in the queue.
 
 The old graph ignores them: it answers OK with an empty response and runs nothing.
