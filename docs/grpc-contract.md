@@ -63,7 +63,8 @@ currently emits it (liveness, not readiness).
 
 Every `ExecuteTool` call has a deadline. The agent sets 15 s
 (`TOOL_TIMEOUT_SECONDS` in `ecom_agent/tools/grpc.py`), because the product
-search calls an LLM inside `back`. A call that passes it fails with
+search calls an LLM inside `back`. The new agent (`turn/`) passes the time left
+in its 8 s Turn instead, never more than 15 s. A call that passes it fails with
 `DEADLINE_EXCEEDED`. `back` does not stop a tool that is already running, so a
 write may still happen. `createOrder` is safe to repeat with the same
 `idempotency_key`.
@@ -228,7 +229,7 @@ The two event triggers (`ORDER_CREATED`, `HANDBACK`):
 - Go through the `message` queue, so a failed call is retried (5 tries).
 - Are skipped while a human owns the Conversation.
 - Carry no order id. The agent reads the current order with `GetConversationContext`.
-- Have a 10 s deadline. A customer message call has none yet.
+- Have a 10 s deadline. A customer message call has 12 s: the agent's 8 s Turn budget plus room for the Session row, the turn lock and the network (`back/src/grpc/agentDeadline.ts`). On a deadline the job fails and is retried.
 - Are not ordered against customer messages in the queue.
 
 The old graph ignores them: it answers OK with an empty response and runs nothing.
@@ -240,7 +241,7 @@ The old graph ignores them: it answers OK with an empty response and runs nothin
 | Decision | Meaning |
 | --- | --- |
 | `DECISION_REPLY` | Agent produced `text`; backend sends it to the customer and persists it. |
-| `DECISION_ESCALATE` | Agent wants a human (empty reply text, graph error, or non-customer message); backend sets `takenOverByHuman`. |
+| `DECISION_ESCALATE` | Agent wants a human (empty reply text, graph error, or non-customer message); backend sets `takenOverByHuman`. The new agent will also set `escalate_reason` (`refund`, `angry`, `asked_human`, `stuck`) and a short `text` for the customer; `back` ignores both today. |
 
 Auth failure → `UNAUTHENTICATED` (code 16); a customer message with an empty `message_id` → `NOT_FOUND` (5).
 
