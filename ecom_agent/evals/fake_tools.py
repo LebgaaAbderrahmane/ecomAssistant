@@ -5,6 +5,7 @@ from typing import Any
 import tools.registry
 
 OUTCOME_NOT_FOUND = 2
+ERROR_CODE_UNKNOWN_COMMUNE = 3
 
 PRODUCTS = [
     {"id": "p1", "name": "Nike Air Max", "price": 12000, "currency": "DZD", "stockStatus": "IN_STOCK"},
@@ -58,8 +59,13 @@ def _order_result(entities: dict, **changes: Any) -> str:
     return json.dumps({**order, **changes}, ensure_ascii=False)
 
 
-def fake_call_tool(tool_name: str, entities: dict, timeout: float | None = None) -> str:
-    calls.append({"name": tool_name, "args": dict(entities)})
+def fake_call_tool(
+    tool_name: str, entities: dict, timeout: float | None = None, idempotency_key: str | None = None,
+) -> str:
+    call = {"name": tool_name, "args": dict(entities)}
+    if idempotency_key:
+        call["key"] = idempotency_key
+    calls.append(call)
     if tool_name == "searchProducts":
         query = str(entities.get("product") or "")
         found = _match_products(query)
@@ -80,7 +86,10 @@ def fake_call_tool(tool_name: str, entities: dict, timeout: float | None = None)
         wilaya = str(entities.get("wilaya") or "").strip().lower()
         commune = str(entities.get("commune") or "").strip().lower()
         if wilaya in COMMUNES and commune not in COMMUNES[wilaya]:
-            return _not_found(f'Baladia "{entities.get("commune")}" makanach f l\'wilaya dyal {entities.get("wilaya")}.')
+            return _not_found(
+                f'Baladia "{entities.get("commune")}" makanach f l\'wilaya dyal {entities.get("wilaya")}.',
+                error_code=ERROR_CODE_UNKNOWN_COMMUNE,
+            )
         return json.dumps({"orderId": "o-new", "status": "PENDING", **entities}, ensure_ascii=False)
     if tool_name == "getOrderStatus":
         return _order_result(entities)

@@ -3,12 +3,17 @@ import pytest
 from turn.core.reply import (
     AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, ProductList, QuantityTooHigh,
 )
-from turn.core.session import CartItem, Draft, Product, ReplaceItem, Session, State
-from turn.core.transition import Say, SearchProducts, SearchResult, transition
+from turn.core.session import CartItem, Draft, PickProduct, Product, ReplaceItem, Session, State
+from turn.core.transition import Say, SearchProducts, SearchResult, transition as _transition
 from turn.core.understood import CartOp, Understood
 
 NIKE = Product(id="p1", name="Nike Air Max", price=12000, currency="DZD", stock_status="in_stock")
 WATCH = Product(id="p2", name="Montre Casio", price=3500, currency="DZD", stock_status="in_stock")
+
+
+def transition(session: Session, event) -> tuple[Session, list]:
+    """A new Draft takes the id run.py would pass in."""
+    return _transition(session, event, new_draft_id="d-new")
 
 
 def heard(**fields) -> Understood:
@@ -138,7 +143,7 @@ def collecting(*cart: tuple[Product, int], shown: list[Product] | None = None) -
     draft = Draft(id="c1-1", cart=items)
     return Session(
         conversation_id="c1", state=State.COLLECTING, shown_products=shown or [NIKE, WATCH], draft=draft,
-        drafts_opened=1,
+        
     )
 
 
@@ -249,16 +254,17 @@ def test_the_answer_to_replace(answer, cart, reply):
     assert effects[-1] == Say(reply=reply)
 
 
-def test_a_new_draft_gets_a_new_id():
-    first, _ = transition(browsing(NIKE), heard(cart_ops=[op("add", position=1)]))
-    emptied, _ = transition(first, heard(cart_ops=[op("remove")]))
-    emptied.draft = None
-    emptied.state = State.BROWSING
+def test_a_new_draft_takes_the_given_id_and_keeps_it():
+    first, _ = _transition(browsing(NIKE), heard(cart_ops=[op("add", position=1)]), new_draft_id="d1")
+    later, _ = _transition(first, heard(cart_ops=[op("set_qty", quantity=2)]), new_draft_id="d2")
 
-    second, _ = transition(emptied, heard(cart_ops=[op("add", position=1)]))
+    assert first.draft.id == "d1"
+    assert later.draft.id == "d1"
 
-    assert first.draft.id == "c1-1"
-    assert second.draft.id == "c1-2"
+
+def test_a_new_draft_without_an_id_is_a_bug():
+    with pytest.raises(ValueError):
+        _transition(browsing(NIKE), heard(cart_ops=[op("add", position=1)]))
 
 
 def test_a_side_question_keeps_the_draft_and_asks_again():
@@ -301,3 +307,58 @@ def test_the_max_quantity_itself_is_allowed():
     session, _ = transition(collecting((NIKE, 2)), heard(cart_ops=[op("set_qty", quantity=20)]))
 
     assert cart_of(session) == [("Nike Air Max", 20)]
+
+
+@pytest.mark.parametrize(
+    ("shown", "first"),
+    [
+        ([NIKE, NIKE_90], heard(cart_ops=[op("add", product="nike", quantity=2)])),
+        ([], SearchResult(request=SearchProducts(query="nike", op=op("add", product="nike", quantity=2)), products=[NIKE, NIKE_90])),
+    ],
+    ids=["shown", "searched"],
+)
+def test_the_quantity_waits_with_the_which_one_question(shown, first):
+    asked, effects = transition(browsing(*shown), first)
+
+    assert effects == [Say(reply=AskWhich(products=[NIKE, NIKE_90]))]
+    assert asked.open_question == PickProduct(op=op("add", product="nike", quantity=2), products=[NIKE, NIKE_90])
+
+    session, _ = transition(asked, heard(cart_ops=[op("add", position=1)]))
+
+    assert cart_of(session) == [("Nike Air Max", 2)]
+    assert session.open_question is None
+
+
+def test_a_new_quantity_wins_over_the_waiting_one():
+    asked, _ = transition(browsing(NIKE, NIKE_90), heard(cart_ops=[op("add", product="nike", quantity=2)]))
+
+    session, _ = transition(asked, heard(cart_ops=[op("add", position=2, quantity=3)]))
+
+    assert cart_of(session) == [("Nike Air Max 90", 3)]
+
+
+def test_the_which_one_question_shows_only_the_candidates():
+    asked, _ = transition(browsing(WATCH, NIKE, NIKE_90), heard(cart_ops=[op("add", product="nike", quantity=2)]))
+
+    assert asked.shown_products == [NIKE, NIKE_90]
+
+
+def test_a_cart_change_with_a_search_is_shown_once():
+    asked, effects = transition(collecting((NIKE, 2), shown=[NIKE]), heard(cart_ops=[op("add", "montre", quantity=1), op("remove", "nike")]))
+
+    assert not any(isinstance(e, Say) and isinstance(e.reply, CartChanged) for e in effects)
+    [search] = [e for e in effects if isinstance(e, SearchProducts)]
+
+    session, effects = transition(asked, SearchResult(request=search, products=[WATCH]))
+
+    assert cart_of(session) == [("Montre Casio", 1)]
+    assert effects == [Say(reply=CartChanged(cart=[CartItem(product=WATCH, quantity=1)])), Say(reply=AskWilaya())]
+
+
+def test_a_cart_change_is_shown_when_the_search_finds_nothing():
+    asked, effects = transition(collecting((NIKE, 2), shown=[NIKE]), heard(cart_ops=[op("add", "montre", quantity=1), op("remove", "nike")]))
+    [search] = [e for e in effects if isinstance(e, SearchProducts)]
+
+    _, effects = transition(asked, SearchResult(request=search, products=[]))
+
+    assert effects == [Say(reply=NoMatch(query="montre")), Say(reply=CartChanged(cart=[]))]

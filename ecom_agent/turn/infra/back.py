@@ -4,14 +4,21 @@ from contextlib import contextmanager
 
 from grpc_gen.tools.v1 import tool_pb2
 from tools import grpc as tool_grpc
-from turn.core.session import Product
+from turn.core.session import CartItem, DeliveryAddress, Product
 
-# call_tool(name, args, timeout=seconds) -> back's JSON answer.
+# call_tool(name, args, timeout=seconds, idempotency_key=key or None) -> back's JSON answer.
 CallTool = Callable[..., str]
 
 
 class ToolFailed(Exception):
     """back could not run the tool (not a plain NOT_FOUND), or its answer can't be read."""
+
+
+class CommuneUnknown(Exception):
+    """createOrder: back does not know this commune in this wilaya. No order was made."""
+
+
+_ErrorCode = tool_pb2.ExecuteToolResponse
 
 
 class BackTools:
@@ -21,10 +28,9 @@ class BackTools:
         self._call_tool = call_tool
 
     @contextmanager
-    def for_turn(self, *, conversation_id: str, merchant_id: str, customer_id: str, message_id: str) -> Iterator[None]:
-        with tool_grpc.tool_identity(
-            conversation_id=conversation_id, merchant_id=merchant_id, customer_id=customer_id, message_id=message_id,
-        ):
+    def for_turn(self, *, conversation_id: str, merchant_id: str, customer_id: str) -> Iterator[None]:
+        # No message id: the only idempotency key is the Draft id, sent with createOrder.
+        with tool_grpc.tool_identity(conversation_id=conversation_id, merchant_id=merchant_id, customer_id=customer_id):
             yield
 
     def search_products(self, query: str, *, timeout: float) -> list[Product]:
@@ -38,6 +44,36 @@ class BackTools:
         if data.get("outcome") == tool_pb2.ExecuteToolResponse.OUTCOME_NOT_FOUND:
             return []
         raise ToolFailed(f"searchProducts: {data.get('error') or data}")
+
+    def create_order(self, draft_id: str, item: CartItem, address: DeliveryAddress, *, timeout: float) -> str:
+        """Makes the Draft's order. Returns its id. A repeated draft_id returns the order made the first time.
+
+        Raises CommuneUnknown when back does not know the commune.
+        """
+        args = {
+            "productId": item.product.id, "quantity": item.quantity,
+            "wilaya": address.wilaya, "commune": address.commune, "address": address.street,
+        }
+        data = self._call("createOrder", args, timeout, idempotency_key=draft_id)
+        if data.get("error_code") == _ErrorCode.ERROR_CODE_UNKNOWN_COMMUNE:
+            raise CommuneUnknown(address.commune)
+        if "orderId" not in data:
+            raise ToolFailed(f"createOrder: {data.get('error') or data}")
+        return str(data["orderId"])
+
+    def modify_order(self, *, quantity: int | None, address: DeliveryAddress | None, timeout: float) -> bool:
+        """Changes the Conversation's current order (back fills its id). False: the order can no longer change."""
+        args: dict = {}
+        if quantity is not None:
+            args["quantity"] = quantity
+        if address:
+            args.update(wilaya=address.wilaya, commune=address.commune, address=address.street)
+        data = self._call("modifyOrder", args, timeout)
+        if "orderId" in data:
+            return True
+        if data.get("error_code") == _ErrorCode.ERROR_CODE_NO_PENDING_ORDER:
+            return False
+        raise ToolFailed(f"modifyOrder: {data.get('error') or data}")
 
     def confirm_order(self, *, timeout: float) -> str | None:
         """Confirms the Conversation's current order (back fills its id). Returns the product name."""
@@ -53,9 +89,9 @@ class BackTools:
             raise ToolFailed(f"{name}: {data.get('error') or data}")
         return data.get("productName")
 
-    def _call(self, name: str, args: dict, timeout: float) -> dict:
+    def _call(self, name: str, args: dict, timeout: float, idempotency_key: str | None = None) -> dict:
         try:
-            data = json.loads(self._call_tool(name, args, timeout=timeout))
+            data = json.loads(self._call_tool(name, args, timeout=timeout, idempotency_key=idempotency_key))
         except (tool_grpc.ToolCallError, json.JSONDecodeError) as exc:
             raise ToolFailed(f"{name}: {exc}") from exc
         if not isinstance(data, dict):

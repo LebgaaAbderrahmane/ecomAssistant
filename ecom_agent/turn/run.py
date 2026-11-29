@@ -1,5 +1,6 @@
 import logging
 import time
+import uuid
 from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -19,22 +20,24 @@ from turn.core.address import ignore_street_numbers
 from turn.core.reply import Reply
 from turn.core.session import Session
 from turn.core.transition import (
-    READ_EFFECTS, CancelOrder, CancelResult, ConfirmOrder, ConfirmResult, Escalate, EscalationReason, Event,
-    OrderCreated, Say, SearchProducts, SearchResult, ToolCall, TurnFailed, transition,
+    READ_EFFECTS, CancelOrder, CancelResult, CommuneRejected, ConfirmOrder, ConfirmResult, CreateOrder, Escalate, EscalationReason,
+    Event, ModifyOrder, ModifyResult, OrderCreated, OrderMade, Say, SearchProducts, SearchResult, ToolCall, TurnFailed, transition,
 )
 from turn.core.understood import Language, Understood
-from turn.infra.back import BackTools, ToolFailed
+from turn.infra.back import BackTools, CommuneUnknown, ToolFailed
 from turn.infra.session_store import InMemorySessionStore, SessionStore
 from turn_guard import TurnGuard, TurnResult
 
 logger = logging.getLogger(__name__)
 
-# Tool calls one Turn may run. Read-only Q&A needs at most 2 (#124).
-MAX_STEPS = 2
+# Tool calls one Turn may run, per kind. Read-only Q&A needs at most 2 reads (#124).
+# A yes to the Summary needs 2 writes: createOrder, then confirmOrder.
+MAX_READS = 2
+MAX_WRITES = 2
 
 
 class TooManySteps(RuntimeError):
-    """transition asked for more tool calls than MAX_STEPS in one Turn."""
+    """transition asked for more reads than MAX_READS, or more writes than MAX_WRITES, in one Turn."""
 
 
 class Trigger(StrEnum):
@@ -99,10 +102,7 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
     budget = TurnBudget(deps.clock)
     before = deps.store.load(turn.conversation_id)
     with deps.tools.for_turn(
-        conversation_id=turn.conversation_id,
-        merchant_id=turn.merchant_id,
-        customer_id=turn.customer_id,
-        message_id=turn.message_id,
+        conversation_id=turn.conversation_id, merchant_id=turn.merchant_id, customer_id=turn.customer_id,
     ):
         try:
             first = _first_event(turn, before, deps, budget)
@@ -114,7 +114,7 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
             logger.warning("LLM 1 failed for conversation=%s", turn.conversation_id, exc_info=True)
             return _fail(turn.conversation_id, before, None, deps, budget)
         try:
-            session, replies, escalation = _run_effects(before, first, deps, budget)
+            session, replies, escalation = _run_effects(before, first, deps, budget, uuid.uuid4().hex)
         except (ToolFailed, TooManySteps, BudgetSpent):
             logger.warning("tool step failed for conversation=%s", turn.conversation_id, exc_info=True)
             language = first.language if isinstance(first, Understood) else None
@@ -152,7 +152,7 @@ def _fail(
     Only the failure count moves. language is what LLM 1 read in this Turn: it picks the fixed text, unsaved.
     """
     saved = deps.store.load(conversation_id).model_copy(update={"failed_turns": before.failed_turns})
-    session, replies, escalation = _run_effects(saved, TurnFailed(), deps, budget)
+    session, replies, escalation = _run_effects(saved, TurnFailed(), deps, budget, "")
     deps.store.save(session)
     language = language or session.language
     if escalation:
@@ -165,13 +165,16 @@ def _escalated(reason: EscalationReason, language: Language) -> TurnResult:
 
 
 def _run_effects(
-    session: Session, first: Event, deps: TurnDeps, budget: TurnBudget,
+    session: Session, first: Event, deps: TurnDeps, budget: TurnBudget, new_draft_id: str,
 ) -> tuple[Session, list[Reply], EscalationReason | None]:
-    """Run the effects of transition in order, and feed each tool result straight back to it."""
-    session, effects = transition(session, first)
+    """Run the effects of transition in order, and feed each tool result straight back to it.
+
+    new_draft_id: a random id, so a Draft id never repeats, even after the Session row is lost.
+    """
+    session, effects = transition(session, first, new_draft_id=new_draft_id)
     pending = deque(effects)
     replies: list[Reply] = []
-    steps = 0
+    reads = writes = 0
     while pending:
         effect = pending.popleft()
         match effect:
@@ -183,11 +186,13 @@ def _run_effects(
                 return session, [], reason
             case _:
                 # Every other effect is a tool call. This is the one place that counts them.
-                steps += 1
-                if steps > MAX_STEPS:
-                    raise TooManySteps(f"more than {MAX_STEPS} tool calls in one Turn")
-                session, effects = transition(session, _call_tool(effect, deps.tools, budget))
-                if not isinstance(effect, READ_EFFECTS):
+                is_read = isinstance(effect, READ_EFFECTS)
+                reads, writes = reads + is_read, writes + (not is_read)
+                if reads > MAX_READS or writes > MAX_WRITES:
+                    raise TooManySteps(f"over {MAX_READS} reads or {MAX_WRITES} writes in one Turn")
+                result = _call_tool(effect, deps.tools, budget)
+                session, effects = transition(session, result, new_draft_id=new_draft_id)
+                if not is_read:
                     # Saved now, so a later failure cannot make the Session forget what back already did.
                     deps.store.save(session)
                 pending.extend(effects)
@@ -199,9 +204,17 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
     match effect:
         case SearchProducts(query=query):
             return SearchResult(request=effect, products=tools.search_products(query, timeout=timeout))
+        case CreateOrder(draft_id=draft_id, item=item, delivery_address=address):
+            try:
+                return OrderMade(order_id=tools.create_order(draft_id, item, address, timeout=timeout))
+            except CommuneUnknown:
+                return CommuneRejected(request=effect)
         case ConfirmOrder():
             return ConfirmResult(product_name=tools.confirm_order(timeout=timeout))
         case CancelOrder():
             return CancelResult(product_name=tools.cancel_order(timeout=timeout))
+        case ModifyOrder(quantity=quantity, delivery_address=address):
+            changed = tools.modify_order(quantity=quantity, address=address, timeout=timeout)
+            return ModifyResult(request=effect, refused=not changed)
         case _:
             assert_never(effect)

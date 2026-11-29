@@ -1,8 +1,9 @@
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel
 
-from turn.core.session import CartItem, Product
+from turn.core.session import CartItem, DeliveryAddress, Product
 
 # What LLM 2 phrases. Code picks one; the LLM only turns it into words.
 
@@ -79,17 +80,58 @@ class AskCommune(BaseModel):
     wilaya: str
 
 
+class UnknownCommune(BaseModel):
+    """back does not know this commune in this wilaya, so no order was made. Ask the commune again."""
+
+    kind: Literal["unknown_commune"] = "unknown_commune"
+    commune: str
+    wilaya: str
+
+
 class AskStreet(BaseModel):
     kind: Literal["ask_street"] = "ask_street"
 
 
-class AddressComplete(BaseModel):
-    """Nothing is missing from the Delivery address. The Summary takes this place in #130."""
+class Summary(BaseModel):
+    """The Draft is full. Show it and ask yes (make the order) or no. Delivery cost is not in items_total."""
 
-    kind: Literal["address_complete"] = "address_complete"
-    wilaya: str
-    commune: str
-    street: str
+    kind: Literal["summary"] = "summary"
+    cart: list[CartItem]
+    items_total: Decimal
+    delivery_address: DeliveryAddress
+
+
+class AskWhatToChange(BaseModel):
+    """The customer said no to the Summary. Ask what to change. Nothing is cancelled."""
+
+    kind: Literal["ask_what_to_change"] = "ask_what_to_change"
+
+
+class OrderChanged(BaseModel):
+    """back changed the made order. cart is the order now; quantity and delivery_address are what changed."""
+
+    kind: Literal["order_changed"] = "order_changed"
+    cart: list[CartItem]
+    quantity: int | None
+    delivery_address: DeliveryAddress | None
+
+
+class TooLateToChange(BaseModel):
+    """The order is shipped: it can't change any more. Nothing changed."""
+
+    kind: Literal["too_late_to_change"] = "too_late_to_change"
+
+
+class CannotChangeProduct(BaseModel):
+    """The order is made: only its quantity and Delivery address can change in the chat."""
+
+    kind: Literal["cannot_change_product"] = "cannot_change_product"
+
+
+class AnythingElse(BaseModel):
+    """The order is made and the message asks for nothing we can do. Ask if they need anything else."""
+
+    kind: Literal["anything_else"] = "anything_else"
 
 
 class QuantityTooHigh(BaseModel):
@@ -102,5 +144,6 @@ class QuantityTooHigh(BaseModel):
 Reply = (
     ProductList | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
     | AskWhich | CartChanged | OfferReplace | AskWilaya | AskCommune | AskStreet
-    | AddressComplete | QuantityTooHigh | OneMoment
+    | UnknownCommune | Summary | AskWhatToChange | OrderChanged | TooLateToChange | CannotChangeProduct | AnythingElse
+    | QuantityTooHigh | OneMoment
 )

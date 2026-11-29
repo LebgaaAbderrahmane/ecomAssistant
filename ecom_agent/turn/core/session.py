@@ -1,9 +1,10 @@
+from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from turn.core.understood import Language
+from turn.core.understood import CartOp, Language
 
 
 class State(StrEnum):
@@ -17,7 +18,8 @@ class State(StrEnum):
 class Product(BaseModel):
     id: str
     name: str
-    price: float
+    # Decimal, so a Summary total is exact.
+    price: Decimal
     currency: str
     stock_status: str
 
@@ -28,6 +30,7 @@ class CartItem(BaseModel):
 
 
 class Draft(BaseModel):
+    # The createOrder idempotency key. run.py passes a new one in, so a reset Session row never reuses one.
     id: str
     cart: list[CartItem] = []
 
@@ -59,7 +62,33 @@ class ReplaceItem(BaseModel):
     offered: CartItem
 
 
-OpenQuestion = Annotated[ConfirmCodOrder | KeepCodOrder | ReplaceItem, Field(discriminator="kind")]
+class PickProduct(BaseModel):
+    """Which of these products? op is the Cart change that waits for the answer, with its quantity."""
+
+    kind: Literal["pick_product"] = "pick_product"
+    op: CartOp
+    products: list[Product]
+
+
+class ConfirmSummary(BaseModel):
+    """The Summary: yes makes the order, no goes back to collecting."""
+
+    kind: Literal["confirm_summary"] = "confirm_summary"
+
+
+OpenQuestion = Annotated[
+    ConfirmCodOrder | KeepCodOrder | ReplaceItem | PickProduct | ConfirmSummary, Field(discriminator="kind"),
+]
+
+
+class PlacedOrder(BaseModel):
+    """The chat order back made from the Draft. Later changes go through modifyOrder."""
+
+    id: str
+    cart: list[CartItem]
+    delivery_address: DeliveryAddress
+    # False until confirmOrder works. The next Turn tries again.
+    confirmed: bool = False
 
 
 class Session(BaseModel):
@@ -74,5 +103,5 @@ class Session(BaseModel):
     draft: Draft | None = None
     # Beside the Draft: a customer can give it before a product is picked.
     delivery_address: DeliveryAddress = DeliveryAddress()
-    # Counts Drafts so each Draft id is new. The Draft id is the createOrder idempotency key.
-    drafts_opened: int = 0
+    # Set in ordered after a chat order. None for a website order: back knows it, the Session does not.
+    order: PlacedOrder | None = None

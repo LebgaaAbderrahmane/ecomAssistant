@@ -1,13 +1,15 @@
+from decimal import Decimal
 from typing import get_args
 
 import pytest
 
 from turn.ai.prompts.templates import human_will_reply, template_reply
 from turn.core.reply import (
-    AddressComplete, AskCodConfirm, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
+    AnythingElse, AskCodConfirm, AskWhatToChange, CannotChangeProduct, OrderChanged, Summary, TooLateToChange,
+    UnknownCommune, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
     NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
 )
-from turn.core.session import CartItem, Product
+from turn.core.session import CartItem, DeliveryAddress, Product
 from turn.core.understood import Language
 
 NIKE = Product(id="p1", name="Nike Air Max", price=12000, currency="DZD", stock_status="in_stock")
@@ -28,7 +30,18 @@ ONE_OF_EACH = {
     AskWilaya: AskWilaya(),
     AskCommune: AskCommune(wilaya="Oran"),
     AskStreet: AskStreet(),
-    AddressComplete: AddressComplete(wilaya="Oran", commune="Es Senia", street="cité 200 logements"),
+    Summary: Summary(
+        cart=[CartItem(product=NIKE, quantity=2)], items_total=Decimal("24000.5"),
+        delivery_address=DeliveryAddress(wilaya="Oran", commune="Es Senia", street="cité 200 logements"),
+    ),
+    AskWhatToChange: AskWhatToChange(),
+    UnknownCommune: UnknownCommune(commune="Arzew", wilaya="Oran"),
+    OrderChanged: OrderChanged(
+        cart=[CartItem(product=NIKE, quantity=3)], quantity=3, delivery_address=None,
+    ),
+    TooLateToChange: TooLateToChange(),
+    CannotChangeProduct: CannotChangeProduct(),
+    AnythingElse: AnythingElse(),
     QuantityTooHigh: QuantityTooHigh(max_quantity=20),
 }
 
@@ -73,7 +86,7 @@ def test_the_quantity_text_names_the_max(language):
 
 @pytest.mark.parametrize("language", get_args(Language))
 def test_the_address_texts_name_every_piece(language):
-    complete = template_reply(ONE_OF_EACH[AddressComplete], language)
+    summary = template_reply(ONE_OF_EACH[Summary], language)
 
-    assert all(piece in complete for piece in ("Oran", "Es Senia", "cité 200 logements"))
+    assert all(piece in summary for piece in ("Oran", "Es Senia", "cité 200 logements", "24000.50", "2 x Nike"))
     assert "Oran" in template_reply(ONE_OF_EACH[AskCommune], language)

@@ -93,12 +93,15 @@ export const TOOL_META: Record<ToolName, ToolMeta> = {
     },
   },
   modifyOrder: {
-    description: "Update an order's quantity, wilaya, or commune by its id and recompute the total",
+    description:
+      "Update an order's quantity, wilaya, commune, or street address by its id and recompute the total. " +
+      'Works until the order is shipped.',
     args: {
       orderId: { description: 'Order id to update' },
       wilaya: { description: 'New delivery wilaya' },
       commune: { description: 'New delivery commune' },
       quantity: { description: 'New quantity' },
+      address: { description: 'New street address' },
     },
   },
   cancelOrder: {

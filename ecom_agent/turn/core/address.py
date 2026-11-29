@@ -1,7 +1,7 @@
 import re
 import unicodedata
 
-from turn.core.reply import AddressComplete, AskCommune, AskStreet, AskWilaya, Reply
+from turn.core.reply import AskCommune, AskStreet, AskWilaya, Reply
 from turn.core.session import DeliveryAddress
 from turn.core.understood import Understood
 
@@ -56,15 +56,15 @@ def ignore_street_numbers(heard: Understood, text: str) -> Understood:
     return heard.model_copy(update={"cart_ops": ops})
 
 
-def next_reply(address: DeliveryAddress) -> Reply:
-    """Asks for the next missing piece, or shows the address when nothing is missing."""
+def next_reply(address: DeliveryAddress) -> Reply | None:
+    """Asks for the next missing piece. None when nothing is missing."""
     if not address.wilaya:
         return AskWilaya()
     if not address.commune:
         return AskCommune(wilaya=address.wilaya)
     if not address.street:
         return AskStreet()
-    return AddressComplete(wilaya=address.wilaya, commune=address.commune, street=address.street)
+    return None
 
 
 def _only_in_street(number: int, street: str, text: str) -> bool:

@@ -55,7 +55,7 @@ message ExecuteToolResponse {
     ERROR_CODE_UNKNOWN_COMMUNE = 3;
     ERROR_CODE_OUT_OF_STOCK = 4;
     ERROR_CODE_ORDER_ALREADY_CANCELLED = 5;
-    // modifyOrder: this order does not exist or is no longer PENDING.
+    // modifyOrder: this order does not exist or can no longer change (SHIPPED or later, or CANCELLED).
     ERROR_CODE_NO_PENDING_ORDER = 6;
     // A read tool was refused because a human owns the conversation.
     ERROR_CODE_HUMAN_TAKEOVER = 7;

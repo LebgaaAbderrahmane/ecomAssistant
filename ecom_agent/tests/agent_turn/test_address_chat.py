@@ -40,7 +40,7 @@ def test_a_full_address_chat(make_deps, store):
 
     asked, reply = say("Es Senia", commune="Es Senia")
     assert "Missing for delivery:\nthe commune in the wilaya Oran" in asked
-    assert "address_complete" in reply
+    assert "\"kind\":\"summary\"" in reply
 
     _, reply = say("bdelha l Bir El Djir", commune="Bir El Djir")
     assert "ask_street" in reply
@@ -48,7 +48,7 @@ def test_a_full_address_chat(make_deps, store):
 
     asked, reply = say("rue 5 juillet", street="rue 5 juillet", cart_ops=[op("set_qty", quantity=5)])
     assert "Missing for delivery:\nthe street" in asked
-    assert "address_complete" in reply
+    assert "\"kind\":\"summary\"" in reply
     assert quantity() == 2
 
     _, reply = say("la, Alger", wilaya="Alger")

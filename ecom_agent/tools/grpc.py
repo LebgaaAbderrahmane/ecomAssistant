@@ -63,8 +63,12 @@ def get_identity() -> dict | None:
     return _identity_var.get()
 
 
-def call_tool(tool_name: str, entities: dict, timeout: float = TOOL_TIMEOUT_SECONDS) -> str:
+def call_tool(
+    tool_name: str, entities: dict, timeout: float = TOOL_TIMEOUT_SECONDS, idempotency_key: str | None = None,
+) -> str:
     """Returns back's data as a JSON string. timeout is capped at TOOL_TIMEOUT_SECONDS.
+
+    idempotency_key wins over the message id of tool_identity (the new agent sends the Draft id).
 
     Soft failures (e.g. NOT_FOUND) come back as JSON with outcome and error.
     Hard gRPC failures raise ToolCallError.
@@ -84,7 +88,7 @@ def call_tool(tool_name: str, entities: dict, timeout: float = TOOL_TIMEOUT_SECO
                     merchant_id=identity.get("merchant_id") or "",
                     customer_id=identity.get("customer_id") or "",
                 ),
-                idempotency_key=identity.get("message_id") or "",
+                idempotency_key=idempotency_key or identity.get("message_id") or "",
             ),
             metadata=_auth_metadata(),
             timeout=min(timeout, TOOL_TIMEOUT_SECONDS),
@@ -95,7 +99,10 @@ def call_tool(tool_name: str, entities: dict, timeout: float = TOOL_TIMEOUT_SECO
         raise ToolCallError(f"{(status.name if status else 'UNKNOWN')}: {details}") from exc
 
     if not response.success:
-        payload: dict = {"outcome": response.outcome, "error": response.error or response.outcome or "failed"}
+        payload: dict = {
+            "outcome": response.outcome, "error": response.error or response.outcome or "failed",
+            "error_code": response.error_code,
+        }
         if response.data_json:
             try:
                 payload.update(json.loads(response.data_json))

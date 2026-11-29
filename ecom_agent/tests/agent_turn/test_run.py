@@ -7,7 +7,7 @@ from turn import run
 from turn.ai import budget
 from turn.core.reply import AskProduct, NoMatch
 from turn.core.session import Session, State
-from turn.core.transition import Say, SearchProducts, TurnFailed
+from turn.core.transition import ConfirmOrder, ConfirmResult, Say, SearchProducts, TurnFailed
 from turn.core.understood import Understood
 from turn.infra.back import BackTools
 from turn.run import run_turn
@@ -82,11 +82,12 @@ def test_tools_run_for_this_conversation(make_deps, shop):
 
     run_turn(customer_says("3andkom Nike?", conversation_id="c9", message_id="m9"), deps)
 
-    assert seen == [{"conversation_id": "c9", "merchant_id": "shop1", "customer_id": "cust1", "message_id": "m9"}]
+    # No message id: the Draft id, sent with createOrder, is the only idempotency key.
+    assert seen == [{"conversation_id": "c9", "merchant_id": "shop1", "customer_id": "cust1", "message_id": ""}]
 
 
 def test_every_reply_of_the_turn_reaches_llm2(make_deps, monkeypatch):
-    def reducer(session, event):
+    def reducer(session, event, **_):
         if isinstance(event, Understood):
             return session, [SearchProducts(query="Nike"), Say(reply=AskProduct())]
         return session, [Say(reply=NoMatch(query=event.request.query))]
@@ -103,7 +104,7 @@ def test_every_reply_of_the_turn_reaches_llm2(make_deps, monkeypatch):
 def test_a_turn_stops_after_max_steps_and_keeps_the_session(make_deps, shop, store, monkeypatch):
     real = run.transition
 
-    def reducer(session, event):
+    def reducer(session, event, **_):
         if isinstance(event, TurnFailed):
             return real(session, event)
         return session.model_copy(update={"state": State.COLLECTING}), [SearchProducts(query="Nike")]
@@ -113,8 +114,25 @@ def test_a_turn_stops_after_max_steps_and_keeps_the_session(make_deps, shop, sto
     out = run_turn(customer_says("3andkom Nike?"), make_deps(understands(search="Nike"), phrases("...")))
 
     assert out.reply == "Lahda bark, nwelilek."
-    assert len(shop.calls) == run.MAX_STEPS
+    assert len(shop.calls) == run.MAX_READS
     assert store.load("c1").state == State.BROWSING
+
+
+def test_reads_and_writes_have_their_own_step_cap(make_deps, shop, monkeypatch):
+    """A yes with a new product: a search, then createOrder and confirmOrder, in one Turn."""
+    plan = [SearchProducts(query="Nike")] * run.MAX_READS + [ConfirmOrder()] * run.MAX_WRITES
+
+    def reducer(session, event, **_):
+        if isinstance(event, Understood):
+            return session, list(plan)
+        return session, [Say(reply=AskProduct())] if isinstance(event, ConfirmResult) else []
+
+    monkeypatch.setattr(run, "transition", reducer)
+
+    out = run_turn(customer_says("wah"), make_deps(understands(), phrases("ok")))
+
+    assert out.reply == "ok"
+    assert len(shop.calls) == run.MAX_READS + run.MAX_WRITES
 
 
 def test_llm2_writes_in_the_customer_language(make_deps):
@@ -282,7 +300,7 @@ def test_a_turn_out_of_time_sends_one_moment_and_calls_no_tool(make_deps, shop, 
 def test_tool_calls_get_a_deadline_inside_the_turn_budget(make_deps, shop, clock):
     timeouts = []
 
-    def call_tool(name: str, args: dict, *, timeout: float) -> str:
+    def call_tool(name: str, args: dict, *, timeout: float, **_) -> str:
         timeouts.append(timeout)
         return shop.fake_call_tool(name, args)
 
@@ -309,7 +327,7 @@ def test_a_bad_answer_from_back_counts_as_a_tool_failure(make_deps, answer):
 
 
 def test_the_same_question_reaches_llm2_once(make_deps, monkeypatch):
-    def reducer(session, event):
+    def reducer(session, event, **_):
         if isinstance(event, Understood):
             return session, [SearchProducts(query="Nike"), SearchProducts(query="Montre")]
         return session, [Say(reply=AskProduct())]

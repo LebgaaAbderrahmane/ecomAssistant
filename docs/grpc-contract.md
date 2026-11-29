@@ -57,7 +57,7 @@ currently emits it (liveness, not readiness).
 | `tool_name` | string | One of the 11 contract tools (below). |
 | `entities_json` | string | JSON object of agent-supplied arguments. |
 | `identity` | Identity | `conversation_id` (required), `merchant_id`, `customer_id`. |
-| `idempotency_key` | string | Same value on every try of the same customer message. The agent sends the message id. Empty means the caller has none. Only `createOrder` reads it: it makes one order per key and returns the first order on a repeat. |
+| `idempotency_key` | string | Same value on every try of the same order. The old graph sends the message id. The new agent (`turn/`) sends the Draft id with `createOrder` only, because a Draft spans many messages (ADR 0007). Empty means the caller has none. Only `createOrder` reads it: it makes one order per key and returns the first order on a repeat. |
 
 `identity` selects the conversation row, which is the **authoritative scope**:
 merchant/customer are materialized from the row, and a mismatched
@@ -108,7 +108,7 @@ on. `back` keeps the list in `modules/ai/tools/errorCodes.ts`.
 | `ERROR_CODE_UNKNOWN_COMMUNE` | `createOrder` / `modifyOrder`: the commune is not known, or not in that wilaya. |
 | `ERROR_CODE_OUT_OF_STOCK` | `createOrder`: the product is out of stock. |
 | `ERROR_CODE_ORDER_ALREADY_CANCELLED` | `cancelOrder`: the order is already cancelled. |
-| `ERROR_CODE_NO_PENDING_ORDER` | `modifyOrder`: the order does not exist or is no longer `PENDING`. |
+| `ERROR_CODE_NO_PENDING_ORDER` | `modifyOrder`: the order does not exist or can no longer change. Only `PENDING` and `CONFIRMED` orders change (a chat order is `CONFIRMED` right after the yes); from `SHIPPED` on, and `CANCELLED`, it is refused. |
 | `ERROR_CODE_HUMAN_TAKEOVER` | A read tool was refused (see below). |
 | `ERROR_CODE_INTERNAL` | The tool crashed. |
 
@@ -148,7 +148,7 @@ context:
 | `getOrderStatus` | `{"orderId", "status", "trackingNumber"}` |
 | `createOrder` | `{"orderId", "productName", "quantity", "price", "totalAmount", "deliveryCost", "wilaya", "commune", "address"}` |
 | `confirmOrder` | `{"orderId", "productName", "status"}` |
-| `modifyOrder` | `{"orderId", "productName", "quantity", "wilaya", "commune", "deliveryCost", "totalAmount"}` |
+| `modifyOrder` | `{"orderId", "productName", "quantity", "wilaya", "commune", "address", "deliveryCost", "totalAmount"}` |
 | `cancelOrder` | `{"orderId", "productName", "status"}` |
 | `escalateConversation` | `{"escalated": true, "reason"}` or `{"escalated": false}` (already taken over) |
 
