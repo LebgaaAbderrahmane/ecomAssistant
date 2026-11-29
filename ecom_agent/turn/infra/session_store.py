@@ -1,9 +1,13 @@
+import logging
 from typing import Protocol
 
 import psycopg
 from psycopg.types.json import Jsonb
+from pydantic import ValidationError
 
 from turn.core.session import Session
+
+logger = logging.getLogger(__name__)
 
 
 class SessionStore(Protocol):
@@ -52,7 +56,7 @@ class PostgresSessionStore:
     def load(self, conversation_id: str) -> Session:
         with self._connect() as conn:
             row = conn.execute(_LOAD, (conversation_id,)).fetchone()
-        return Session.model_validate(row[0]) if row else Session(conversation_id=conversation_id)
+        return _read(conversation_id, row[0]) if row else Session(conversation_id=conversation_id)
 
     def save(self, session: Session) -> None:
         with self._connect() as conn:
@@ -61,3 +65,21 @@ class PostgresSessionStore:
     def _connect(self) -> psycopg.Connection:
         # A short connection per call: safe across the server's threads. Leaving the `with` block commits.
         return psycopg.connect(self._database_url)
+
+
+def _read(conversation_id: str, data: object) -> Session:
+    """A row that no longer matches Session must not block its Conversation: it starts fresh."""
+    try:
+        return Session.model_validate(data)
+    except ValidationError as exc:
+        # Without the input values: they hold customer data.
+        logger.warning(
+            "stored Session of conversation=%s does not match; starting fresh: %s",
+            conversation_id, exc.errors(include_input=False, include_url=False, include_context=False),
+        )
+    fresh = Session(conversation_id=conversation_id)
+    # The Draft counter stays: a used Draft id would make createOrder return the old order.
+    drafts = data.get("drafts_opened") if isinstance(data, dict) else None
+    if isinstance(drafts, int):
+        fresh.drafts_opened = drafts
+    return fresh

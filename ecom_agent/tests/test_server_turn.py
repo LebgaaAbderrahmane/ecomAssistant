@@ -49,8 +49,8 @@ def make_deps(shop, llm1=None, llm2=None, lock_timeout: float = WAIT) -> TurnDep
         store=InMemorySessionStore(),
         tools=BackTools(call_tool=shop.fake_call_tool),
         guard=TurnGuard(InMemoryStore(), lock_timeout=lock_timeout),
-        understand_model=(llm1 or understands(search="Nike")).model,
-        phrase_model=(llm2 or phrases("3andna Nike Air Max b 12000 DA.")).model,
+        understand_models=[(llm1 or understands(search="Nike")).model],
+        phrase_models=[(llm2 or phrases("3andna Nike Air Max b 12000 DA.")).model],
     )
 
 
@@ -113,12 +113,12 @@ def test_a_turn_with_no_reply_gets_an_empty_response(shop):
     assert response == Response()
 
 
-def test_a_failed_turn_escalates(shop):
+def test_a_failed_turn_gets_the_one_moment_reply(shop):
     deps = make_deps(shop, llm1=FakeLLM(RuntimeError("every model is down")))
 
     response = server.TurnAgentService(deps).ProcessMessage(request(), FakeContext())
 
-    assert response == Response(decision=Response.DECISION_ESCALATE)
+    assert response == Response(decision=Response.DECISION_REPLY, text="Lahda bark, nwelilek.")
 
 
 @pytest.mark.parametrize("trigger", ["TRIGGER_ORDER_CREATED", "TRIGGER_HANDBACK", "TRIGGER_FOLLOW_UP"])
@@ -162,7 +162,7 @@ class FakePostgresSessions(InMemorySessionStore):
 def start(monkeypatch):
     """Builds the service like serve() does, without Postgres or an LLM key."""
     monkeypatch.setattr(config, "_model", SimpleNamespace(configured=True))
-    monkeypatch.setattr(server, "default_model", lambda: None)
+    monkeypatch.setattr(server, "default_models", lambda: None)
     monkeypatch.setattr(server, "open_postgres_store", lambda database_url: InMemoryStore())
     monkeypatch.setattr(server, "PostgresSessionStore", FakePostgresSessions)
     monkeypatch.setenv("DATABASE_URL", DATABASE_URL)
@@ -191,9 +191,9 @@ def test_the_turn_setting_uses_the_postgres_session_store_and_the_real_back_tool
     assert type(service) is server.TurnAgentService
     assert service.deps.store.database_url == DATABASE_URL
     assert type(service.deps.tools) is BackTools
-    # None: every Turn takes the default model, Gemini and then Groq.
-    assert service.deps.understand_model is None
-    assert service.deps.phrase_model is None
+    # None: every Turn takes the default models, Gemini and then Groq.
+    assert service.deps.understand_models is None
+    assert service.deps.phrase_models is None
     assert "PYDANTIC_AI_NO_BANNER" in os.environ
 
 
@@ -213,7 +213,7 @@ def test_the_new_agent_does_not_start_without_an_llm_key(start, monkeypatch):
     def no_key():
         raise RuntimeError("no LLM API key")
 
-    monkeypatch.setattr(server, "default_model", no_key)
+    monkeypatch.setattr(server, "default_models", no_key)
 
     with pytest.raises(RuntimeError, match="no LLM API key"):
         start("turn")

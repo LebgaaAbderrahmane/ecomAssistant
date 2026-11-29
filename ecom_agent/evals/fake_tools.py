@@ -58,7 +58,7 @@ def _order_result(entities: dict, **changes: Any) -> str:
     return json.dumps({**order, **changes}, ensure_ascii=False)
 
 
-def fake_call_tool(tool_name: str, entities: dict) -> str:
+def fake_call_tool(tool_name: str, entities: dict, timeout: float | None = None) -> str:
     calls.append({"name": tool_name, "args": dict(entities)})
     if tool_name == "searchProducts":
         query = str(entities.get("product") or "")

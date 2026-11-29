@@ -59,18 +59,19 @@ currently emits it (liveness, not readiness).
 | `identity` | Identity | `conversation_id` (required), `merchant_id`, `customer_id`. |
 | `idempotency_key` | string | Same value on every try of the same customer message. The agent sends the message id. Empty means the caller has none. Only `createOrder` reads it: it makes one order per key and returns the first order on a repeat. |
 
+`identity` selects the conversation row, which is the **authoritative scope**:
+merchant/customer are materialized from the row, and a mismatched
+`merchant_id`/`customer_id` is rejected (cross-tenant guard).
+
 ### Deadline
 
 Every `ExecuteTool` call has a deadline. The agent sets 15 s
 (`TOOL_TIMEOUT_SECONDS` in `ecom_agent/tools/grpc.py`), because the product
-search calls an LLM inside `back`. A call that passes it fails with
+search calls an LLM inside `back`. The new agent (`turn/`) passes the time left
+in its 8 s Turn instead, never more than 15 s. A call that passes it fails with
 `DEADLINE_EXCEEDED`. `back` does not stop a tool that is already running, so a
 write may still happen. `createOrder` is safe to repeat with the same
 `idempotency_key`.
-
-`identity` selects the conversation row, which is the **authoritative scope**:
-merchant/customer are materialized from the row, and a mismatched
-`merchant_id`/`customer_id` is rejected (cross-tenant guard).
 
 ### Response
 
@@ -96,8 +97,9 @@ succeeded. The business outcome is carried in the body:
 
 ### `error_code`
 
-Every `success=false` response has one. The agent acts on the code, not on the
-`error` text. `back` keeps the list in `modules/ai/tools/errorCodes.ts`.
+Every `success=false` response has one, so an agent can act on the code instead
+of the `error` text. The old graph does not read it: it passes the `error` text
+on. `back` keeps the list in `modules/ai/tools/errorCodes.ts`.
 
 | Wire `error_code` | When |
 | --- | --- |
@@ -220,7 +222,7 @@ are missing.
 | `TRIGGER_UNSPECIFIED` | Never. Callers from before the field. The agent reads it as a customer message. | As below. |
 | `TRIGGER_CUSTOMER_MESSAGE` | A customer message arrives. | Uses `decision` (next table). |
 | `TRIGGER_FOLLOW_UP` | Never yet (no follow-ups). | Not defined yet. |
-| `TRIGGER_ORDER_CREATED` | A website order (Shopify webhook or `simulate-order`) is `PENDING`, so it needs COD confirmation. Chat orders do not send it. | Ignores it. `back` sends the confirmation message itself. |
+| `TRIGGER_ORDER_CREATED` | A website order (Shopify webhook or `simulate-order`) is `PENDING`, so it needs COD confirmation. Not sent while WhatsApp is not connected. Chat orders do not send it. | Ignores it. `back` sends the confirmation message itself. |
 | `TRIGGER_HANDBACK` | The merchant gives a held Conversation back to the agent: resolves its escalation (`POST /escalations/:id/resolve` or `resolve-all`), or resumes it (`PATCH /orders/bulk-hold` with `hold: false`). | Ignores it. The customer gets no message. |
 
 The two event triggers (`ORDER_CREATED`, `HANDBACK`):
@@ -228,7 +230,7 @@ The two event triggers (`ORDER_CREATED`, `HANDBACK`):
 - Go through the `message` queue, so a failed call is retried (5 tries).
 - Are skipped while a human owns the Conversation.
 - Carry no order id. The agent reads the current order with `GetConversationContext`.
-- Have a 10 s deadline. A customer message call has none yet.
+- Have a 10 s deadline. A customer message call has 90 s while the old graph is live: it can wait 60 s for the turn lock and then run. #136 lowers it to 12 s (the new agent's 8 s Turn plus a margin) when `run_turn()` goes live (`back/src/grpc/agentDeadline.ts`). On a deadline the job fails and is retried.
 - Are not ordered against customer messages in the queue.
 
 The old graph ignores them: it answers OK with an empty response and runs nothing.
@@ -240,7 +242,7 @@ The old graph ignores them: it answers OK with an empty response and runs nothin
 | Decision | Meaning |
 | --- | --- |
 | `DECISION_REPLY` | Agent produced `text`; backend sends it to the customer and persists it. |
-| `DECISION_ESCALATE` | Agent wants a human (empty reply text, graph error, or non-customer message); backend sets `takenOverByHuman`. |
+| `DECISION_ESCALATE` | Agent wants a human (empty reply text, graph error, or non-customer message); backend sets `takenOverByHuman`. The new agent will also set `escalate_reason` (`refund`, `angry`, `asked_human`, `stuck`) and a short `text` for the customer; `back` ignores both today. |
 
 Auth failure → `UNAUTHENTICATED` (code 16); a customer message with an empty `message_id` → `NOT_FOUND` (5).
 

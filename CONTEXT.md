@@ -64,8 +64,11 @@ The yes or no question about an order that came from the shop's website. The ord
 A Draft is ready when every piece it needs is known, so the agent can run the tool. For an order, that includes the Delivery address. Until then it is still being collected.
 
 **Session**:
-What the agent remembers about one Conversation: where the Conversation is now, the Draft, the products shown to the customer, the Delivery address and the customer's language.
+What the agent remembers about one Conversation: where the Conversation is now, the Draft, the open question, the products shown to the customer, the Delivery address and the customer's language.
 _Avoid_: conversation notes, memory, flow
+
+**Open question**:
+The question the agent asked and waits an answer for, one at most. The customer's next yes or no answers it.
 
 **Turn**:
 One run of the agent for one customer message. It ends with a reply or an Escalation.
@@ -74,3 +77,6 @@ _Avoid_: request, job
 **Stalled Turn**:
 A Turn where the customer gave the Draft nothing new. A Turn that adds anything resets the count.
 _Avoid_: failed attempt
+
+**Failed Turn**:
+A Turn where a model or a tool failed, or the time ran out. The customer gets a "one moment" text. 3 in a row make an Escalation. A Turn that works resets the count.

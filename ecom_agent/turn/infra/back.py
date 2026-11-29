@@ -6,11 +6,12 @@ from grpc_gen.tools.v1 import tool_pb2
 from tools import grpc as tool_grpc
 from turn.core.session import Product
 
-CallTool = Callable[[str, dict], str]
+# call_tool(name, args, timeout=seconds) -> back's JSON answer.
+CallTool = Callable[..., str]
 
 
 class ToolFailed(Exception):
-    """back could not run the tool (not a plain NOT_FOUND)."""
+    """back could not run the tool (not a plain NOT_FOUND), or its answer can't be read."""
 
 
 class BackTools:
@@ -26,20 +27,40 @@ class BackTools:
         ):
             yield
 
-    def search_products(self, query: str) -> list[Product]:
+    def search_products(self, query: str, *, timeout: float) -> list[Product]:
         """The shop's products matching the query. Empty when back finds none."""
-        data = self._call("searchProducts", {"product": query})
+        data = self._call("searchProducts", {"product": query}, timeout)
         if "products" in data:
-            return [_product(p) for p in data["products"]]
+            try:
+                return [_product(p) for p in data["products"]]
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ToolFailed(f"searchProducts: bad product list: {exc!r}") from exc
         if data.get("outcome") == tool_pb2.ExecuteToolResponse.OUTCOME_NOT_FOUND:
             return []
         raise ToolFailed(f"searchProducts: {data.get('error') or data}")
 
-    def _call(self, name: str, args: dict) -> dict:
+    def confirm_order(self, *, timeout: float) -> str | None:
+        """Confirms the Conversation's current order (back fills its id). Returns the product name."""
+        return self._order_write("confirmOrder", timeout)
+
+    def cancel_order(self, *, timeout: float) -> str | None:
+        """Cancels the Conversation's current order (back fills its id). Returns the product name."""
+        return self._order_write("cancelOrder", timeout)
+
+    def _order_write(self, name: str, timeout: float) -> str | None:
+        data = self._call(name, {}, timeout)
+        if "orderId" not in data:
+            raise ToolFailed(f"{name}: {data.get('error') or data}")
+        return data.get("productName")
+
+    def _call(self, name: str, args: dict, timeout: float) -> dict:
         try:
-            return json.loads(self._call_tool(name, args))
+            data = json.loads(self._call_tool(name, args, timeout=timeout))
         except (tool_grpc.ToolCallError, json.JSONDecodeError) as exc:
             raise ToolFailed(f"{name}: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ToolFailed(f"{name}: the answer is not a JSON object")
+        return data
 
 
 def _product(raw: dict) -> Product:

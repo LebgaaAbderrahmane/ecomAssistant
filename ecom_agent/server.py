@@ -15,7 +15,7 @@ from notes_store import open_postgres_store
 from prompts.common import GREETING
 from grpc_gen.agent.v1 import agent_pb2, agent_pb2_grpc
 from tools.grpc import tool_identity
-from turn.ai.models import default_model
+from turn.ai.models import default_models
 from turn.infra.back import BackTools
 from turn.infra.session_store import PostgresSessionStore
 from turn.run import TurnDeps, TurnInput, run_turn
@@ -40,6 +40,12 @@ def _authorized(metadata) -> bool:
         if key.lower() == "authorization" and hmac.compare_digest(value.encode(), expected.encode()):
             return True
     return False
+
+
+def _trigger_name(trigger: int) -> str:
+    # A newer back may send a number these stubs do not know, and Name() would raise on it.
+    value = agent_pb2.ProcessMessageRequest.Trigger.DESCRIPTOR.values_by_number.get(trigger)
+    return value.name if value else str(trigger)
 
 
 def _last_reply(state) -> str:
@@ -88,7 +94,11 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
             return agent_pb2.ProcessMessageResponse()
         if request.trigger not in _MESSAGE_TRIGGERS:
             # The agent only answers customer messages for now. back sends nothing from this empty answer.
-            log.info("trigger %s ignored for conversation=%s", request.trigger, request.conversation_id)
+            log.info(
+                "trigger %s ignored for conversation=%s",
+                _trigger_name(request.trigger),
+                request.conversation_id,
+            )
             return agent_pb2.ProcessMessageResponse()
         if not request.message_id:
             context.set_code(grpc.StatusCode.NOT_FOUND)
@@ -223,7 +233,7 @@ def _build_turn_service() -> TurnAgentService:
     # Pydantic AI prints a banner on its first run. Keep it out of the server log.
     os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
     # Raises without an API key. Stop at start, so the container restarts.
-    default_model()
+    default_models()
     database_url = os.environ.get("DATABASE_URL")
     if not database_url:
         raise RuntimeError("AGENT_ENGINE=turn needs DATABASE_URL: the Session is saved in Postgres")

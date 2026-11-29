@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { config } from '../config/index.js';
 import { loaderOptions, PROTO_ROOT } from './proto.js';
 import { grpcLogger } from '../lib/logger';
+import { processMessageDeadline } from './agentDeadline.js';
 
 function elapsedMs(startedAt: bigint): number {
   return Number(process.hrtime.bigint() - startedAt) / 1e6;
@@ -45,9 +46,6 @@ export type AgentDecision =
   | 'DECISION_REPLY'
   | 'DECISION_ESCALATE'
   | 'DECISION_UNAVAILABLE';
-
-// An event only updates the agent's Session, so it must answer fast. A customer Turn has no limit yet.
-const EVENT_DEADLINE_MS = 10_000;
 
 export interface AgentServiceClient extends grpc.Client {
   Health(request: HealthRequest, callback: grpc.requestCallback<HealthResponse>): grpc.ClientUnaryCall;
@@ -131,8 +129,7 @@ export function agentProcessMessage(
     messageId: request.messageId,
     trigger: request.trigger,
   });
-  const options: grpc.CallOptions =
-    request.trigger === 'TRIGGER_CUSTOMER_MESSAGE' ? {} : { deadline: Date.now() + EVENT_DEADLINE_MS };
+  const options: grpc.CallOptions = { deadline: processMessageDeadline(request.trigger) };
   return new Promise((resolve, reject) => {
     client.ProcessMessage(request, options, (err, response) => {
       const ms = elapsedMs(startedAt);
