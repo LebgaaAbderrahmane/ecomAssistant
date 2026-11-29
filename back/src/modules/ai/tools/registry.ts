@@ -18,6 +18,7 @@ import {
 } from '../schemas/intents.schemas';
 import { enqueueOrderJob } from '../../../queues/order.queue';
 import { createOrderOnce } from './createOrderOnce';
+import type { ToolErrorCode } from './errorCodes';
 import {
   buildProductCatalog,
   fetchProductsByIds,
@@ -82,12 +83,14 @@ async function validateCommune(name: string, wilaya?: string): Promise<CommuneVa
 // Absent on plain operational failures (bad args, missing context, infra errors).
 export type ToolOutcome = 'SUCCESS' | 'NOT_FOUND' | 'AMBIGUOUS';
 
-export interface ToolResult {
-  success: boolean;
+// A failure always says why, so the agent can act on it.
+export type ToolResult = {
   data?: Record<string, unknown>;
-  error?: string;
   outcome?: ToolOutcome;
-}
+} & (
+  | { success: true; error?: undefined; errorCode?: undefined }
+  | { success: false; error: string; errorCode: ToolErrorCode }
+);
 
 type ToolEntities = Record<string, string | number | boolean | null>;
 
@@ -121,11 +124,11 @@ function formatProducts(products: Product[]) {
 const searchProducts: ToolHandler = async (entities) => {
   const parsedArgs = SearchProductsArgsSchema.safeParse(entities);
   if (!parsedArgs.success) {
-    return { success: false, error: 'No product name provided to search for' };
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'No product name provided to search for' };
   }
   const query = parsedArgs.data.product.trim();
   if (!query) {
-    return { success: false, error: 'No product name provided to search for' };
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'No product name provided to search for' };
   }
 
   // A pure explicit catalog query — no memory, no bare-reference resolution.
@@ -146,6 +149,7 @@ const searchProducts: ToolHandler = async (entities) => {
       success: false,
       outcome: 'NOT_FOUND',
       data: { query },
+      errorCode: 'NOT_FOUND',
       error: `No product matching "${query}" exists in the store's catalog.`,
     };
   }
@@ -162,6 +166,7 @@ const searchProducts: ToolHandler = async (entities) => {
     success: false,
     outcome: 'NOT_FOUND',
     data: { query },
+    errorCode: 'NOT_FOUND',
     error: `No product matching "${query}" exists in the store's catalog.`,
   };
 };
@@ -169,7 +174,7 @@ const searchProducts: ToolHandler = async (entities) => {
 const getOrderStatus: ToolHandler = async (entities) => {
   const parsedArgs = GetOrderStatusArgsSchema.safeParse(entities);
   if (!parsedArgs.success) {
-    return { success: false, error: 'No order provided to check status for' };
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'No order provided to check status for' };
   }
   const orderId = parsedArgs.data.orderId;
 
@@ -178,7 +183,7 @@ const getOrderStatus: ToolHandler = async (entities) => {
   });
 
   if (!order) {
-    return { success: false, outcome: 'NOT_FOUND', error: 'Order not found' };
+    return { success: false, outcome: 'NOT_FOUND', errorCode: 'NOT_FOUND', error: 'Order not found' };
   }
 
   return {
@@ -190,7 +195,7 @@ const getOrderStatus: ToolHandler = async (entities) => {
 const calculateShipping: ToolHandler = async (entities) => {
   const parsedArgs = CalculateShippingArgsSchema.safeParse(entities);
   if (!parsedArgs.success) {
-    return { success: false, error: 'No wilaya provided to calculate shipping for' };
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'No wilaya provided to calculate shipping for' };
   }
 
   const cost = await prisma.wilayaDeliveryCost.findFirst({
@@ -201,6 +206,7 @@ const calculateShipping: ToolHandler = async (entities) => {
     return {
       success: false,
       outcome: 'NOT_FOUND',
+      errorCode: 'NOT_FOUND',
       error: `No delivery cost configured for "${parsedArgs.data.wilaya}"`,
     };
   }
@@ -212,7 +218,7 @@ const confirmOrder: ToolHandler = async (entities) => {
   const parsedArgs = ConfirmOrderArgsSchema.safeParse(entities);
 
   if (!parsedArgs.success) {
-    return { success: false, error: 'Missing order confirmation parameters' };
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'Missing order confirmation parameters' };
   }
 
   try {
@@ -244,6 +250,7 @@ const confirmOrder: ToolHandler = async (entities) => {
     if (err?.code === 'P2025') {
       return {
         success: false,
+        errorCode: 'NOT_FOUND',
         error: 'Order not found',
       };
     }
@@ -256,7 +263,7 @@ const cancelOrder: ToolHandler = async (entities) => {
   const parsedArgs = CancelOrderArgsSchema.safeParse(entities);
 
   if (!parsedArgs.success) {
-    return { success: false, error: 'Missing order cancellation parameters' };
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'Missing order cancellation parameters' };
   }
 
   try {
@@ -269,11 +276,11 @@ const cancelOrder: ToolHandler = async (entities) => {
     });
 
     if (!existing) {
-      return { success: false, error: 'Order not found' };
+      return { success: false, errorCode: 'NOT_FOUND', error: 'Order not found' };
     }
 
     if (existing.status === 'CANCELLED') {
-      return { success: false, error: 'Order is already cancelled' };
+      return { success: false, errorCode: 'ORDER_ALREADY_CANCELLED', error: 'Order is already cancelled' };
     }
 
     const order = await prisma.order.update({
@@ -304,6 +311,7 @@ const cancelOrder: ToolHandler = async (entities) => {
     if (err?.code === 'P2025') {
       return {
         success: false,
+        errorCode: 'NOT_FOUND',
         error: 'Order not found',
       };
     }
@@ -315,7 +323,7 @@ const cancelOrder: ToolHandler = async (entities) => {
 const selectProduct: ToolHandler = async (entities) => {
   const parsedArgs = SelectProductArgsSchema.safeParse(entities);
   if (!parsedArgs.success) {
-    return { success: false, error: 'No product name or product id provided to select' };
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'No product name or product id provided to select' };
   }
 
   let product: Product | null = null;
@@ -334,7 +342,7 @@ const selectProduct: ToolHandler = async (entities) => {
   }
 
   if (!product) {
-    return { success: false, outcome: 'NOT_FOUND', error: 'Product not found' };
+    return { success: false, outcome: 'NOT_FOUND', errorCode: 'NOT_FOUND', error: 'Product not found' };
   }
 
   return {
@@ -353,7 +361,7 @@ const selectProduct: ToolHandler = async (entities) => {
 const getProductDetails: ToolHandler = async (entities) => {
   const parsedArgs = GetProductDetailsArgsSchema.safeParse(entities);
   if (!parsedArgs.success) {
-    return { success: false, error: 'Missing product details context' };
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'Missing product details context' };
   }
   const productName = parsedArgs.data.productName;
 
@@ -373,7 +381,7 @@ const getProductDetails: ToolHandler = async (entities) => {
   }
 
   if (!product) {
-    return { success: false, outcome: 'NOT_FOUND', error: 'Product not found' };
+    return { success: false, outcome: 'NOT_FOUND', errorCode: 'NOT_FOUND', error: 'Product not found' };
   }
 
   return {
@@ -393,7 +401,7 @@ const getProductDetails: ToolHandler = async (entities) => {
 const suggestProducts: ToolHandler = async (entities) => {
   const parsedArgs = SuggestProductsArgsSchema.safeParse(entities);
   if (!parsedArgs.success) {
-    return { success: false, error: 'Missing suggestion context' };
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'Missing suggestion context' };
   }
 
   // Explicit criteria only — abandoned/discussed product ids arrive as the
@@ -422,6 +430,7 @@ const suggestProducts: ToolHandler = async (entities) => {
       return {
         success: false,
         outcome: 'NOT_FOUND',
+        errorCode: 'NOT_FOUND',
         error: 'No products in the store match those preferences.',
       };
     }
@@ -442,6 +451,7 @@ const suggestProducts: ToolHandler = async (entities) => {
     return {
       success: false,
       outcome: 'NOT_FOUND',
+      errorCode: 'NOT_FOUND',
       error: 'No products available to recommend right now.',
     };
   }
@@ -456,7 +466,7 @@ const createOrder: ToolHandler = async (entities, ctx) => {
   const parsedArgs = CreateOrderArgsSchema.safeParse(entities);
   if (!parsedArgs.success) {
     const missing = parsedArgs.error.issues.map(i => i.path.join('.')).join(', ');
-    return { success: false, error: `Missing required fields: ${missing}` };
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: `Missing required fields: ${missing}` };
   }
 
   const { productId, quantity, wilaya, address, merchantId, customerId, conversationId } = parsedArgs.data;
@@ -481,13 +491,14 @@ const createOrder: ToolHandler = async (entities, ctx) => {
             ok: false,
             failure: {
               success: false,
+              errorCode: 'UNKNOWN_COMMUNE',
               error: `Baladia "${communeInput}" makanach. Chno khatrek? ${list}`,
             },
           };
         }
         return {
           ok: false,
-          failure: { success: false, error: `Baladia "${communeInput}" makanach f l'wilaya dyal ${wilaya}.` },
+          failure: { success: false, errorCode: 'UNKNOWN_COMMUNE', error: `Baladia "${communeInput}" makanach f l'wilaya dyal ${wilaya}.` },
         };
       }
       const commune = communeCheck.commune!;
@@ -496,11 +507,11 @@ const createOrder: ToolHandler = async (entities, ctx) => {
         where: { id: productId, merchantId },
       });
       if (!product) {
-        return { ok: false, failure: { success: false, error: `Product not found. Choose a product first.` } };
+        return { ok: false, failure: { success: false, errorCode: 'NOT_FOUND', error: `Product not found. Choose a product first.` } };
       }
 
       if (product.stockStatus === 'out_of_stock') {
-        return { ok: false, failure: { success: false, error: `Product "${product.name}" is out of stock` } };
+        return { ok: false, failure: { success: false, errorCode: 'OUT_OF_STOCK', error: `Product "${product.name}" is out of stock` } };
       }
 
       const deliveryCostRow = await prisma.wilayaDeliveryCost.findFirst({
@@ -575,7 +586,7 @@ const createOrder: ToolHandler = async (entities, ctx) => {
 const modifyOrder: ToolHandler = async (entities) => {
   const parsedArgs = ModifyOrderArgsSchema.safeParse(entities);
   if (!parsedArgs.success) {
-    return { success: false, error: 'No fields provided to modify' };
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'No fields provided to modify' };
   }
 
   const order = await prisma.order.findFirst({
@@ -588,7 +599,7 @@ const modifyOrder: ToolHandler = async (entities) => {
   });
 
   if (!order) {
-    return { success: false, error: 'No pending order found to update' };
+    return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'No pending order found to update' };
   }
 
   // Resolve the product to get current price for total recalculation
@@ -596,7 +607,7 @@ const modifyOrder: ToolHandler = async (entities) => {
     where: { id: order.productId, merchantId: parsedArgs.data.merchantId },
   });
   if (!product) {
-    return { success: false, error: 'Product for this order no longer exists' };
+    return { success: false, errorCode: 'NOT_FOUND', error: 'Product for this order no longer exists' };
   }
 
   const updateData: Record<string, string | number> = {};
@@ -620,11 +631,13 @@ const modifyOrder: ToolHandler = async (entities) => {
         const list = communeCheck.suggestions.join(', ');
         return {
           success: false,
+          errorCode: 'UNKNOWN_COMMUNE',
           error: `Baladia "${parsedArgs.data.commune}" makanach. Chno khatrek? ${list}`,
         };
       }
       return {
         success: false,
+        errorCode: 'UNKNOWN_COMMUNE',
         error: `Baladia "${parsedArgs.data.commune}" makanach f l'wilaya dyal ${parsedArgs.data.wilaya ?? order.wilaya}.`,
       };
     }
@@ -680,7 +693,7 @@ const modifyOrder: ToolHandler = async (entities) => {
 const escalateConversation: ToolHandler = async (entities) => {
   const parsedArgs = EscalateConversationArgsSchema.safeParse(entities);
   if (!parsedArgs.success) {
-    return { success: false, error: 'Missing escalation context' };
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'Missing escalation context' };
   }
   const { merchantId, customerId, conversationId, reason } = parsedArgs.data;
 
@@ -688,7 +701,7 @@ const escalateConversation: ToolHandler = async (entities) => {
     where: { id: conversationId },
   });
   if (!conversation) {
-    return { success: false, error: 'Conversation not found' };
+    return { success: false, errorCode: 'NOT_FOUND', error: 'Conversation not found' };
   }
 
   // Idempotent — one escalation per conversation.
@@ -760,12 +773,12 @@ export const executeTool = async (
   const parsed = toolSchemas[toolName].safeParse(entities);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    return { success: false, error: issue?.message ?? 'Invalid tool arguments' };
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: issue?.message ?? 'Invalid tool arguments' };
   }
   try {
     return await toolRegistry[toolName](parsed.data as ToolEntities, ctx);
   } catch (err) {
     console.error(`[tools] "${toolName}" threw an unexpected error`, err);
-    return { success: false, error: 'Tool execution failed unexpectedly' };
+    return { success: false, errorCode: 'INTERNAL', error: 'Tool execution failed unexpectedly' };
   }
 };

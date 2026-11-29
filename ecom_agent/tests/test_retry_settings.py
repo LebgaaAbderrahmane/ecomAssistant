@@ -9,9 +9,11 @@ from llm.client import build_client
 class FakeStub:
     def __init__(self) -> None:
         self.requests: list = []
+        self.timeouts: list = []
 
-    def ExecuteTool(self, request, metadata=None):
+    def ExecuteTool(self, request, metadata=None, timeout=None):
         self.requests.append(request)
+        self.timeouts.append(timeout)
         return tool_pb2.ExecuteToolResponse(success=True, data_json="{}")
 
 
@@ -34,6 +36,16 @@ def test_call_tool_without_a_message_id_sends_an_empty_key(monkeypatch):
         tools.grpc.call_tool("searchProducts", {})
 
     assert stub.requests[0].idempotency_key == ""
+
+
+def test_call_tool_sets_a_deadline(monkeypatch):
+    stub = FakeStub()
+    monkeypatch.setattr(tools.grpc, "_get_stub", lambda: stub)
+
+    with tools.grpc.tool_identity(conversation_id="c1"):
+        tools.grpc.call_tool("searchProducts", {})
+
+    assert stub.timeouts == [15]
 
 
 def test_both_llm_clients_have_a_time_limit_and_no_library_retries(monkeypatch):

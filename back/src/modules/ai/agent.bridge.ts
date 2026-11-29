@@ -5,7 +5,13 @@ import {
   closeAgentClient,
   createAgentClient,
 } from '../../grpc/agent.client.js';
-import { runAgentBridge, type AgentBridgeDeps } from './agentBridgeCore';
+import {
+  runAgentBridge,
+  runAgentEvent,
+  type AgentBridgeDeps,
+  type AgentEvent,
+  type AgentEventDeps,
+} from './agentBridgeCore';
 
 async function escalateConversation(
   conversation: { id: string; merchantId: string },
@@ -63,7 +69,36 @@ const defaultDeps: AgentBridgeDeps = {
   },
   deliverReply: (conversationId, text) => deliverAssistantReply(conversationId, text),
   escalate: escalateConversation,
+  findStallLimit: async (merchantId) => {
+    const config = await prisma.agentConfig.findUnique({
+      where: { merchantId },
+      select: { escalationThreshold: true },
+    });
+    return config?.escalationThreshold ?? null;
+  },
 };
 
 export const handleMessageViaAgent = (messageId: string): Promise<void> =>
   runAgentBridge(messageId, defaultDeps);
+
+const eventDeps: AgentEventDeps = {
+  findConversation: async (conversationId) => {
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      include: { currentOrder: { select: { status: true } } },
+    });
+    if (!conversation) return null;
+    return {
+      id: conversation.id,
+      merchantId: conversation.merchantId,
+      customerId: conversation.customerId,
+      takenOverByHuman: conversation.takenOverByHuman,
+      currentOrderStatus: conversation.currentOrder?.status ?? null,
+    };
+  },
+  findStallLimit: defaultDeps.findStallLimit,
+  callAgent: defaultDeps.callAgent,
+};
+
+export const handleAgentEvent = (event: AgentEvent): Promise<void> =>
+  runAgentEvent(event, eventDeps);

@@ -10,7 +10,7 @@ import { conversationService } from "./conversation.service";
 import { persistMerchantMessage } from "./merchantMessage.service";
 import { notificationService } from "./notification.service";
 import { AuthenticatedRequest } from "../../middlwares/auth.middlware";
-import { enqueueMessageJob } from "../../queues/message.queue";
+import { enqueueMessageJob, enqueueOrderCreatedEvent } from "../../queues/message.queue";
 import { transcribeAudio } from "../ai/media/transcription.service";
 import { captionImage } from "../ai/media/imageCaption.service";
 
@@ -801,6 +801,11 @@ export async function sendOrderNotification(order: {
     customerId,
     customerPhone,
   );
+
+  // Not awaited: a slow or failed queue must not hold back the confirmation message.
+  enqueueOrderCreatedEvent(conversation.id, orderId).catch((err) => {
+    console.error(`[WhatsApp] order_created was not queued for order ${platformOrderId}:`, err);
+  });
 
   // Load merchant templates from AgentConfig
   const agentConfig = await prisma.agentConfig.findUnique({

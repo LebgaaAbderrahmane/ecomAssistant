@@ -19,10 +19,30 @@ message HealthResponse {
 }
 
 message ProcessMessageRequest {
+  // Why back calls the agent.
+  enum Trigger {
+    // Callers from before this field. Read it as a customer message.
+    TRIGGER_UNSPECIFIED = 0;
+    TRIGGER_CUSTOMER_MESSAGE = 1;
+    TRIGGER_FOLLOW_UP = 2;
+    // A website order waits for COD confirmation.
+    TRIGGER_ORDER_CREATED = 3;
+    // The merchant gave the chat back to the agent.
+    TRIGGER_HANDBACK = 4;
+  }
+  // Empty when the trigger is not a customer message.
   string message_id = 1;
   string conversation_id = 2;
   string merchant_id = 3;
   string customer_id = 4;
+  Trigger trigger = 5;
+  AgentSettings settings = 6;
+}
+
+// The merchant's settings that the agent reads.
+message AgentSettings {
+  // Stalled Turns in a row before the agent escalates. Unset means the agent's default.
+  optional int32 stall_limit = 1;
 }
 
 message ProcessMessageResponse {

@@ -21,6 +21,12 @@ log = logging.getLogger("ecom_agent.server")
 AGENT_GRPC_ADDR = os.environ.get("AGENT_GRPC_ADDR", "0.0.0.0:50052")
 INTERNAL_API_KEY = os.environ.get("INTERNAL_API_KEY", "dev-internal-key")
 
+# Unspecified comes from a caller older than the trigger field.
+_MESSAGE_TRIGGERS = (
+    agent_pb2.ProcessMessageRequest.TRIGGER_UNSPECIFIED,
+    agent_pb2.ProcessMessageRequest.TRIGGER_CUSTOMER_MESSAGE,
+)
+
 
 def _authorized(metadata) -> bool:
     expected = f"Bearer {INTERNAL_API_KEY}"
@@ -74,6 +80,10 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
         if not _authorized(context.invocation_metadata()):
             context.set_code(grpc.StatusCode.UNAUTHENTICATED)
             context.set_details("missing or invalid INTERNAL_API_KEY")
+            return agent_pb2.ProcessMessageResponse()
+        if request.trigger not in _MESSAGE_TRIGGERS:
+            # The graph only answers customer messages. back sends nothing from this empty answer.
+            log.info("trigger %s ignored for conversation=%s", request.trigger, request.conversation_id)
             return agent_pb2.ProcessMessageResponse()
         if not request.message_id:
             context.set_code(grpc.StatusCode.NOT_FOUND)

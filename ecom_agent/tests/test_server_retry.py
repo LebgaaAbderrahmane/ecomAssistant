@@ -2,6 +2,7 @@
 import threading
 
 import grpc
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.store.memory import InMemoryStore
 
@@ -105,6 +106,34 @@ def test_a_busy_conversation_answers_unavailable_so_back_retries(monkeypatch):
     assert len(app.identities) == 1
     app.release.set()
     first.join(WAIT)
+
+
+@pytest.mark.parametrize("trigger", ["TRIGGER_ORDER_CREATED", "TRIGGER_HANDBACK", "TRIGGER_FOLLOW_UP"])
+def test_the_graph_ignores_a_trigger_that_is_not_a_customer_message(monkeypatch, trigger):
+    app = FakeApp()
+    service = make_service(app, monkeypatch)
+    context = FakeContext()
+
+    response = service.ProcessMessage(
+        agent_pb2.ProcessMessageRequest(conversation_id="c1", trigger=trigger), context
+    )
+
+    assert context.code is None
+    assert response == agent_pb2.ProcessMessageResponse()
+    assert app.identities == []
+
+
+def test_a_customer_message_trigger_with_settings_runs_the_graph(monkeypatch):
+    app = FakeApp()
+    service = make_service(app, monkeypatch)
+    message = request()
+    message.trigger = agent_pb2.ProcessMessageRequest.TRIGGER_CUSTOMER_MESSAGE
+    message.settings.stall_limit = 5
+
+    response = service.ProcessMessage(message, FakeContext())
+
+    assert response.text == "Your order is made"
+    assert len(app.identities) == 1
 
 
 def test_a_failed_graph_escalates(monkeypatch):

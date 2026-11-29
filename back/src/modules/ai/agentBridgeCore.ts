@@ -1,4 +1,4 @@
-import type { ProcessMessageRequest, ProcessMessageResponse } from '../../grpc/agent.client';
+import type { AgentSettings, ProcessMessageRequest, ProcessMessageResponse } from '../../grpc/agent.client';
 
 export interface AgentBridgeDeps {
   findMessage: (
@@ -21,7 +21,18 @@ export interface AgentBridgeDeps {
     conversation: { id: string; merchantId: string },
     customer: { id: string; name: string | null; phone: string | null } | null
   ) => Promise<void>;
+  // The merchant's stall limit, or null when the merchant has no settings.
+  findStallLimit: (merchantId: string) => Promise<number | null>;
 }
+
+const agentSettings = async (
+  merchantId: string,
+  deps: Pick<AgentBridgeDeps, 'findStallLimit'>,
+): Promise<AgentSettings> => {
+  const stallLimit = await deps.findStallLimit(merchantId);
+  // Unset lets the agent use its own default.
+  return stallLimit && stallLimit > 0 ? { stallLimit } : {};
+};
 
 /**
  * gRPC message destination: load the inbound message
@@ -53,6 +64,8 @@ export const runAgentBridge = async (
     conversationId: conversation.id,
     merchantId: conversation.merchantId,
     customerId: conversation.customerId,
+    trigger: 'TRIGGER_CUSTOMER_MESSAGE',
+    settings: await agentSettings(conversation.merchantId, deps),
   });
 
   if (response.decision === 'DECISION_REPLY' && response.text.trim()) {
@@ -64,4 +77,51 @@ export const runAgentBridge = async (
   console.log(`[message] ${messageId} -> agent decision ${response.decision}, escalating to human`);
   await deps.escalate(conversation, customer);
   console.log(`[message] ${messageId} -> conversation handed to human`);
+};
+
+// What back tells the agent about, apart from customer messages.
+export interface AgentEvent {
+  conversationId: string;
+  trigger: 'TRIGGER_ORDER_CREATED' | 'TRIGGER_HANDBACK';
+}
+
+export interface AgentEventDeps extends Pick<AgentBridgeDeps, 'callAgent' | 'findStallLimit'> {
+  findConversation: (conversationId: string) => Promise<{
+    id: string;
+    merchantId: string;
+    customerId: string;
+    takenOverByHuman: boolean;
+    currentOrderStatus: string | null;
+  } | null>;
+}
+
+/**
+ * Tell the agent that something happened, so it can update its Session. back sends
+ * nothing to the customer for these calls and never escalates from the answer.
+ */
+export const runAgentEvent = async (event: AgentEvent, deps: AgentEventDeps): Promise<void> => {
+  const { conversationId, trigger } = event;
+  const conversation = await deps.findConversation(conversationId);
+  if (!conversation) {
+    throw new Error(`conversation ${conversationId} not found`);
+  }
+  if (conversation.takenOverByHuman) {
+    console.log(`[agent-event] ${trigger} ${conversationId} -> human owns conversation, skipping agent`);
+    return;
+  }
+  // A paid order needs no COD confirmation.
+  if (trigger === 'TRIGGER_ORDER_CREATED' && conversation.currentOrderStatus !== 'PENDING') {
+    console.log(`[agent-event] ${trigger} ${conversationId} -> no order waits for confirmation, skipping agent`);
+    return;
+  }
+
+  await deps.callAgent({
+    messageId: '',
+    conversationId: conversation.id,
+    merchantId: conversation.merchantId,
+    customerId: conversation.customerId,
+    trigger,
+    settings: await agentSettings(conversation.merchantId, deps),
+  });
+  console.log(`[agent-event] ${trigger} ${conversationId} -> agent told`);
 };

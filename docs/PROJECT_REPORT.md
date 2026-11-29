@@ -39,7 +39,7 @@
 | 3 | Software | OpenWA admin API on `0.0.0.0:2785` with the public `dev-admin-key`; Postgres, Redis (no password) and Prisma Studio also published (`docker-compose.yml`). | Full WhatsApp session and database exposure on any shared network or VPS. |
 | 4 | Software | Hardcoded `ENCRYPTION_KEY` and plaintext delivery API keys (`back/src/lib/crypto.ts:5`, `delivery.service.ts:19-23`). | Shopify tokens and carrier credentials are effectively plaintext. |
 | 5 | Software | `/uploads` is public and a real customer photo is committed to git. | Customer PII exposure, in prod and in history. |
-| 6 | Agent | `back` sets no deadline on the agent call, and the agent has no graceful shutdown. | A hung call still holds a `back` worker slot, and a restart can cut a Turn in the middle. (The agent side of retries is fixed: lock, saved result, idempotency key.) |
+| 6 | Agent | `back` sets no deadline on the customer message call to the agent, and the agent has no graceful shutdown. | A hung call still holds a `back` worker slot, and a restart can cut a Turn in the middle. (The agent side of retries is fixed: lock, saved result, idempotency key.) |
 | 7 | Both | No conversation inbox / takeover, no follow-ups, no agent-owned confirmation step. | The MVP promise in the PRD (§4.4, §4.8, §7) is not implemented on either side. |
 
 ---
@@ -71,7 +71,7 @@ Scope: `ecom_agent/` plus the two files on the back side that call it
 #### B. The core PRD use case (COD confirmation) is not the core flow
 
 - PRD §7.1 is outbound: order webhook → confirmation message → customer answers. The first message is sent by `back` (Shopify path: `sendOrderNotification`; simulated orders: `orderConfirmation.service.ts` via the `order-confirmation` queue), not by the agent. The agent is inbound-only: `AgentService` has one RPC, `ProcessMessage`. There is no follow-up at T+2h/24h/48h and no use of `AgentConfig.followUpDelays` / `maxFollowUps`. The two confirmation paths also differ: only the simulated path sets the conversation state to `WAITING_CONFIRMATION`.
-- `AgentConfig.escalationThreshold` is unused. The stalled-Draft hand-over uses a constant, `MAX_STALLED_TURNS = 3` in `drafts.py` (issue 11).
+- `AgentConfig.escalationThreshold` is sent to the agent as `settings.stall_limit`, but the old graph ignores it. The dashboard hint still says "negative messages". The stalled-Draft hand-over uses a constant, `MAX_STALLED_TURNS = 3` in `drafts.py` (issue 11).
 - The deterministic "buy fast-path" (`nodes/query.py:47-58`, used at `:69`) forces `createOrder` with empty args based on English words only.
 
 #### C. Language: Derdja / French / Arabic is not handled
@@ -83,7 +83,7 @@ Scope: `ecom_agent/` plus the two files on the back side that call it
 
 #### D. Merchant configuration is ignored
 
-- `AgentConfig` (tone, defaultLanguage, templates, isActive, escalationThreshold) is never loaded. Every merchant gets the same English assistant with no name and no shop name.
+- `AgentConfig` (tone, defaultLanguage, templates, isActive) never reaches the agent. Every merchant gets the same English assistant with no name and no shop name.
 - No persona / system prompt block. `prompts/reply.py:1-8` (`REPLY_FROM_TOOL`) is the only "who am I" text and it only covers tool results.
 
 #### E. The agent only sees media as text
@@ -103,7 +103,7 @@ Scope: `ecom_agent/` plus the two files on the back side that call it
 
 #### G. Reliability under load
 
-- No deadline from `back`. `back/src/grpc/agent.client.ts::agentProcessMessage` sets none; the agent never checks `context.is_active()`. The agent now limits each LLM call to 20 s, but a whole Turn can still run for minutes and hold a worker slot.
+- No deadline from `back` on customer messages. `back/src/grpc/agent.client.ts::agentProcessMessage` sets one only for agent events; the agent never checks `context.is_active()`. The agent now limits each LLM call to 20 s, but a whole Turn can still run for minutes and hold a worker slot.
 - `db.py::get_message` opens a new `psycopg` connection per message. No pool.
 - No graceful shutdown: `server.py:159` `wait_for_termination()` with no SIGTERM handler. Docker kills in-flight turns after 10 s.
 - `healthcheck.py` is liveness only. It reports `SERVING` with zero LLM providers and with back unreachable.
@@ -186,10 +186,10 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 - **Unhandled promise rejections crash the API.** Express 4 does not catch rejected handlers. No try/catch in `listOrders`, `patchBulkStatus` (`status as any`), `createCheckout`, all `agent-config` handlers, delivery `getStatus/getProviders/getConfig/disconnectProvider`, `listProducts`, `storeConnections/index.ts:10`. A bad base64 cursor in `orders.service.ts:23-26` or an invalid status string kills the process (Node 22 exits on unhandled rejection). `prevCursor` derefs `orders[0]` on an empty page (`orders.service.ts:111-113`, same in products/customers/escalations).
 - **Inbound media is dropped by the body limit.** `app.ts:14` `express.json()` keeps the default 100 KB limit; OpenWA inlines base64 media up to 50 MB. Any voice note or image above roughly 75 KB gets a 413 and the message is lost. Media is also written with `fs.writeFileSync` on the request path (`whatsapp.controller.ts:211`) and transcription/caption run inline before the 200 (`:246-294`), so OpenWA's 10 s webhook timeout can fire and retry.
 - **Inbound duplicates are only partly handled.** Back now saves `data.id` in `Message.whatsappMessageId` (unique) and ignores a webhook whose id is already saved (`205d135`). Still open: it ignores `X-OpenWA-Idempotency-Key`; the check is read, then insert, so two deliveries at the same moment can race; worker concurrency 5 (`relay.worker.ts:11`) has no per-conversation ordering.
-- **No gRPC deadline** on `agent.client.ts:117`. After 5 failed BullMQ attempts `relay.worker.ts:18` only logs; nobody is escalated and the customer gets nothing.
+- **No gRPC deadline** on the customer message call (`agent.client.ts::agentProcessMessage`). After 5 failed BullMQ attempts `relay.worker.ts:18` only logs; nobody is escalated and the customer gets nothing.
 - **Shopify gaps.** `products/delete` is registered on the same URL as create/update (`ShopifyConnection.ts:182`) and `handleProductWebhook` never checks `x-shopify-topic`, so deleted products are upserted. `upsertOrders` writes `commune: null` into a non-null column (`:410`) and creates customers with `phone: ""` (`:398-400`), which collides on `@@unique([merchantId, phone])` on the second such order. `saveStoreConnection` matches by `merchantId` only (`shopify.service.ts:156`), so reconnecting a different shop keeps the old domain. `refreshAccessToken` posts JSON where the exchange uses form encoding (`ShopifyConnection.ts:79-87`).
 - **Prisma schema drift.** `Customer.waJid` and its index (`schema.prisma:129,140`) exist in no migration. It only works because `back/Dockerfile:25` runs `prisma db push` on every boot.
-- **Dead columns and code after the legacy-agent removal (commit `cf535fe`).** Never written: `Message.intent/confidence/parsedIntents/toolResults`, `Conversation.owner`, `Conversation.followUpStep`, `Merchant.verificationTokenHash/ExpiresAt`, model `SuggestedIntent`. Never read: `AgentConfig.followUpDelays/maxFollowUps/escalationThreshold/deliveryProvider`. Dead in `modules/ai`: `memory.types.ts`, `suggestionHelpers.memoryExclusionIds`, the `excludedProductIds` injection (`toolContext.ts:67-80`), `isWriteTool` (`intents.schemas.ts:51`), the empty `LEGACY_ONLY_TOOL_NAMES` guard (`tool.server.ts:158-171`), `matchProductsWithLLM().isReference` (`searchHelpers.ts:15-45`), `openwaService.checkPhone`, `shopify.service.generateNonce`, every provider's `getFee`. Not dead: `clients/gemini.client.ts` is still used by `searchProducts`/`suggestProducts` (`searchHelpers.ts:87`), so back still calls an LLM; its default model `gemini-3.5-flash` (`gemini.client.ts:14`) disagrees with compose (`gemini-2.5-flash`).
+- **Dead columns and code after the legacy-agent removal (commit `cf535fe`).** Never written: `Message.intent/confidence/parsedIntents/toolResults`, `Conversation.owner`, `Conversation.followUpStep`, `Merchant.verificationTokenHash/ExpiresAt`, model `SuggestedIntent`. Never read: `AgentConfig.followUpDelays/maxFollowUps/deliveryProvider`. Dead in `modules/ai`: `memory.types.ts`, `suggestionHelpers.memoryExclusionIds`, the `excludedProductIds` injection (`toolContext.ts:67-80`), `isWriteTool` (`intents.schemas.ts:51`), the empty `LEGACY_ONLY_TOOL_NAMES` guard (`tool.server.ts:158-171`), `matchProductsWithLLM().isReference` (`searchHelpers.ts:15-45`), `openwaService.checkPhone`, `shopify.service.generateNonce`, every provider's `getFee`. Not dead: `clients/gemini.client.ts` is still used by `searchProducts`/`suggestProducts` (`searchHelpers.ts:87`), so back still calls an LLM; its default model `gemini-3.5-flash` (`gemini.client.ts:14`) disagrees with compose (`gemini-2.5-flash`).
 - **Boot-time hard failures on optional features.** `email.worker.ts:6-12` and `gemini.client.ts:10-12` throw at import; `index.ts:4` imports the worker, so the API cannot start without SendGrid and Gemini keys.
 - **Delivery cost lookups use wilaya names** (`registry.ts:187-189,484-486`, `orders.service.ts:145`) while the unique key is `wilayaCode`. "Alger" vs "16" vs "Algiers" silently falls back to 0.
 - **LID senders create fake phone rows.** A `@lid` sender is auto-upserted with `phone = lid digits` (`whatsapp.controller.ts:160-171`), while a normal unknown sender is dropped (`:179-182`).
@@ -222,7 +222,7 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 #### F. Contracts and proto
 
 - Tool names are in sync across `contracts/src/tools.ts`, `generated/tools.json`, and `ecom_agent/tools/__init__.py` (11 each). But Python never reads `tools.json`; descriptions already differ (e.g. `suggestProducts`). `contract.test.ts` only guards the TS side. `back/scripts/export-contract.ts` is run by hand.
-- `ProcessMessageRequest` (`agent.proto:21-26`) carries four ids only. No text, media, language, merchant config, history, trace id or deadline hint. The real contract is "shared DB + ids", which the proto hides. `DECISION_UNAVAILABLE = 3` is undocumented in `docs/grpc-contract.md`. `entities_json`/`data_json` are stringly typed. The contracts version was `0.1.0` until the `idempotency_key` field; it is `0.2.0` now.
+- `ProcessMessageRequest` (`agent.proto`) carries ids, a trigger and the stall limit. No text, media, language, other merchant config, history, trace id or deadline hint. The real contract is "shared DB + ids", which the proto hides. `DECISION_UNAVAILABLE = 3` is undocumented in `docs/grpc-contract.md`. `entities_json`/`data_json` are stringly typed. The contracts version was `0.1.0` until the `idempotency_key` field; it is `0.3.0` now.
 
 #### G. Infra, repo hygiene, docs
 

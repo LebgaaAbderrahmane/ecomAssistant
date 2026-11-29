@@ -178,7 +178,7 @@ Lists use cursor pagination (`types/pagination.types.ts`).
 
 | Queue | Producer | Worker | What it does | Attempts |
 |---|---|---|---|---|
-| `message` | WhatsApp webhook, fake messages | `relay.worker.ts` (concurrency 5) | Calls the agent for one message (see section 8.1) | 5, backoff 1 s exponential |
+| `message` | WhatsApp webhook, fake messages; website orders and `bulk-hold` resume (agent events) | `relay.worker.ts` (concurrency 5) | Calls the agent for one message (see section 8.1), or tells it about `order_created` / `handback` (8.2, 8.4) | 5, backoff 1 s exponential |
 | `order-confirmation` | `orders.service.ts::ingestOrder` | `order.worker.ts` (concurrency 5) | Sends the confirmation text for an order | 3, backoff 2 s exponential |
 | `email` | auth service | `email.worker.ts` | Sends verification and reset emails | with backoff |
 
@@ -261,6 +261,8 @@ flowchart TD
 
 Key files:
 - `back/src/grpc/tool.server.ts`: the gRPC server, auth, identity checks, takeover gate, logging.
+- `back/src/grpc/toolResponse.ts`: turns a tool result into the wire response.
+- `back/src/modules/ai/tools/errorCodes.ts`: the `error_code` every failed tool returns.
 - `back/src/modules/ai/tools/registry.ts`: the 11 handlers. Each one is a function of explicit arguments.
 - `back/src/modules/ai/schemas/intents.schemas.ts`: zod schema per tool, and the read/write split.
 - `back/src/modules/ai/toolContext.ts`: adds `merchantId`, `customerId`, `conversationId`. Fills `orderId` from `Conversation.currentOrderId` and `productId` from `currentProductId` when the agent leaves them out.
@@ -315,7 +317,7 @@ There is no subscription model, no trial, no plan limits, and the webhook handle
 ### 4.14 Logging and tests
 
 - pino is set up in `lib/logger.ts` and used only for gRPC logs. Everything else uses `console.log`.
-- Tests: 7 files run by `npm test`. They cover the agent bridge, contract parity, conversation state, queue options, suggestion helpers, tool schemas and reply delivery.
+- Tests: 12 files run by `npm test`. They cover the agent bridge and agent events, contract parity, the gRPC wire format, one order per key, conversation state, queue options, suggestion helpers, tool schemas, hold and resume, merchant messages and reply delivery.
 - `back/scripts/grpc-check.ts` is an end-to-end gRPC check you run by hand. `e2e-message.ts` simulates one inbound message.
 
 ---
@@ -393,7 +395,7 @@ Tests: pytest, for the Draft and for safe retries (see 12.5). No linter and no t
 
 `server.py` opens the Postgres store (`notes_store.py`), then starts a gRPC server with 10 threads on `0.0.0.0:50052`. If Postgres is down at start, the process exits and Docker restarts it. Without `DATABASE_URL` the agent falls back to RAM and logs a warning. It has two RPCs.
 - `Health`: no auth. It always says `SERVING`.
-- `ProcessMessage(message_id, conversation_id, merchant_id, customer_id)`: checks the bearer key, then:
+- `ProcessMessage(message_id, conversation_id, merchant_id, customer_id, trigger, settings)`: checks the bearer key. For a `trigger` that is not a customer message (`order_created`, `handback`, `follow_up`) it answers an empty response and runs nothing. It ignores `settings`. Otherwise:
   1. Loads the `Message` row with `db.py::get_message`.
   2. If the message is not from a customer, or has no text, it replies with a fixed greeting.
   3. Otherwise it runs the Turn through `turn_guard.py` (see 6.2.1).
@@ -489,11 +491,12 @@ Code around the nodes:
 
 - `tools/registry.py` declares the 11 tools as LangChain tools. Each one calls `tools/grpc.py::call_tool`.
 - `call_tool` reads the conversation identity from a context variable set by `tool_identity(...)` in `server.py`. It sends `ExecuteTool` with the bearer key.
-- Recoverable results (not found, takeover) come back as a JSON string. Hard errors raise `ToolCallError`.
+- Recoverable results (not found, takeover) come back as a JSON string. Hard errors raise `ToolCallError`. The old graph does not read `error_code`.
+- Each call has a 15 s deadline (`TOOL_TIMEOUT_SECONDS`).
 
 ### 6.7 What the agent does not do
 
-- It does not know the merchant: no shop name, tone or default language. `AgentConfig` is never loaded.
+- It does not know the merchant: no shop name, tone or default language. `back` sends the stall limit (`settings.stall_limit`), but the old graph ignores it and uses its own constant (3).
 - It only sees text. `back` turns voice notes into a transcript and images into a caption before the agent runs. The agent cannot look at an image or match it to the catalog. A message with no text at all, such as a shared location, gets the fixed greeting.
 - It does not start conversations. It only answers inbound messages.
 - It does not follow up.
@@ -524,9 +527,9 @@ Two services, defined in `contracts/proto/`.
 - **Transport.** Plain text (insecure channels). Safe only because the ports stay on the Compose network.
 - **Codegen.** The Python side uses generated stubs in `ecom_agent/grpc_gen/`, committed to git. The TypeScript side loads the `.proto` files at runtime with `@grpc/proto-loader`, so it has no generated code. See [grpc-ts-loading.md](grpc-ts-loading.md).
 - **Regenerate.** After a `.proto` change run `ecom_agent/scripts/gen_stubs.sh`. Commit the `.proto` and `grpc_gen/` together.
-- **Payloads.** `ProcessMessageRequest` has only four ids. The agent reads the message text from Postgres itself. `ExecuteTool` sends and returns JSON strings, plus an `idempotency_key` (the message id) that only `createOrder` uses. `GetConversationContext` returns typed fields: the customer, the current order, the current product and the last messages. The agent calls it at the start of every message (`hydrate`).
+- **Payloads.** `ProcessMessageRequest` has four ids, a `trigger` and the merchant's `settings`. The agent reads the message text from Postgres itself. `ExecuteTool` sends and returns JSON strings, plus an `idempotency_key` (the message id) that only `createOrder` uses. `GetConversationContext` returns typed fields: the customer, the current order, the current product and the last messages. The agent calls it at the start of every message (`hydrate`).
 - **Decisions.** `DECISION_REPLY` and `DECISION_ESCALATE` are used. `DECISION_UNAVAILABLE` exists, and `back` treats it like escalate, but the agent never sends it.
-- **Deadlines.** None are set on either side.
+- **Deadlines.** `ExecuteTool` 15 s and `GetConversationContext` 5 s from the agent. Agent event calls 10 s from `back`. The customer message call has none.
 - **Tool list.** `contracts/src/generated/tools.json` is generated from the backend registry by `back/scripts/export-contract.ts`. `back` has a test that fails if it drifts. The Python tool definitions are a hand copy and no test covers them.
 
 Full rules: [grpc-contract.md](grpc-contract.md), [contracts/README.md](../contracts/README.md).
@@ -600,6 +603,8 @@ sequenceDiagram
     B-->>B: emit order.created (SSE)
 ```
 
+For a new order that is `PENDING` (it needs COD confirmation), `back` also queues an agent event. The relay worker calls `ProcessMessage` with `trigger = order_created` and sends nothing from the answer. A paid Shopify order is skipped. On the Shopify path the event needs the Conversation, so there is none when the order has no phone or WhatsApp is not connected.
+
 For simulated orders (`POST /orders/simulate-order`), `ingestOrder` does the same work, then sets the conversation state to `WAITING_CONFIRMATION` and queues an `order-confirmation` job. That job sends a fixed three-message text in Derdja, French or Arabic (`orderConfirmation.templates.ts`).
 The two paths use different texts. Only the simulated path sets the state.
 
@@ -621,6 +626,8 @@ Escalation happens in four ways:
 - The customer gives a Draft nothing new for 3 Turns in a row (stalled Turns). The agent removes the Draft and escalates. The reason names the tool and the missing fields.
 - The agent graph fails, or produces no text. `ProcessMessage` answers `DECISION_ESCALATE`.
 - The merchant puts a conversation on hold (`PATCH /orders/bulk-hold`). This sets only `takenOverByHuman`.
+
+**Handback.** The merchant gives the chat back with `PATCH /orders/bulk-hold` and `hold: false`. For each conversation that was really held, `back` releases it, then queues `trigger = handback`. No message goes to the customer. It is the only handback action, and it finds conversations by their current order.
 
 On escalation `back` sets `takenOverByHuman=true` and `escalatedAt`, and creates a `Notification`. The customer receives no message.
 The merchant sees it in the dashboard (Escalations page and notifications), then answers from their own phone. `POST /escalations/:id/resolve` marks it resolved.
@@ -755,7 +762,7 @@ Weak (details in the report):
 ### 12.3 Reliability
 
 - Queue jobs retry with backoff. The agent side is safe to repeat: one Turn at a time per Conversation, one saved result per message, and one order per message (see 6.2.1). `back` still has no queue-level order per conversation.
-- No deadline on the agent call from `back`. The agent limits each LLM call to 20 s, so a stuck model no longer holds a thread forever. A whole Turn can still run for minutes.
+- No deadline on the customer message call from `back`. The agent limits each LLM call to 20 s, so a stuck model no longer holds a thread forever. A whole Turn can still run for minutes.
 - A Turn that waits for the conversation lock holds one of the 5 worker slots of `back` for up to 60 s. A customer who sends many quick messages can slow other merchants. If all 5 tries answer busy, `relay.worker` only logs it and the message is lost. The real fix is an order per conversation in `back`'s queue.
 - No graceful shutdown on the agent, and `Health` only says the process is alive.
 - Agent notes are saved in Postgres. The RAM saver still grows with every conversation.
@@ -771,7 +778,7 @@ Weak (details in the report):
 
 ### 12.5 Testing and delivery
 
-- `back` has 7 test files. `front`, `shared`, `contracts` have none.
+- `back` has 12 test files. `front`, `shared`, `contracts` have none.
 - `ecom_agent` has pytest tests in `ecom_agent/tests/` and evals in `ecom_agent/evals/`.
   - Tests: from `ecom_agent/`, `uv pip install -r requirements-dev.txt`, then `pytest`.
     `requirements-dev.txt` adds pytest to `requirements.txt`; the Docker image installs only `requirements.txt`.
@@ -812,7 +819,7 @@ Grouped by what they block.
 | No follow-ups | `followUpDelays` stored, no queue | [roadmap.md](roadmap.md) |
 | Confirmed orders are not shipped | `confirmOrder` only changes status | [roadmap.md](roadmap.md) |
 | Delivery price table cannot be edited | placeholder tab, no routes | [roadmap.md](roadmap.md) |
-| `back` does not limit the agent call | no gRPC deadline, no graceful shutdown on the agent (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
+| `back` does not limit the agent call | no gRPC deadline on customer messages, no graceful shutdown on the agent (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | Not deployable | dev-mode images, `db push`, no CI, tests run by hand | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | The agent cannot match a product photo to the catalog | back only writes a text caption | [roadmap.md](roadmap.md) |
 | Real billing, KPIs, WooCommerce, official WhatsApp API | stubs and placeholders | [roadmap.md](roadmap.md) |

@@ -1,20 +1,29 @@
 import { Worker, Job } from 'bullmq';
 import { redisConnection } from '../config';
 import { MessageJobData } from '../queues/message.queue';
-import { handleMessageViaAgent } from '../modules/ai/agent.bridge';
+import { handleAgentEvent, handleMessageViaAgent } from '../modules/ai/agent.bridge';
 
 export const relayWorker = new Worker<MessageJobData>(
   "message",
   async (job: Job<MessageJobData>) => {
+    if ('trigger' in job.data) {
+      await handleAgentEvent(job.data);
+      return;
+    }
     await handleMessageViaAgent(job.data.messageId);
   },
   { connection: redisConnection, concurrency: 5 }
 );
 
+const describeJob = (data?: MessageJobData): string => {
+  if (!data) return 'job';
+  return 'trigger' in data ? `${data.trigger} ${data.conversationId}` : `message ${data.messageId}`;
+};
+
 relayWorker.on('completed', (job) => {
-  console.log(`[worker] message ${job.data.messageId} processed`);
+  console.log(`[worker] ${describeJob(job.data)} processed`);
 });
 
 relayWorker.on('failed', (job, err) => {
-  console.error(`[worker] message ${job?.data.messageId} failed:`, err);
+  console.error(`[worker] ${describeJob(job?.data)} failed:`, err);
 });
