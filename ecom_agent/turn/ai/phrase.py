@@ -14,11 +14,15 @@ logger = logging.getLogger(__name__)
 _agent = Agent(output_type=str, instructions=PHRASE)
 
 
-def phrase(reply: Reply, language: Language, model: Model | None = None) -> str:
-    """LLM 2: the reply text. Never raises: falls back to a fixed template."""
+def phrase(replies: list[Reply], language: Language, model: Model | None = None) -> str:
+    """LLM 2: one reply text for all the facts of the Turn. Never raises: falls back to fixed templates."""
     try:
-        text = _agent.run_sync(phrase_prompt(reply, language), model=model or default_model()).output.strip()
+        text = _agent.run_sync(phrase_prompt(replies, language), model=model or default_model()).output.strip()
     except Exception:
         logger.warning("phrase LLM failed; sending the template reply", exc_info=True)
-        return template_reply(reply, language)
-    return text or template_reply(reply, language)
+        return _templates(replies, language)
+    return text or _templates(replies, language)
+
+
+def _templates(replies: list[Reply], language: Language) -> str:
+    return "\n\n".join(template_reply(reply, language) for reply in replies)

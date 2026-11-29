@@ -1,5 +1,13 @@
+import json
+
+import pytest
+
 from tools.grpc import get_identity
+from turn import run
+from turn.core.reply import AskProduct, NoMatch
 from turn.core.session import State
+from turn.core.transition import Say, SearchProducts
+from turn.core.understood import Understood
 from turn.infra.back import BackTools
 from turn.run import run_turn
 
@@ -74,3 +82,54 @@ def test_tools_run_for_this_conversation(make_deps, shop):
     run_turn(customer_says("3andkom Nike?", conversation_id="c9"), deps)
 
     assert seen == [{"conversation_id": "c9", "merchant_id": "shop1", "customer_id": "cust1", "message_id": "m1"}]
+
+
+def test_every_reply_of_the_turn_reaches_llm2(make_deps, monkeypatch):
+    def reducer(session, event):
+        if isinstance(event, Understood):
+            return session, [SearchProducts(query="Nike"), Say(reply=AskProduct())]
+        return session, [Say(reply=NoMatch(query=event.query))]
+
+    monkeypatch.setattr(run, "transition", reducer)
+    llm2 = phrases("...")
+
+    run_turn(customer_says("3andkom Nike?"), make_deps(understands(search="Nike"), llm2))
+
+    assert "ask_product" in llm2.prompts[0]
+    assert "no_match" in llm2.prompts[0]
+
+
+def test_a_turn_stops_after_max_steps(make_deps, shop, monkeypatch):
+    monkeypatch.setattr(run, "transition", lambda session, event: (session, [SearchProducts(query="Nike")]))
+
+    with pytest.raises(run.TooManySteps):
+        run_turn(customer_says("3andkom Nike?"), make_deps(understands(search="Nike"), phrases("...")))
+
+    assert len(shop.calls) == run.MAX_STEPS
+
+
+def test_llm2_writes_in_the_customer_language(make_deps):
+    llm2 = phrases("Oui, nous avons la Nike Air Max à 12000 DA.")
+    deps = make_deps(understands(language="french", search="Nike", question="other"), llm2)
+
+    out = run_turn(customer_says("Vous avez des Nike ?"), deps)
+
+    assert out.reply == "Oui, nous avons la Nike Air Max à 12000 DA."
+    assert "french" in llm2.prompts[0]
+
+
+@pytest.mark.parametrize(
+    ("price", "shown"),
+    [(1_200_000, "1200000 DZD"), (123456.5, "123456.50 DZD"), (12000.0, "12000 DZD")],
+)
+def test_template_shows_the_exact_price(make_deps, price, shown):
+    def call_tool(name: str, args: dict) -> str:
+        product = {"id": "p1", "name": "Canapé", "price": price, "currency": "DZD", "stockStatus": "in_stock"}
+        return json.dumps({"products": [product]})
+
+    deps = make_deps(understands(search="canapé"), FakeLLM(RuntimeError("down")))
+    deps.tools = BackTools(call_tool=call_tool)
+
+    out = run_turn(customer_says("3andkom canapé?"), deps)
+
+    assert f"Canapé: {shown}" in out.reply
