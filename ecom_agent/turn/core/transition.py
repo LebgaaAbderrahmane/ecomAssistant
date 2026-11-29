@@ -1,20 +1,10 @@
 from dataclasses import dataclass
 from typing import assert_never
 
-from turn.core.reply import AskProduct, NoMatch, ProductList, Reply
-from turn.core.session import Product, Session, State
-from turn.core.understood import Understood
-
-# Events: what happened. The customer's message (Understood) or the result of an effect.
-
-
-@dataclass(frozen=True)
-class SearchResult:
-    query: str
-    products: list[Product]
-
-
-Event = Understood | SearchResult
+from turn.core import cart
+from turn.core.reply import AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, ProductList, Reply
+from turn.core.session import CartItem, Product, Session, State
+from turn.core.understood import CartOp, Understood
 
 # Effects: what run_turn must do next.
 
@@ -22,6 +12,8 @@ Event = Understood | SearchResult
 @dataclass(frozen=True)
 class SearchProducts:
     query: str
+    # The Cart change waiting for this search. None means the customer only asked about the product.
+    op: CartOp | None = None
 
 
 @dataclass(frozen=True)
@@ -31,31 +23,150 @@ class Say:
 
 Effect = SearchProducts | Say
 
+# Events: what happened. The customer's message (Understood) or the result of an effect.
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    request: SearchProducts
+    products: list[Product]
+
+
+Event = Understood | SearchResult
+
 
 def transition(session: Session, event: Event) -> tuple[Session, list[Effect]]:
     """Pure: returns a new Session and the effects to run. Never touches the DB, an LLM or gRPC."""
     session = session.model_copy(deep=True)
     match session.state:
-        case State.BROWSING:
-            return _browsing(session, event)
-        case State.COLLECTING | State.SUMMARY_SENT | State.COD_PENDING | State.ORDERED:
+        case State.BROWSING | State.COLLECTING:
+            return session, _shopping(session, event)
+        case State.SUMMARY_SENT | State.COD_PENDING | State.ORDERED:
             raise NotImplementedError(f"no rules for state {session.state} yet")
         case _:
             assert_never(session.state)
 
 
-def _browsing(session: Session, event: Event) -> tuple[Session, list[Effect]]:
+def _shopping(session: Session, event: Event) -> list[Effect]:
+    """browsing and collecting share the rules: a side question in collecting is a browsing question."""
     match event:
         case Understood():
-            session.language = event.language
-            query = (event.search or "").strip()
-            if query:
-                return session, [SearchProducts(query=query)]
-            return session, [Say(reply=AskProduct())]
-        case SearchResult(query=query, products=[]):
-            return session, [Say(reply=NoMatch(query=query))]
-        case SearchResult(query=query, products=products):
+            return _message(session, event)
+        case SearchResult(request=SearchProducts(query=query), products=[]):
+            return [Say(reply=NoMatch(query=query))]
+        case SearchResult(request=SearchProducts(query=query, op=None), products=products):
             session.shown_products = products
-            return session, [Say(reply=ProductList(query=query, products=products))]
+            answer: list[Effect] = [Say(reply=ProductList(query=query, products=products))]
+            # In browsing the list is the whole answer. In collecting, ask for what the Draft still needs.
+            return _finish(session, _cart(session), answer) if session.draft else answer
+        case SearchResult(request=SearchProducts(op=CartOp() as op), products=products):
+            before = _cart(session)
+            return _finish(session, before, _apply_found(session, op, event.request.query, products))
         case _:
             assert_never(event)
+
+
+def _message(session: Session, msg: Understood) -> list[Effect]:
+    session.language = msg.language
+    before = _cart(session)
+    _answer_offer(session, msg)
+    effects: list[Effect] = []
+    for op in msg.cart_ops:
+        effects += _cart_op(session, op)
+    query = (msg.search or "").strip()
+    if not msg.cart_ops and query:
+        effects.append(SearchProducts(query=query))
+    return _finish(session, before, effects)
+
+
+def _answer_offer(session: Session, msg: Understood) -> None:
+    """A "replace X with Y?" waits for this message only. Yes replaces; anything else keeps the Cart."""
+    if session.draft is None or session.draft.replace_offer is None:
+        return
+    if msg.answer == "yes":
+        cart.accept_offer(session.draft)
+    session.draft.replace_offer = None
+
+
+def _cart_op(session: Session, op: CartOp) -> list[Effect]:
+    if op.op in ("remove", "set_qty"):
+        return _change_item(session, op)
+    picked = cart.pick_product(op, session.shown_products, _picked_history(session))
+    match picked:
+        case Product():
+            return _apply(session, op, picked)
+        case cart.NotShown(query=query):
+            return [SearchProducts(query=query, op=op)]
+        case cart.Unclear(candidates=candidates):
+            return [_ask_which(candidates)]
+        case _:
+            assert_never(picked)
+
+
+def _change_item(session: Session, op: CartOp) -> list[Effect]:
+    draft = session.draft
+    if draft is None or not draft.cart:
+        return []
+    item = cart.pick_in_cart(op, draft.cart, session.shown_products)
+    if isinstance(item, cart.Unclear):
+        return [_ask_which(item.candidates)]
+    if op.op == "remove":
+        cart.remove(draft, item)
+    elif op.quantity is not None:
+        cart.set_quantity(draft, item, op.quantity)
+    return []
+
+
+def _apply(session: Session, op: CartOp, product: Product) -> list[Effect]:
+    if op.op == "replace":
+        cart.replace(session, product, op.quantity)
+    else:
+        cart.add(session, product, op.quantity)
+    return []
+
+
+def _ask_which(candidates: list[Product]) -> Say:
+    return Say(reply=AskWhich(products=candidates) if candidates else AskProduct())
+
+
+def _apply_found(session: Session, op: CartOp, query: str, found: list[Product]) -> list[Effect]:
+    exact = cart.match_name(query, found) if len(found) > 1 else found
+    if len(exact) == 1:
+        return _apply(session, op, exact[0])
+    session.shown_products = found
+    return [Say(reply=AskWhich(products=found))]
+
+
+def _finish(session: Session, before: list[CartItem], effects: list[Effect]) -> list[Effect]:
+    """Show a changed Cart, then ask the next question, unless a search still runs or a question was asked."""
+    now = _cart(session)
+    if now != before:
+        effects.append(Say(reply=CartChanged(cart=now)))
+    if not any(isinstance(e, SearchProducts) or _is_question(e) for e in effects):
+        effects.append(Say(reply=_next_question(session)))
+    return effects
+
+
+# Replies that already ask the customer something. A Turn asks one question at most.
+_QUESTIONS = (AskProduct, AskWhich, AskWilaya, OfferReplace, NoMatch)
+
+
+def _is_question(effect: Effect) -> bool:
+    return isinstance(effect, Say) and isinstance(effect.reply, _QUESTIONS)
+
+
+def _next_question(session: Session) -> Reply:
+    draft = session.draft
+    if draft is not None and draft.replace_offer is not None:
+        return OfferReplace(current=draft.cart[-1].product, new=draft.replace_offer.product)
+    if draft is None or not draft.cart:
+        return AskProduct()
+    return AskWilaya()
+
+
+def _picked_history(session: Session) -> list[Product]:
+    return session.draft.picked_history if session.draft else []
+
+
+def _cart(session: Session) -> list[CartItem]:
+    return [item.model_copy(deep=True) for item in session.draft.cart] if session.draft else []

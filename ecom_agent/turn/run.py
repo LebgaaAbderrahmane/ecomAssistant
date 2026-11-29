@@ -82,9 +82,11 @@ def _run_effects(session: Session, first: Event, deps: TurnDeps) -> tuple[Sessio
                     steps += 1
                     if steps > MAX_STEPS:
                         raise TooManySteps(f"more than {MAX_STEPS} tool calls in one Turn")
-                    events.append(SearchResult(query=query, products=deps.tools.search_products(query)))
+                    events.append(SearchResult(request=effect, products=deps.tools.search_products(query)))
                 case Say(reply=reply):
-                    replies.append(reply)
+                    # Two events of one Turn can ask the same question; the customer reads it once.
+                    if reply not in replies:
+                        replies.append(reply)
                 case _:
                     assert_never(effect)
     return session, replies

@@ -15,6 +15,10 @@ Facts by kind:
 - product_list: the products that match the customer's search, with price and stock. List them.
 - no_match: no product in the shop matches the search. Say it plainly and ask what else they want.
 - ask_product: we don't know which product the customer means. Ask them.
+- ask_which: the customer wants one of these products but we don't know which. List them and ask which one.
+- cart_changed: the customer's order now holds these products and quantities (empty = nothing). Show it.
+- offer_replace: an order can hold one product only. Ask if they want to replace "current" with "new".
+- ask_wilaya: ask the customer for their wilaya (the delivery province).
 """
 
 
