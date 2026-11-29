@@ -4,8 +4,8 @@ import pytest
 
 from turn.ai.prompts.templates import human_will_reply, template_reply
 from turn.core.reply import (
-    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment, ProductList, QuantityTooHigh,
-    Reply,
+    AskCodConfirm, AskKeepOrder, AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment,
+    OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
 )
 from turn.core.session import CartItem, Product
 from turn.core.understood import Language
@@ -17,6 +17,10 @@ ONE_OF_EACH = {
     ProductList: ProductList(query="Nike", products=[NIKE]),
     NoMatch: NoMatch(query="iPhone"),
     AskProduct: AskProduct(),
+    AskCodConfirm: AskCodConfirm(),
+    AskKeepOrder: AskKeepOrder(),
+    OrderConfirmed: OrderConfirmed(product_name="Nike Air Max"),
+    OrderCancelled: OrderCancelled(product_name="Nike Air Max"),
     OneMoment: OneMoment(),
     AskWhich: AskWhich(products=[NIKE, WATCH]),
     CartChanged: CartChanged(cart=[CartItem(product=NIKE, quantity=2)]),

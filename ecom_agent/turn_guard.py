@@ -44,9 +44,12 @@ class TurnGuard:
     def run_once(self, conversation_id: str, message_id: str, run: Callable[[], TurnResult]) -> TurnResult:
         """Run the Turn, or return the saved result when this message was already handled.
 
+        An empty message_id (an event from back) is not a repeat of anything: the Turn always runs.
         Raises TurnBusy when the lock is not free in time.
         """
         with self._hold(conversation_id):
+            if not message_id:
+                return run()
             # Look after the lock is ours: a Turn that held it may have just saved this message.
             saved = self._load(conversation_id, message_id)
             if saved is not None:

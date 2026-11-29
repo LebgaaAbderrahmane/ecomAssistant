@@ -1,8 +1,8 @@
 from typing import assert_never
 
 from turn.core.reply import (
-    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment, ProductList, QuantityTooHigh,
-    Reply,
+    AskCodConfirm, AskKeepOrder, AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, OneMoment,
+    OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
 )
 from turn.core.session import CartItem, Product
 from turn.core.understood import Language
@@ -26,6 +26,30 @@ _ASK_PRODUCT: dict[Language, str] = {
     "derdja_arabic": "واش من منتوج تحب؟",
     "french": "Quel produit vous intéresse ?",
     "arabic": "ما المنتج الذي تريده؟",
+}
+_ASK_COD_CONFIRM: dict[Language, str] = {
+    "derdja_latin": "T'confirmi la commande ta3ek? Jawbni b \"wah\" ola \"la\".",
+    "derdja_arabic": "تأكد الكوموند تاعك؟ جاوبني ب«واه» ولا «لا».",
+    "french": "Confirmez-vous votre commande ? Répondez « oui » ou « non ».",
+    "arabic": "هل تؤكد طلبك؟ أجب بـ«نعم» أو «لا».",
+}
+_ASK_KEEP_ORDER: dict[Language, str] = {
+    "derdja_latin": "Mt2akked? Nkhalliw la commande ta3ek? Qoul \"wah\" bach nkhalliwha, ola \"la\" bach n'annuliwha.",
+    "derdja_arabic": "متأكد؟ نخليو الكوموند تاعك؟ قول «واه» باش نخليوها، ولا «لا» باش نلغيوها.",
+    "french": "Vous êtes sûr ? Voulez-vous garder votre commande ? Répondez « oui » pour la garder, « non » pour l'annuler.",
+    "arabic": "هل أنت متأكد؟ هل تريد الاحتفاظ بطلبك؟ أجب بـ«نعم» للاحتفاظ به، أو «لا» لإلغائه.",
+}
+_ORDER_CONFIRMED: dict[Language, str] = {
+    "derdja_latin": "Saha! La commande ta3ek confirmée. Nab3atholek f a9rab wa9t.",
+    "derdja_arabic": "صحة! الكوموند تاعك تأكدت. نبعثوهالك في أقرب وقت.",
+    "french": "Merci ! Votre commande est confirmée. Nous l'expédions très vite.",
+    "arabic": "شكرًا! تم تأكيد طلبك وسنرسله إليك في أقرب وقت.",
+}
+_ORDER_CANCELLED: dict[Language, str] = {
+    "derdja_latin": "Sayi, annulina la commande ta3ek.",
+    "derdja_arabic": "صايي، لغينا الكوموند تاعك.",
+    "french": "Votre commande est annulée.",
+    "arabic": "تم إلغاء طلبك.",
 }
 
 _ASK_WHICH: dict[Language, str] = {
@@ -105,6 +129,14 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _NO_MATCH[language].format(query=query)
         case AskProduct():
             return _ASK_PRODUCT[language]
+        case AskCodConfirm():
+            return _ASK_COD_CONFIRM[language]
+        case AskKeepOrder():
+            return _ASK_KEEP_ORDER[language]
+        case OrderConfirmed():
+            return _ORDER_CONFIRMED[language]
+        case OrderCancelled():
+            return _ORDER_CANCELLED[language]
         case OneMoment():
             return _ONE_MOMENT[language]
         case AskWhich(products=products):

@@ -1,4 +1,6 @@
-from turn.core.session import Session
+from typing import assert_never
+
+from turn.core.session import ConfirmCodOrder, KeepCodOrder, ReplaceItem, Session
 
 UNDERSTAND = """\
 You read one WhatsApp message from a customer of an Algerian online shop.
@@ -39,6 +41,13 @@ Examples (other fields null, false or []):
 """
 
 
+# The COD questions as LLM 1 reads them, so it can tell what a "wah" or a "la" means.
+_CONFIRM_ORDER = "Do you confirm your order from our website? yes = confirm it, no = cancel it."
+_KEEP_ORDER = """\
+You said no. Are you sure? Do you want to keep the order? yes = keep it, no = cancel it.
+A message that asks to cancel is "no", even when it starts with "wah" or "oui"."""
+
+
 def understand_prompt(text: str, session: Session) -> str:
     shown = [f"{i}. {p.name}" for i, p in enumerate(session.shown_products, start=1)]
     draft = session.draft
@@ -47,8 +56,23 @@ def understand_prompt(text: str, session: Session) -> str:
         "Products we showed:\n" + ("\n".join(shown) or "(none)"),
         "The customer's order:\n" + ("\n".join(cart) or "(empty)"),
     ]
-    if draft and draft.replace_offer and draft.cart:
-        current, new = draft.cart[-1].product.name, draft.replace_offer.product.name
-        parts.append(f"Our last question:\nAn order holds one product. Replace {current} with {new}?")
+    question = _last_question(session)
+    if question:
+        parts.append(f"Our last question:\n{question}")
     parts.append(f"Customer message:\n{text}")
     return "\n\n".join(parts)
+
+
+def _last_question(session: Session) -> str | None:
+    match session.open_question:
+        case None:
+            return None
+        case ConfirmCodOrder():
+            return _CONFIRM_ORDER
+        case KeepCodOrder():
+            return _KEEP_ORDER
+        case ReplaceItem(offered=offered):
+            current = session.draft.cart[-1].product.name
+            return f"An order holds one product. Replace {current} with {offered.product.name}?"
+        case _:
+            assert_never(session.open_question)

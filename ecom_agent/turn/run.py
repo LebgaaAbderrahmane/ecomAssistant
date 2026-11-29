@@ -3,6 +3,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from functools import cache
 from typing import assert_never
 
@@ -17,10 +18,10 @@ from turn.ai.understand import understand
 from turn.core.reply import Reply
 from turn.core.session import Session
 from turn.core.transition import (
-    READ_EFFECTS, Escalate, EscalationReason, Event, Say, SearchProducts, SearchResult, ToolCall, TurnFailed,
-    transition,
+    READ_EFFECTS, CancelOrder, CancelResult, ConfirmOrder, ConfirmResult, Escalate, EscalationReason, Event,
+    OrderCreated, Say, SearchProducts, SearchResult, ToolCall, TurnFailed, transition,
 )
-from turn.core.understood import Language
+from turn.core.understood import Language, Understood
 from turn.infra.back import BackTools, ToolFailed
 from turn.infra.session_store import InMemorySessionStore, SessionStore
 from turn_guard import TurnGuard, TurnResult
@@ -35,6 +36,15 @@ class TooManySteps(RuntimeError):
     """transition asked for more tool calls than MAX_STEPS in one Turn."""
 
 
+class Trigger(StrEnum):
+    """Why back calls the agent. Mirrors `trigger` in agent.proto."""
+
+    CUSTOMER_MESSAGE = "customer_message"
+    FOLLOW_UP = "follow_up"
+    ORDER_CREATED = "order_created"
+    HANDBACK = "handback"
+
+
 @dataclass(frozen=True)
 class TurnInput:
     conversation_id: str
@@ -42,13 +52,15 @@ class TurnInput:
     merchant_id: str
     customer_id: str
     text: str
+    trigger: Trigger = Trigger.CUSTOMER_MESSAGE
 
 
 @dataclass(frozen=True)
 class TurnOutput:
     """reply is the text for the customer. With an escalation, back must also hand the Conversation to a human."""
 
-    reply: str
+    # None: send the customer nothing (after order_created, back messages the customer itself).
+    reply: str | None
     escalation: EscalationReason | None = None
 
 
@@ -70,7 +82,7 @@ def _default_deps() -> TurnDeps:
 
 
 def run_turn(turn: TurnInput, deps: TurnDeps | None = None) -> TurnOutput:
-    """The only entry point of the new agent: one customer message in, one reply out.
+    """The only entry point of the new agent: a customer message or a back event in, at most one reply out.
 
     One Turn per Conversation runs at a time, and a repeated message gets its first reply.
     A model, tool or budget failure ends in a fixed text. TurnBusy (another Turn of this Conversation does not
@@ -78,7 +90,7 @@ def run_turn(turn: TurnInput, deps: TurnDeps | None = None) -> TurnOutput:
     """
     deps = deps or _default_deps()
     result = deps.guard.run_once(turn.conversation_id, turn.message_id, lambda: _run_one(turn, deps))
-    return TurnOutput(reply=result.text, escalation=result.reason or None)
+    return TurnOutput(reply=result.text or None, escalation=result.reason or None)
 
 
 def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
@@ -92,23 +104,42 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
         message_id=turn.message_id,
     ):
         try:
-            understood = understand(turn.text, before, budgeted(deps.understand_models or default_models(), budget))
+            first = _first_event(turn, before, deps, budget)
+        except NotImplementedError:
+            # A trigger without rules is a bug, not a failed Turn: the customer must not get "one moment".
+            raise
         except Exception:
             # Every model failed, gave no valid answer, or the budget ran out. Provider errors have many types.
             logger.warning("LLM 1 failed for conversation=%s", turn.conversation_id, exc_info=True)
             return _fail(turn.conversation_id, before, None, deps, budget)
         try:
-            session, replies, escalation = _run_effects(before, understood, deps, budget)
+            session, replies, escalation = _run_effects(before, first, deps, budget)
         except (ToolFailed, TooManySteps, BudgetSpent):
             logger.warning("tool step failed for conversation=%s", turn.conversation_id, exc_info=True)
-            return _fail(turn.conversation_id, before, understood.language, deps, budget)
+            language = first.language if isinstance(first, Understood) else None
+            return _fail(turn.conversation_id, before, language, deps, budget)
     deps.store.save(session)
     if escalation:
         return _escalated(escalation, session.language)
     if not replies:
-        raise RuntimeError("transition gave no reply")
+        if turn.trigger == Trigger.CUSTOMER_MESSAGE:
+            raise RuntimeError("transition gave no reply to a customer message")
+        return TurnResult(escalate=False)
     model = budgeted(deps.phrase_models or default_models(), budget)
     return TurnResult(escalate=False, text=phrase(replies, session.language, model))
+
+
+def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: TurnBudget) -> Event:
+    """A customer message goes through LLM 1. A trigger from back is already an event: no LLM call."""
+    match turn.trigger:
+        case Trigger.CUSTOMER_MESSAGE:
+            return understand(turn.text, session, budgeted(deps.understand_models or default_models(), budget))
+        case Trigger.ORDER_CREATED:
+            return OrderCreated()
+        case Trigger.FOLLOW_UP | Trigger.HANDBACK:
+            raise NotImplementedError(f"no rules for trigger {turn.trigger} yet")
+        case _:
+            assert_never(turn.trigger)
 
 
 def _fail(
@@ -166,5 +197,9 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
     match effect:
         case SearchProducts(query=query):
             return SearchResult(request=effect, products=tools.search_products(query, timeout=timeout))
+        case ConfirmOrder():
+            return ConfirmResult(product_name=tools.confirm_order(timeout=timeout))
+        case CancelOrder():
+            return CancelResult(product_name=tools.cancel_order(timeout=timeout))
         case _:
             assert_never(effect)

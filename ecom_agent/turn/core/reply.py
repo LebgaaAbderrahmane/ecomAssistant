@@ -22,6 +22,28 @@ class AskProduct(BaseModel):
     kind: Literal["ask_product"] = "ask_product"
 
 
+class AskCodConfirm(BaseModel):
+    """The COD confirmation question, asked again when the message was neither yes nor no."""
+
+    kind: Literal["ask_cod_confirm"] = "ask_cod_confirm"
+
+
+class AskKeepOrder(BaseModel):
+    """The "are you sure?" after a first no. Yes keeps the order, no cancels it."""
+
+    kind: Literal["ask_keep_order"] = "ask_keep_order"
+
+
+class OrderConfirmed(BaseModel):
+    kind: Literal["order_confirmed"] = "order_confirmed"
+    product_name: str | None
+
+
+class OrderCancelled(BaseModel):
+    kind: Literal["order_cancelled"] = "order_cancelled"
+    product_name: str | None
+
+
 class OneMoment(BaseModel):
     """The Turn failed. Always the fixed text, never phrased by LLM 2."""
 
@@ -60,6 +82,6 @@ class QuantityTooHigh(BaseModel):
 
 
 Reply = (
-    ProductList | NoMatch | AskProduct | AskWhich | CartChanged | OfferReplace | AskWilaya | QuantityTooHigh
-    | OneMoment
+    ProductList | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
+    | AskWhich | CartChanged | OfferReplace | AskWilaya | QuantityTooHigh | OneMoment
 )
