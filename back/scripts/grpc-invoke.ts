@@ -7,6 +7,8 @@ try {
     conversationId: process.env.CONVERSATION_ID ?? 'test-conv-1',
     merchantId: process.env.MERCHANT_ID ?? 'test-merchant',
     customerId: process.env.CUSTOMER_ID ?? 'test-customer',
+    trigger: 'TRIGGER_CUSTOMER_MESSAGE',
+    settings: {},
   });
   console.log(res.decision, '|', JSON.stringify(res.text));
 } finally {
