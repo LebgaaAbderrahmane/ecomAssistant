@@ -6,6 +6,7 @@ import { enqueueOrderJob } from '../../queues/order.queue';
 import { enqueueOrderCreatedEvent } from '../../queues/message.queue';
 import { handBackDeps } from '../escalations/handBack.deps';
 import { holdAgent } from './holdAgent';
+import { announceOrderCreated } from './announceOrder';
 import { FakeOrderInput } from '../../validators/order.validator';
 import eventBus from '../../events/eventBus';
 
@@ -200,7 +201,16 @@ export const ingestOrder = async (input: FakeOrderInput) => {
   });
 
   await enqueueOrderJob(order.id);
-  await enqueueOrderCreatedEvent(conversation.id, order.id);
+  await announceOrderCreated(
+    { merchantId: input.merchantId, conversationId: conversation.id, orderId: order.id },
+    {
+      findWhatsAppStatus: async (merchantId) => {
+        const session = await prisma.whatsAppSession.findUnique({ where: { merchantId } });
+        return session?.status ?? null;
+      },
+      sendOrderCreated: enqueueOrderCreatedEvent,
+    },
+  );
 
   return { orderId: order.id, conversationId: conversation.id };
 };

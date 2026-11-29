@@ -11,6 +11,7 @@ import { persistMerchantMessage } from "./merchantMessage.service";
 import { notificationService } from "./notification.service";
 import { AuthenticatedRequest } from "../../middlwares/auth.middlware";
 import { enqueueMessageJob, enqueueOrderCreatedEvent } from "../../queues/message.queue";
+import { buildOrderMessage } from "./orderMessage";
 import { transcribeAudio } from "../ai/media/transcription.service";
 import { captionImage } from "../ai/media/imageCaption.service";
 
@@ -817,25 +818,13 @@ export async function sendOrderNotification(order: {
     where: { storeConnection: { merchantId } },
   });
 
-  const template =
-    templates.orderConfirmation ||
-    [
-      "Bonjour {clientName},",
-      "",
-      "Votre commande #{orderId} pour \"{productName}\" a bien été reçue.",
-      "",
-      "Montant: {totalAmount} DA",
-      "Wilaya: {wilaya}",
-      "",
-      "Merci pour votre confiance !",
-    ].join("\n");
-
-  const text = template
-    .replace(/\{clientName\}/g, customerName || "Client")
-    .replace(/\{orderId\}/g, platformOrderId)
-    .replace(/\{productName\}/g, productName)
-    .replace(/\{totalAmount\}/g, totalAmount.toLocaleString("fr-FR"))
-    .replace(/\{wilaya\}/g, wilaya);
+  const text = buildOrderMessage(templates.orderConfirmation, {
+    clientName: customerName,
+    orderId: platformOrderId,
+    productName,
+    totalAmount,
+    wilaya,
+  });
 
   try {
     const { messageId } = await openwaService.sendText(waSession.sessionId, customerPhone, text);
