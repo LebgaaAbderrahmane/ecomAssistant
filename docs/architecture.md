@@ -607,7 +607,9 @@ sequenceDiagram
     B-->>B: emit order.created (SSE)
 ```
 
-For a new order that is `PENDING` (it needs COD confirmation), `back` also queues an agent event. The relay worker calls `ProcessMessage` with `trigger = order_created` and sends nothing from the answer. A paid Shopify order is skipped. On the Shopify path the event needs the Conversation, so there is none when the order has no phone or WhatsApp is not connected.
+With no merchant template, the order message is a French default that ends with a yes/no COD question (`modules/whatsapp/orderMessage.ts`; `front` keeps the same default in `Settings.tsx`).
+
+For a new order that is `PENDING` (it needs COD confirmation), `back` also queues an agent event. The relay worker calls `ProcessMessage` with `trigger = order_created` and sends nothing from the answer. A paid Shopify order is skipped. Neither path sends it while WhatsApp is not connected. The Shopify path also sends none for an order with no phone.
 
 For simulated orders (`POST /orders/simulate-order`), `ingestOrder` does the same work, then sets the conversation state to `WAITING_CONFIRMATION` and queues an `order-confirmation` job. That job sends a fixed three-message text in Derdja, French or Arabic (`orderConfirmation.templates.ts`).
 The two paths use different texts. Only the simulated path sets the state.

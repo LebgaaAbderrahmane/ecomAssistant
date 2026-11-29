@@ -37,6 +37,12 @@ def _authorized(metadata) -> bool:
     return False
 
 
+def _trigger_name(trigger: int) -> str:
+    # A newer back may send a number these stubs do not know, and Name() would raise on it.
+    value = agent_pb2.ProcessMessageRequest.Trigger.DESCRIPTOR.values_by_number.get(trigger)
+    return value.name if value else str(trigger)
+
+
 def _last_reply(state) -> str:
     """Latest assistant text produced by this turn's graph run.
 
@@ -83,7 +89,11 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
             return agent_pb2.ProcessMessageResponse()
         if request.trigger not in _MESSAGE_TRIGGERS:
             # The graph only answers customer messages. back sends nothing from this empty answer.
-            log.info("trigger %s ignored for conversation=%s", request.trigger, request.conversation_id)
+            log.info(
+                "trigger %s ignored for conversation=%s",
+                _trigger_name(request.trigger),
+                request.conversation_id,
+            )
             return agent_pb2.ProcessMessageResponse()
         if not request.message_id:
             context.set_code(grpc.StatusCode.NOT_FOUND)
