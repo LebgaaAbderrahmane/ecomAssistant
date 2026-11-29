@@ -21,7 +21,11 @@ class Say:
     reply: Reply
 
 
-Effect = SearchProducts | Say
+ToolCall = SearchProducts
+Effect = ToolCall | Say
+
+# Tool calls that only read from back. Any other tool call is a write: run_turn saves the Session after it.
+READ_EFFECTS: tuple[type[ToolCall], ...] = (SearchProducts,)
 
 # Events: what happened. The customer's message (Understood) or the result of an effect.
 
