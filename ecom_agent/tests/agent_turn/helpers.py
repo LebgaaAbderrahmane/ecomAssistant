@@ -3,7 +3,7 @@ import json
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from turn.run import TurnInput
+from turn.run import Trigger, TurnInput
 
 NOT_SAID = dict(
     language="derdja_latin", answer=None, cancel=False, wants_human=False, search=None,
@@ -37,4 +37,11 @@ def phrases(text: str) -> FakeLLM:
 def customer_says(text: str, conversation_id: str = "c1") -> TurnInput:
     return TurnInput(
         conversation_id=conversation_id, message_id="m1", merchant_id="shop1", customer_id="cust1", text=text,
+    )
+
+
+def order_created(conversation_id: str = "c1") -> TurnInput:
+    return TurnInput(
+        conversation_id=conversation_id, message_id="", merchant_id="shop1", customer_id="cust1", text="",
+        trigger=Trigger.ORDER_CREATED,
     )

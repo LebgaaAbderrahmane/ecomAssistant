@@ -3,7 +3,9 @@ from typing import get_args
 import pytest
 
 from turn.ai.prompts.templates import template_reply
-from turn.core.reply import AskProduct, NoMatch, ProductList, Reply
+from turn.core.reply import (
+    AskCodConfirm, AskKeepOrder, AskProduct, NoMatch, OrderCancelled, OrderConfirmed, ProductList, Reply,
+)
 from turn.core.session import Product
 from turn.core.understood import Language
 
@@ -13,6 +15,10 @@ ONE_OF_EACH = {
     ProductList: ProductList(query="Nike", products=[NIKE]),
     NoMatch: NoMatch(query="iPhone"),
     AskProduct: AskProduct(),
+    AskCodConfirm: AskCodConfirm(),
+    AskKeepOrder: AskKeepOrder(),
+    OrderConfirmed: OrderConfirmed(product_name="Nike Air Max"),
+    OrderCancelled: OrderCancelled(product_name="Nike Air Max"),
 }
 
 

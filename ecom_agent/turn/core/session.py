@@ -26,3 +26,5 @@ class Session(BaseModel):
     state: State = State.BROWSING
     language: Language = "derdja_latin"
     shown_products: list[Product] = []
+    # In cod_pending: the customer said no once and we asked "are you sure?". A second no cancels.
+    keep_order_asked: bool = False

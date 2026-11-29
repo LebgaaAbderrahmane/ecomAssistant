@@ -1,4 +1,4 @@
-from turn.core.session import Product
+from turn.core.session import Session, State
 
 UNDERSTAND = """\
 You read one WhatsApp message from a customer of an Algerian online shop.
@@ -21,7 +21,19 @@ Never guess. Only fill what the message says.
 """
 
 
-def understand_prompt(text: str, shown: list[Product]) -> str:
-    lines = [f"{i}. {p.name}" for i, p in enumerate(shown, start=1)]
+# What we asked in cod_pending, so LLM 1 can tell what a "wah" or a "la" means.
+_CONFIRM_ORDER = "Do you confirm your order from our website? yes = confirm it, no = cancel it."
+_KEEP_ORDER = """\
+You said no. Are you sure? Do you want to keep the order? yes = keep it, no = cancel it.
+A message that asks to cancel is "no", even when it starts with "wah" or "oui"."""
+
+
+def understand_prompt(text: str, session: Session) -> str:
+    lines = [f"{i}. {p.name}" for i, p in enumerate(session.shown_products, start=1)]
     products = "\n".join(lines) if lines else "(none)"
-    return f"Products we showed:\n{products}\n\nCustomer message:\n{text}"
+    parts = [f"Products we showed:\n{products}"]
+    if session.state == State.COD_PENDING:
+        question = _KEEP_ORDER if session.keep_order_asked else _CONFIRM_ORDER
+        parts.append(f"Our last question:\n{question}")
+    parts.append(f"Customer message:\n{text}")
+    return "\n\n".join(parts)

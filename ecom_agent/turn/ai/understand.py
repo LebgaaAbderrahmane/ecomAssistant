@@ -13,5 +13,5 @@ _agent = Agent(output_type=NativeOutput(Understood, strict=True), instructions=U
 
 def understand(text: str, session: Session, model: Model | None = None) -> Understood:
     """LLM 1: the customer message as one flat object. Raises when every model fails."""
-    result = _agent.run_sync(understand_prompt(text, session.shown_products), model=model or default_model())
+    result = _agent.run_sync(understand_prompt(text, session), model=model or default_model())
     return result.output

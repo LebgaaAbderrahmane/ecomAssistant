@@ -35,6 +35,20 @@ class BackTools:
             return []
         raise ToolFailed(f"searchProducts: {data.get('error') or data}")
 
+    def confirm_order(self) -> str | None:
+        """Confirms the Conversation's current order (back fills its id). Returns the product name."""
+        return self._order_write("confirmOrder")
+
+    def cancel_order(self) -> str | None:
+        """Cancels the Conversation's current order (back fills its id). Returns the product name."""
+        return self._order_write("cancelOrder")
+
+    def _order_write(self, name: str) -> str | None:
+        data = self._call(name, {})
+        if "orderId" not in data:
+            raise ToolFailed(f"{name}: {data.get('error') or data}")
+        return data.get("productName")
+
     def _call(self, name: str, args: dict) -> dict:
         try:
             return json.loads(self._call_tool(name, args))

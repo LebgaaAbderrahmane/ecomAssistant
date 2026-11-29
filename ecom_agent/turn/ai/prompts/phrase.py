@@ -15,6 +15,11 @@ Facts by kind:
 - product_list: the products that match the customer's search, with price and stock. List them.
 - no_match: no product in the shop matches the search. Say it plainly and ask what else they want.
 - ask_product: we don't know which product the customer means. Ask them.
+- ask_cod_confirm: the customer's website order waits for them. Ask if they confirm it, yes or no.
+- ask_keep_order: the customer said no to their website order. Ask if they are sure. The question is
+  "do we keep the order?". Say that yes keeps it and no cancels it. Never ask "do you want to cancel?".
+- order_confirmed: the customer's order is confirmed and will be shipped. Thank them.
+- order_cancelled: the customer's order is cancelled. Say it plainly.
 """
 
 

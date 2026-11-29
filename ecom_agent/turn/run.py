@@ -1,5 +1,6 @@
 from collections import deque
 from dataclasses import dataclass
+from enum import StrEnum
 from functools import cache
 from typing import assert_never
 
@@ -9,7 +10,10 @@ from turn.ai.phrase import phrase
 from turn.ai.understand import understand
 from turn.core.reply import Reply
 from turn.core.session import Session
-from turn.core.transition import Event, Say, SearchProducts, SearchResult, transition
+from turn.core.transition import (
+    CancelOrder, CancelResult, ConfirmOrder, ConfirmResult, Event, OrderCreated, Say, SearchProducts, SearchResult,
+    transition,
+)
 from turn.infra.back import BackTools
 from turn.infra.session_store import InMemorySessionStore, SessionStore
 
@@ -22,6 +26,15 @@ class TooManySteps(RuntimeError):
     """transition asked for more tool calls than MAX_STEPS in one Turn."""
 
 
+class Trigger(StrEnum):
+    """Why back calls the agent. Mirrors `trigger` in agent.proto."""
+
+    CUSTOMER_MESSAGE = "customer_message"
+    FOLLOW_UP = "follow_up"
+    ORDER_CREATED = "order_created"
+    HANDBACK = "handback"
+
+
 @dataclass(frozen=True)
 class TurnInput:
     conversation_id: str
@@ -29,11 +42,13 @@ class TurnInput:
     merchant_id: str
     customer_id: str
     text: str
+    trigger: Trigger = Trigger.CUSTOMER_MESSAGE
 
 
 @dataclass(frozen=True)
 class TurnOutput:
-    reply: str
+    # None: send the customer nothing (after order_created, back messages the customer itself).
+    reply: str | None
 
 
 @dataclass
@@ -52,7 +67,7 @@ def _default_deps() -> TurnDeps:
 
 
 def run_turn(turn: TurnInput, deps: TurnDeps | None = None) -> TurnOutput:
-    """The only entry point of the new agent: one customer message in, one reply out."""
+    """The only entry point of the new agent: a customer message or a back event in, at most one reply out."""
     deps = deps or _default_deps()
     session = deps.store.load(turn.conversation_id)
     with deps.tools.for_turn(
@@ -61,12 +76,26 @@ def run_turn(turn: TurnInput, deps: TurnDeps | None = None) -> TurnOutput:
         customer_id=turn.customer_id,
         message_id=turn.message_id,
     ):
-        understood = understand(turn.text, session, deps.understand_model)
-        session, replies = _run_effects(session, understood, deps)
-    if not replies:
-        raise RuntimeError("transition gave no reply")
+        session, replies = _run_effects(session, _first_event(turn, session, deps), deps)
     deps.store.save(session)
+    if not replies:
+        if turn.trigger == Trigger.CUSTOMER_MESSAGE:
+            raise RuntimeError("transition gave no reply to a customer message")
+        return TurnOutput(reply=None)
     return TurnOutput(reply=phrase(replies, session.language, deps.phrase_model))
+
+
+def _first_event(turn: TurnInput, session: Session, deps: TurnDeps) -> Event:
+    """A customer message goes through LLM 1. A trigger from back is already an event: no LLM call."""
+    match turn.trigger:
+        case Trigger.CUSTOMER_MESSAGE:
+            return understand(turn.text, session, deps.understand_model)
+        case Trigger.ORDER_CREATED:
+            return OrderCreated()
+        case Trigger.FOLLOW_UP | Trigger.HANDBACK:
+            raise NotImplementedError(f"no rules for trigger {turn.trigger} yet")
+        case _:
+            assert_never(turn.trigger)
 
 
 def _run_effects(session: Session, first: Event, deps: TurnDeps) -> tuple[Session, list[Reply]]:
@@ -79,12 +108,22 @@ def _run_effects(session: Session, first: Event, deps: TurnDeps) -> tuple[Sessio
         for effect in effects:
             match effect:
                 case SearchProducts(query=query):
-                    steps += 1
-                    if steps > MAX_STEPS:
-                        raise TooManySteps(f"more than {MAX_STEPS} tool calls in one Turn")
+                    steps = _step(steps)
                     events.append(SearchResult(query=query, products=deps.tools.search_products(query)))
+                case ConfirmOrder():
+                    steps = _step(steps)
+                    events.append(ConfirmResult(product_name=deps.tools.confirm_order()))
+                case CancelOrder():
+                    steps = _step(steps)
+                    events.append(CancelResult(product_name=deps.tools.cancel_order()))
                 case Say(reply=reply):
                     replies.append(reply)
                 case _:
                     assert_never(effect)
     return session, replies
+
+
+def _step(steps: int) -> int:
+    if steps >= MAX_STEPS:
+        raise TooManySteps(f"more than {MAX_STEPS} tool calls in one Turn")
+    return steps + 1
