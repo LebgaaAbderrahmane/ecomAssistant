@@ -61,7 +61,6 @@ Examples (other fields null, false or []):
 """
 
 
-# The COD questions as LLM 1 reads them, so it can tell what a "wah" or a "la" means.
 _CONFIRM_ORDER = "Do you confirm your order from our website? yes = confirm it, no = cancel it."
 _CONFIRM_SUMMARY = """\
 We showed the customer's whole order and asked: do we make this order? yes = make it, no = change something.
@@ -133,7 +132,7 @@ def _last_question(session: Session) -> str | None:
 
 
 def _missing_for_delivery(session: Session) -> str | None:
-    """The address piece the order needs next, so LLM 1 can tell what a bare place name or street means."""
+    """So LLM 1 can tell what a bare place name or street means."""
     if session.state != State.COLLECTING or not session.draft.cart or session.open_question:
         return None
     match address.next_reply(session.delivery_address):

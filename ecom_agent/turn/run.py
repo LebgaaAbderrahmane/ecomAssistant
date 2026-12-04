@@ -31,8 +31,7 @@ from turn_guard import TurnGuard, TurnResult
 
 logger = logging.getLogger(__name__)
 
-# Tool calls one Turn may run, per kind. Read-only Q&A needs at most 2 reads (#124).
-# A yes to the Summary needs 2 writes: createOrder, then confirmOrder.
+# Q&A needs at most 2 reads (#124). A yes to the Summary needs 2 writes: createOrder, confirmOrder.
 MAX_READS = 2
 MAX_WRITES = 2
 
@@ -42,11 +41,11 @@ class TooManySteps(RuntimeError):
 
 
 class TriggerFailed(RuntimeError):
-    """A read for a trigger from back failed. Nothing is counted or saved: back must send the trigger again."""
+    """Nothing is counted or saved: back must send the trigger again."""
 
 
 class Trigger(StrEnum):
-    """Why back calls the agent. Mirrors `trigger` in agent.proto."""
+    """Mirrors `trigger` in agent.proto."""
 
     CUSTOMER_MESSAGE = "customer_message"
     FOLLOW_UP = "follow_up"
@@ -66,16 +65,14 @@ class TurnInput:
 
 @dataclass(frozen=True)
 class TurnOutput:
-    """reply is the text for the customer. With an escalation, back must also hand the Conversation to a human."""
-
-    # None: send the customer nothing (after order_created back messages the customer itself; a handback sends nothing).
+    # None: send nothing (after order_created back messages the customer; a handback sends nothing).
     reply: str | None
     escalation: EscalationReason | None = None
 
 
 @dataclass
 class TurnDeps:
-    """What a Turn talks to. Tests pass fakes. Models: the main one first, then the fallbacks; None means Gemini, Groq."""
+    """Models: the main one first, then the fallbacks. None: default_models()."""
 
     store: SessionStore
     tools: BackTools
@@ -91,12 +88,7 @@ def _default_deps() -> TurnDeps:
 
 
 def run_turn(turn: TurnInput, deps: TurnDeps | None = None) -> TurnOutput:
-    """The only entry point of the new agent: a customer message or a back event in, at most one reply out.
-
-    One Turn per Conversation runs at a time, and a repeated message gets its first reply.
-    A model, tool or budget failure ends in a fixed text. TurnBusy (another Turn of this Conversation does not
-    end in time) and a database error raise, so back sends the message again.
-    """
+    """TurnBusy and database errors raise, so back sends the message again."""
     deps = deps or _default_deps()
     result = deps.guard.run_once(turn.conversation_id, turn.message_id, lambda: _run_one(turn, deps))
     return TurnOutput(reply=result.text or None, escalation=result.reason or None)
@@ -115,7 +107,7 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
             # A trigger without rules is a bug, not a failed Turn: the customer must not get "one moment".
             raise
         except Exception:
-            # Every model failed, gave no valid answer, or the budget ran out. Provider errors have many types.
+            # Every model failed, or the budget ran out. Provider errors have many types.
             logger.warning("LLM 1 failed for conversation=%s", turn.conversation_id, exc_info=True)
             return _fail(turn.conversation_id, before, None, deps, budget)
         try:
@@ -139,7 +131,6 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
 
 
 def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: TurnBudget) -> Event:
-    """A customer message goes through LLM 1. A trigger from back is already an event: no LLM call."""
     match turn.trigger:
         case Trigger.CUSTOMER_MESSAGE:
             heard = understand(turn.text, session, budgeted(deps.understand_models or default_models(), budget))
@@ -157,10 +148,7 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
 def _fail(
     conversation_id: str, before: Session, language: Language | None, deps: TurnDeps, budget: TurnBudget,
 ) -> TurnResult:
-    """A failed Turn keeps the last saved Session: from before the Turn, or from after its last write.
-
-    Only the failure count moves. language is what LLM 1 read in this Turn: it picks the fixed text, unsaved.
-    """
+    """Keeps the last saved Session. Only the failure count moves."""
     saved = deps.store.load(conversation_id).model_copy(update={"failed_turns": before.failed_turns})
     session, replies, escalation = _run_effects(saved, TurnFailed(), deps, budget, "")
     deps.store.save(session)
@@ -177,10 +165,7 @@ def _escalated(reason: EscalationReason, language: Language) -> TurnResult:
 def _run_effects(
     session: Session, first: Event, deps: TurnDeps, budget: TurnBudget, new_draft_id: str,
 ) -> tuple[Session, list[Reply], EscalationReason | None]:
-    """Run the effects of transition in order, and feed each tool result straight back to it.
-
-    new_draft_id: a random id, so a Draft id never repeats, even after the Session row is lost.
-    """
+    """new_draft_id is random, so a Draft id never repeats, even after the Session row is lost."""
     session, effects = transition(session, first, new_draft_id=new_draft_id)
     pending = deque(effects)
     replies: list[Reply] = []
@@ -195,7 +180,7 @@ def _run_effects(
             case Escalate(reason=reason):
                 return session, [], reason
             case _:
-                # Every other effect is a tool call. This is the one place that counts them.
+                # Every other effect is a tool call. Only this place counts them.
                 is_read = isinstance(effect, READ_EFFECTS)
                 reads, writes = reads + is_read, writes + (not is_read)
                 if reads > MAX_READS or writes > MAX_WRITES:

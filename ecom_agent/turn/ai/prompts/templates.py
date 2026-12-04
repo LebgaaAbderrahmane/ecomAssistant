@@ -11,7 +11,6 @@ from turn.core.reply import (
 from turn.core.session import CartItem, DeliveryAddress, Product
 from turn.core.understood import Language
 
-# Fixed customer texts, sent when LLM 2 fails.
 
 _PRODUCTS_INTRO: dict[Language, str] = {
     "derdja_latin": "Hadou li 3andna:",
@@ -252,7 +251,7 @@ _HUMAN_WILL_REPLY: dict[Language, str] = {
 
 
 def human_will_reply(language: Language) -> str:
-    """Sent when the Turn escalates. Fixed, so it works even when every LLM is down."""
+    """Fixed, so it works when every LLM is down."""
     return _HUMAN_WILL_REPLY[language]
 
 

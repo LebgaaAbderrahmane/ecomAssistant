@@ -42,7 +42,6 @@ def _authorized(metadata) -> bool:
     return False
 
 
-# The triggers run_turn has rules for, apart from a customer message.
 _EVENT_TRIGGERS = {
     agent_pb2.ProcessMessageRequest.TRIGGER_ORDER_CREATED: Trigger.ORDER_CREATED,
     agent_pb2.ProcessMessageRequest.TRIGGER_HANDBACK: Trigger.HANDBACK,
@@ -66,7 +65,7 @@ def _busy(request, context) -> agent_pb2.ProcessMessageResponse:
 
 
 def _retry_later(request, context) -> agent_pb2.ProcessMessageResponse:
-    """The trigger could not be handled and nothing changed: back sees an error and sends it again."""
+    """Nothing changed: back sees an error and sends the trigger again."""
     log.warning(
         "trigger %s failed for conversation %s, back will retry",
         _trigger_name(request.trigger),
@@ -160,7 +159,7 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
             return _busy(request, context)
 
     def _answer_event(self, request) -> agent_pb2.ProcessMessageResponse:
-        """A call that is not a customer message. back sends nothing from this empty answer."""
+        """back sends nothing for an empty answer."""
         log.info(
             "trigger %s ignored for conversation=%s", _trigger_name(request.trigger), request.conversation_id
         )
@@ -222,8 +221,6 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
 
 
 class TurnAgentService(AgentService):
-    """The same RPCs, answered by the new agent in turn/ instead of the graph."""
-
     def __init__(self, deps: TurnDeps) -> None:
         self.deps = deps
 
@@ -284,7 +281,6 @@ def _lock_timeout() -> float:
 
 
 def _build_turn_service() -> TurnAgentService:
-    # Pydantic AI prints a banner on its first run. Keep it out of the server log.
     os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
     # Raises without an API key. Stop at start, so the container restarts.
     default_models()

@@ -14,7 +14,6 @@ _agent = Agent(output_type=str, instructions=PHRASE)
 
 
 def phrase(replies: list[Reply], language: Language, model: Model) -> str:
-    """LLM 2: one reply text for all the facts of the Turn. Never raises: falls back to fixed templates, also when the budget is spent."""
     try:
         text = _agent.run_sync(phrase_prompt(replies, language), model=model).output.strip()
     except Exception:

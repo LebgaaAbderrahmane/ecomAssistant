@@ -5,7 +5,6 @@ from turn.core.reply import AskCommune, AskStreet, AskWilaya, Reply
 from turn.core.session import DeliveryAddress
 from turn.core.understood import Understood
 
-# Delivery address rules. Pure.
 
 _NUMBER = re.compile(r"\d+")
 # Not glued to a letter: in Latin Derdja the 3 of "3andi" is a letter.
@@ -13,10 +12,6 @@ _LONE_NUMBER = re.compile(r"(?<![^\W_])\d+(?![^\W_])")
 
 
 def update(saved: DeliveryAddress, wilaya: str | None, commune: str | None, street: str | None) -> None:
-    """Takes the places of one message into the saved Delivery address.
-
-    A new wilaya or commune makes the saved street wrong, so the street is dropped and asked again.
-    """
     wilaya, commune, street = (_clean(value) for value in (wilaya, commune, street))
     # One name written twice is one place, unless it is the commune of the wilaya we know ("Oran", Oran).
     if wilaya and commune and _same(wilaya, commune) and not _same(wilaya, saved.wilaya):
@@ -41,10 +36,7 @@ def update(saved: DeliveryAddress, wilaya: str | None, commune: str | None, stre
 
 
 def ignore_street_numbers(heard: Understood, text: str) -> Understood:
-    """A number the customer wrote only inside the street is never a quantity.
-
-    An op that names no product and no position came from that number alone, so it is dropped.
-    """
+    """A number written only inside the street is never a quantity."""
     if not heard.street:
         return heard
     ops = []
@@ -57,7 +49,6 @@ def ignore_street_numbers(heard: Understood, text: str) -> Understood:
 
 
 def next_reply(address: DeliveryAddress) -> Reply | None:
-    """Asks for the next missing piece. None when nothing is missing."""
     if not address.wilaya:
         return AskWilaya()
     if not address.commune:
@@ -86,7 +77,6 @@ def _same(name: str, other: str | None) -> bool:
 
 
 def _name_key(name: str) -> str:
-    """One place can be written in many ways ("Béjaïa", "bejaia"). They get the same key."""
     letters = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
     for separator in "-'’":
         letters = letters.replace(separator, " ")

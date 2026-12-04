@@ -1,9 +1,4 @@
-"""Make a Turn safe to retry.
-
-back sends the same message again when a call fails. This module makes sure that:
-- only one Turn runs at a time for one Conversation, and
-- a message that was already handled gets its first result, not a second run.
-"""
+"""Make a Turn safe to retry: one Turn per Conversation, and a repeated message gets its first result."""
 import logging
 import threading
 from collections.abc import Callable, Iterator
@@ -15,7 +10,6 @@ from psycopg import errors
 
 log = logging.getLogger("ecom_agent.turn_guard")
 
-# Saved results sit in the agent store, in their own namespace next to the Conversation notes.
 RESULTS = "turns"
 LOCK_PREFIX = "ecom_agent:turn:"
 
@@ -37,16 +31,12 @@ class TurnGuard:
         self._store = store
         self._database_url = database_url
         self._lock_timeout = lock_timeout
-        # Without a database (bare mode, evals) the lock lives in this process. One lock per Conversation, never removed.
+        # Bare mode and evals only. One lock per Conversation, never removed.
         self._local_locks: dict[str, threading.Lock] = {}
         self._local_locks_guard = threading.Lock()
 
     def run_once(self, conversation_id: str, message_id: str, run: Callable[[], TurnResult]) -> TurnResult:
-        """Run the Turn, or return the saved result when this message was already handled.
-
-        An empty message_id (an event from back) is not a repeat of anything: the Turn always runs.
-        Raises TurnBusy when the lock is not free in time.
-        """
+        """An empty message_id (an event from back) always runs."""
         with self._hold(conversation_id):
             if not message_id:
                 return run()

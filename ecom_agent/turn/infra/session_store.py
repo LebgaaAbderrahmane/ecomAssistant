@@ -17,8 +17,6 @@ class SessionStore(Protocol):
 
 
 class InMemorySessionStore:
-    """Keeps Sessions in RAM, for tests and runs without a database."""
-
     def __init__(self) -> None:
         self._rows: dict[str, Session] = {}
 
@@ -45,7 +43,7 @@ _SAVE = """INSERT INTO agent.sessions (conversation_id, session) VALUES (%s, %s)
 
 
 class PostgresSessionStore:
-    """One JSONB row per Conversation. A new field on Session needs a default, so old rows still load."""
+    """A new field on Session needs a default, so old rows still load."""
 
     def __init__(self, database_url: str) -> None:
         self._database_url = database_url
@@ -72,7 +70,7 @@ def _read(conversation_id: str, data: object) -> Session:
     try:
         return Session.model_validate(data)
     except ValidationError as exc:
-        # Without the input values: they hold customer data.
+        # No input values: they hold customer data.
         logger.warning(
             "stored Session of conversation=%s does not match; starting fresh: %s",
             conversation_id, exc.errors(include_input=False, include_url=False, include_context=False),

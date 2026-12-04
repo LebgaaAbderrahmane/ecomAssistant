@@ -3,24 +3,23 @@ from dataclasses import dataclass
 from turn.core.session import CartItem, Draft, Product, ReplaceItem, Session, State
 from turn.core.understood import CartOp
 
-# Cart rules. Pure: they change the given Session and run nothing.
 
 # back's createOrder takes one product. Raise it when back takes many.
 MAX_CART_ITEMS = 1
-# Per product. A bigger number is a typo or a joke, and a COD parcel nobody pays costs the Merchant.
+# Per product. More is a typo or a joke, and an unpaid COD parcel costs the Merchant.
 MAX_QUANTITY = 20
 
 
 @dataclass(frozen=True)
 class Unclear:
-    """The customer means one of these products. Empty means we have no clue."""
+    """Empty: no clue which product."""
 
     candidates: list[Product]
 
 
 @dataclass(frozen=True)
 class NotShown:
-    """The customer named a product we did not show. Search the shop for it."""
+    """Search the shop for it."""
 
     query: str
 
@@ -29,7 +28,6 @@ Pick = Product | Unclear | NotShown
 
 
 def pick_product(op: CartOp, shown: list[Product], items: list[CartItem]) -> Pick:
-    """Which product the customer means: by position, by name, or "it" (the only one shown)."""
     if op.position is not None:
         if 1 <= op.position <= len(shown):
             return shown[op.position - 1]
@@ -51,7 +49,6 @@ def pick_product(op: CartOp, shown: list[Product], items: list[CartItem]) -> Pic
 
 
 def pick_in_cart(op: CartOp, items: list[CartItem], shown: list[Product]) -> CartItem | Unclear:
-    """Which Cart item a remove or set_qty means. With no name or position, the only item."""
     in_cart = [item.product for item in items]
     if op.position is not None:
         target = shown[op.position - 1] if 1 <= op.position <= len(shown) else None
@@ -66,7 +63,6 @@ def pick_in_cart(op: CartOp, items: list[CartItem], shown: list[Product]) -> Car
 
 
 def match_name(name: str, products: list[Product]) -> list[Product]:
-    """Products whose name holds every word the customer wrote. An exact name wins."""
     wanted = name.strip().casefold()
     exact = [p for p in products if p.name.casefold() == wanted]
     if exact:
@@ -76,10 +72,7 @@ def match_name(name: str, products: list[Product]) -> list[Product]:
 
 
 def add(session: Session, product: Product, quantity: int | None) -> bool:
-    """Put the product in the Cart. The same product adds up only with a quantity; a full Cart makes a replace offer.
-
-    False means over MAX_QUANTITY: nothing changed.
-    """
+    """False: over MAX_QUANTITY, nothing changed."""
     items = session.draft.cart if session.draft else []
     existing = next((i for i in items if i.product.id == product.id), None)
     # "ok nheb Nike" again is not one more. Only a number adds.
@@ -100,10 +93,7 @@ def add(session: Session, product: Product, quantity: int | None) -> bool:
 
 
 def replace(session: Session, product: Product, quantity: int | None) -> bool:
-    """Put the product in place of the last Cart item. It keeps that item's quantity unless a new one is given.
-
-    False means over MAX_QUANTITY: nothing changed.
-    """
+    """Keeps the last item's quantity unless a new one is given. False: over MAX_QUANTITY."""
     items = session.draft.cart if session.draft else []
     keep = items[-1].quantity if items and quantity is None else quantity
     item = CartItem(product=product, quantity=_at_least_one(keep))
@@ -118,7 +108,7 @@ def remove(draft: Draft, item: CartItem) -> None:
 
 
 def set_quantity(draft: Draft, item: CartItem, quantity: int) -> bool:
-    """A quantity of 0 or less removes the item. False means over MAX_QUANTITY: nothing changed."""
+    """False: over MAX_QUANTITY, nothing changed."""
     if quantity > MAX_QUANTITY:
         return False
     if quantity <= 0:
@@ -129,12 +119,11 @@ def set_quantity(draft: Draft, item: CartItem, quantity: int) -> bool:
 
 
 def accept_offer(draft: Draft, offered: CartItem) -> None:
-    """The offered item of "replace X with Y?" takes the last item's place."""
     draft.cart[-1:] = [offered]
 
 
 def open_draft(session: Session) -> Draft:
-    """A new Draft has no id yet: transition gives it the id run.py passed in."""
+    """No id yet: transition gives it the id run.py passed in."""
     if session.draft is None:
         session.draft = Draft(id="")
         session.state = State.COLLECTING

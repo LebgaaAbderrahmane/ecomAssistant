@@ -22,7 +22,7 @@ class Understood(BaseModel):
     angry: bool
     search: str | None
     question: Literal["price", "delivery", "stock", "order_status", "other"] | None
-    # The place a delivery question is about. It is not the customer's own delivery address.
+    # Not the customer's own delivery address.
     delivery_question_place: str | None
     cart_ops: list[CartOp]
     wilaya: str | None

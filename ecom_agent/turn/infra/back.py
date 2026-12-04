@@ -11,12 +11,12 @@ from turn.core.session import CartItem, DeliveryAddress, Product
 
 # call_tool(name, args, timeout=seconds, idempotency_key=key or None) -> back's JSON answer.
 CallTool = Callable[..., str]
-# get_context(timeout=seconds) -> back's conversation context. Raises ToolCallError when back cannot answer.
+# get_context(timeout=seconds) -> BackendContext. Raises ToolCallError.
 GetContext = Callable[..., BackendContext]
 
 
 def _fetch_context(timeout: float) -> BackendContext:
-    # One message is enough: only the current order is read.
+    # Only the current order is read.
     return tool_grpc.fetch_conversation_context(limit=1, timeout=timeout)
 
 
@@ -25,19 +25,19 @@ class ToolFailed(Exception):
 
 
 class CommuneUnknown(Exception):
-    """createOrder or modifyOrder: back does not know this commune in this wilaya. Nothing was written."""
+    """back does not know this commune in this wilaya. Nothing was written."""
 
 
 class ProductUnavailable(Exception):
-    """createOrder: the product is out of stock or gone. No order was made."""
+    """Out of stock or gone. No order was made."""
 
 
 class OrderRefused(Exception):
-    """confirmOrder or cancelOrder: the order can no longer change (shipped)."""
+    """The order can no longer change (shipped)."""
 
 
 class OrderCancelled(Exception):
-    """confirmOrder: the order is cancelled already (the merchant cancelled it, or another call did)."""
+    """confirmOrder: the order is cancelled already."""
 
 
 _ErrorCode = tool_pb2.ExecuteToolResponse
@@ -46,20 +46,17 @@ _CANCELLED = _ErrorCode.ERROR_CODE_ORDER_ALREADY_CANCELLED
 
 
 class BackTools:
-    """back's ToolService, through the old gRPC client. Tests pass a fake call_tool and get_context."""
-
     def __init__(self, call_tool: CallTool = tool_grpc.call_tool, get_context: GetContext = _fetch_context) -> None:
         self._call_tool = call_tool
         self._get_context = get_context
 
     @contextmanager
     def for_turn(self, *, conversation_id: str, merchant_id: str, customer_id: str) -> Iterator[None]:
-        # No message id: the only idempotency key is the Draft id, sent with createOrder.
+        # No message id: the only idempotency key is the Draft id.
         with tool_grpc.tool_identity(conversation_id=conversation_id, merchant_id=merchant_id, customer_id=customer_id):
             yield
 
     def search_products(self, query: str, *, timeout: float) -> list[Product]:
-        """The shop's products matching the query. Empty when back finds none."""
         data = self._call("searchProducts", {"product": query}, timeout)
         if "products" in data:
             try:
@@ -71,7 +68,6 @@ class BackTools:
         raise ToolFailed(f"searchProducts: {data.get('error') or data}")
 
     def shipping_cost(self, wilaya: str, *, timeout: float) -> Decimal | None:
-        """The delivery cost of the wilaya. None when the shop has no cost for it."""
         data = self._call("calculateShipping", {"wilaya": wilaya}, timeout)
         if "cost" in data:
             try:
@@ -83,7 +79,6 @@ class BackTools:
         raise ToolFailed(f"calculateShipping: {data.get('error') or data}")
 
     def current_order(self, *, timeout: float) -> BackOrder | None:
-        """The order back has for this Conversation (its current order), or None. Reads it, writes nothing."""
         try:
             order = self._get_context(timeout=timeout).current_order
         except tool_grpc.ToolCallError as exc:
@@ -91,11 +86,7 @@ class BackTools:
         return _back_order(order) if order else None
 
     def create_order(self, draft_id: str, item: CartItem, address: DeliveryAddress, *, timeout: float) -> str:
-        """Makes the Draft's order. Returns its id. A repeated draft_id returns the order made the first time.
-
-        Raises CommuneUnknown when back does not know the commune, ProductUnavailable when the product is out
-        of stock or gone.
-        """
+        """A repeated draft_id returns the order made the first time."""
         args = {
             "productId": item.product.id, "quantity": item.quantity,
             "wilaya": address.wilaya, "commune": address.commune, "address": address.street,
@@ -110,10 +101,7 @@ class BackTools:
         return str(data["orderId"])
 
     def modify_order(self, *, quantity: int | None, address: DeliveryAddress | None, timeout: float) -> bool:
-        """Changes the Conversation's current order (back fills its id). False: the order can no longer change.
-
-        Raises CommuneUnknown when back does not know the commune (nothing changed).
-        """
+        """False: the order can no longer change."""
         args: dict = {}
         if quantity is not None:
             args["quantity"] = quantity
@@ -129,17 +117,11 @@ class BackTools:
         raise ToolFailed(f"modifyOrder: {data.get('error') or data}")
 
     def confirm_order(self, *, timeout: float) -> str | None:
-        """Confirms the Conversation's current order (back fills its id). Returns the product name.
-
-        A CONFIRMED order is a success. Raises OrderCancelled for a cancelled order, OrderRefused for a shipped one.
-        """
+        """A CONFIRMED order is a success."""
         return self._order_write("confirmOrder", timeout, locked=(_NO_PENDING,))
 
     def cancel_order(self, *, timeout: float) -> str | None:
-        """Cancels the Conversation's current order (back fills its id). Returns the product name.
-
-        An order that is cancelled already is a success (no product name). Raises OrderRefused for a shipped one.
-        """
+        """An order cancelled already is a success."""
         return self._order_write("cancelOrder", timeout, locked=(_NO_PENDING,))
 
     def _order_write(self, name: str, timeout: float, locked: tuple[int, ...]) -> str | None:
