@@ -118,20 +118,20 @@ class BackTools:
 
     def confirm_order(self, *, timeout: float) -> str | None:
         """A CONFIRMED order is a success."""
-        return self._order_write("confirmOrder", timeout, locked=(_NO_PENDING,))
+        return self._order_write("confirmOrder", timeout)
 
     def cancel_order(self, *, timeout: float) -> str | None:
         """An order cancelled already is a success."""
-        return self._order_write("cancelOrder", timeout, locked=(_NO_PENDING,))
+        return self._order_write("cancelOrder", timeout)
 
-    def _order_write(self, name: str, timeout: float, locked: tuple[int, ...]) -> str | None:
+    def _order_write(self, name: str, timeout: float) -> str | None:
         data = self._call(name, {}, timeout)
         code = data.get("error_code")
         if code == _CANCELLED:
             if name == "confirmOrder":
                 raise OrderCancelled(name)
             return None
-        if code in locked:
+        if code == _NO_PENDING:
             raise OrderRefused(name)
         if "orderId" not in data:
             raise ToolFailed(f"{name}: {data.get('error') or data}")

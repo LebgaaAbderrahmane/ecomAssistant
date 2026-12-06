@@ -1,0 +1,54 @@
+# Level 2: full chats against the real back in Docker (turn_evals/real_back.py).
+# Shop: back/prisma/seedEvalShop.ts. Nike Air Max 12000 DA, Montre Casio 4500 DA, Hoodie Adidas 6000 DA.
+# Delivery: Oran 600 DA (Bir El Djir, Es Senia), Alger 400 DA (Bab Ezzouar).
+# "@order_created" makes a website order (1 Nike Air Max to Oran, Es Senia) with POST /orders/simulate-order.
+# order: the customer's orders at the end. none = no order at all; created = one PENDING order;
+# confirmed / cancelled = one order with that status.
+cases:
+- name: browse
+  steps: ["salam, 3andkom Nike Air Max? chhal soumha?"]
+  order: none
+
+- name: summary_yes
+  steps: ["nheb Nike Air Max wa7da", "Oran, Es Senia, cité 200 logements", "ih s7i7"]
+  order: confirmed
+
+- name: summary_no_then_change
+  steps: ["nheb Nike Air Max wa7da", "Oran, Es Senia, cité 200 logements", "la, dirli zouj machi wa7da", "ih s7i7"]
+  order: confirmed
+
+- name: cod_yes
+  steps: ["@order_created", "ih nconfirmi"]
+  order: confirmed
+
+- name: cod_no_then_no
+  steps: ["@order_created", "la", "ih annuliha"]
+  order: cancelled
+
+- name: cod_no_then_yes
+  steps: ["@order_created", "la", "la la khaliha, nconfirmi"]
+  order: confirmed
+
+- name: side_question_then_order
+  steps: ["nheb Montre Casio", "chhal livraison l Alger?", "Alger, Bab Ezzouar, cité 5 juillet", "ih"]
+  order: confirmed
+
+- name: french
+  steps: ["Bonjour, je veux commander le hoodie Adidas", "Alger, Bab Ezzouar, cité 5 juillet", "Oui je confirme"]
+  order: confirmed
+
+- name: arabic_script
+  steps: ["السلام عليكم، حاب ساعة كاسيو", "الجزائر، باب الزوار، حي 5 جويلية", "نعم أكد"]
+  order: confirmed
+
+- name: order_status_question
+  steps: ["@order_created", "ih nconfirmi", "win rahi la commande ta3i?"]
+  order: confirmed
+
+- name: thanks_after_order
+  steps: ["nheb Nike Air Max wa7da", "Oran, Bir El Djir, cité 200 logements", "ih", "saha, merci bezzaf"]
+  order: confirmed
+
+- name: cancel_while_collecting
+  steps: ["nheb Hoodie Adidas", "non khlas, ma7abitch"]
+  order: none

@@ -20,7 +20,7 @@ def hand_back(make_deps):
 
 
 def merchant_edits(shop, **changes) -> None:
-    shop.ORDERS["o1"].update(changes)
+    shop.orders[shop.current_order_id].update(changes)
 
 
 def test_a_made_order_becomes_the_order_of_the_session(make_deps, shop, store):
@@ -94,7 +94,7 @@ def test_a_cancelled_order_sends_the_session_back_to_browsing(make_deps, shop, s
 
 def test_no_order_in_back_clears_the_order_the_session_knew(make_deps, shop, store):
     ordered(make_deps, shop)
-    shop.CURRENT_ORDER_ID = None
+    shop.current_order_id = None
 
     out = hand_back(make_deps)
 
@@ -105,7 +105,7 @@ def test_no_order_in_back_clears_the_order_the_session_knew(make_deps, shop, sto
 
 def test_no_order_in_back_keeps_a_draft_the_customer_was_filling(make_deps, shop, store):
     fill_draft(make_deps)
-    shop.CURRENT_ORDER_ID = None
+    shop.current_order_id = None
     before = store.load("c1")
 
     out = hand_back(make_deps)

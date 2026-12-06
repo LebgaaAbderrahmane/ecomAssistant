@@ -16,6 +16,7 @@ Never guess. Only fill what the message says.
   derdja_latin = Algerian Arabic in Latin letters (often mixed with French), derdja_arabic = Algerian Arabic in
   Arabic letters, french = French, arabic = Modern Standard Arabic.
 - answer: "yes" or "no" only when the message answers our last question. Else null.
+  Read what the customer wants, not only the first word: "la" can start a change or a "no worries".
 - cancel: true only when the customer wants to stop their whole order ("khlas, ma bghitch", "annuli", "laisse
   tomber", "j'annule"). A "no" to one of our questions is only answer "no".
 - wants_human: true only when the customer asks for a person.
@@ -23,6 +24,8 @@ Never guess. Only fill what the message says.
   a "no" or a cancel is not anger.
 - search: the product name the customer only asks about, in their words ("Nike", "montre"). Null if none.
   When the customer wants to order the product, put it in cart_ops instead and leave search null.
+  A price or stock question that names no product is about the last product in the customer's order, or the
+  only product we showed: put that product's name in search. If there is none, leave search null.
 - question: what the customer asks about, when the message asks something: price ("bch7al"), delivery (cost or
   time of the delivery), stock (is it available), order_status (where is my order, did it ship), or other.
   Null when the message asks nothing. A question never changes the order: answer, cart_ops and the address
@@ -40,7 +43,10 @@ Never guess. Only fill what the message says.
   quantity = how many, only when the customer says a number ("2", "zouj", "deux"). Else null.
   "zid wa7ed" (one more) with no product = add with product null, quantity 1.
   A number inside a street address is never a quantity.
-- wilaya, commune, street: the customer's delivery place, only what this message says, in their words.
+- wilaya, commune, street: the customer's delivery place, only what this message says.
+  Write wilaya and commune in Latin letters with their usual French spelling, even when the customer writes
+  in Arabic letters ("الجزائر" -> "Alger", "باب الزوار" -> "Bab Ezzouar", "وهران" -> "Oran"): the shop only
+  knows these names. Keep the street in the customer's words.
   wilaya = the province, commune = the town inside it, street = the street, cité, building or neighbourhood, with
   its numbers. One place name with nothing else is the wilaya, or the commune when "Missing for delivery" says the
   commune. A place they only ask about ("delivery to Alger, how much?") is not their delivery place: leave these
@@ -52,6 +58,9 @@ Examples (other fields null, false or []):
 - "bghit lewla" -> cart_ops [add position 1]
 - "dir 3" (the order holds a product) -> cart_ops [set_qty quantity 3]
 - "wah" after "replace X with Y?" -> answer "yes"
+- "la dirli 3 machi wa7da" after the summary -> answer "no", cart_ops [set_qty quantity 3]
+- "la la khaliha, nconfirmi" after "keep the order?" -> answer "yes" (khaliha = leave it as it is, nconfirmi = I confirm)
+- "ih annuliha" after "keep the order?" -> answer "no" (annuliha = cancel it)
 - "bch7al la livraison l Alger?" -> question "delivery", delivery_question_place "Alger", wilaya null
 - "win wsalet commande ta3i?" -> question "order_status"
 - "bch7al?" (a product is in the order) -> question "price"
@@ -64,7 +73,8 @@ Examples (other fields null, false or []):
 _CONFIRM_ORDER = "Do you confirm your order from our website? yes = confirm it, no = cancel it."
 _CONFIRM_SUMMARY = """\
 We showed the customer's whole order and asked: do we make this order? yes = make it, no = change something.
-A change in the same message ("wah, w zid wa7ed") goes in the other fields too."""
+A change in the same message ("wah, w zid wa7ed") goes in the other fields too.
+A "no" with a change ("la, dirli 3", "non, plutôt la montre") is answer "no": we show the new order first."""
 _ANYTHING_ELSE = """\
 We asked if the customer needs anything else (the order is made). yes = they do, no = they don't.
 A thank you alone ("shukran", "merci") has no answer."""
@@ -73,7 +83,8 @@ The customer's order is made and can still change, but it holds one product. We 
 the new product? yes = a new order, no = no new order (only the current order stays)."""
 _KEEP_ORDER = """\
 You said no. Are you sure? Do you want to keep the order? yes = keep it, no = cancel it.
-A message that asks to cancel is "no", even when it starts with "wah" or "oui"."""
+A message that asks to cancel is "no", even when it starts with "wah" or "oui".
+A message that asks to keep or confirm it is "yes", even when it starts with "la" ("la la khaliha", "non non je garde")."""
 
 
 def understand_prompt(text: str, session: Session) -> str:

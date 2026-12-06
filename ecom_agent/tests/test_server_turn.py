@@ -11,7 +11,6 @@ from pydantic_ai import models
 
 import config
 import server
-from evals import fake_tools
 from grpc_gen.agent.v1 import agent_pb2
 from tools.grpc import ToolCallError
 from tests.agent_turn.helpers import FakeLLM, phrases, understands
@@ -21,6 +20,7 @@ from turn.core.session import Session, State
 from turn.infra.session_store import InMemorySessionStore
 from turn import run
 from turn.run import TurnDeps
+from turn_evals.fake_shop import FakeShop
 from turn_guard import TurnGuard, TurnResult
 
 WAIT = 5
@@ -42,9 +42,8 @@ def customer_message(monkeypatch):
 
 
 @pytest.fixture
-def shop():
-    fake_tools.reset()
-    return fake_tools
+def shop() -> FakeShop:
+    return FakeShop(website_order={})
 
 
 def make_deps(shop, llm1=None, llm2=None, lock_timeout: float = WAIT) -> TurnDeps:
@@ -183,7 +182,7 @@ def test_a_website_order_reaches_run_turn_and_the_customer_can_confirm_it(shop):
 
 
 def test_a_handback_reaches_run_turn_and_sends_nothing(shop):
-    shop.ORDERS["o1"]["status"] = "CONFIRMED"
+    shop.orders["o1"]["status"] = "CONFIRMED"
     llm1, llm2 = understands(search="Nike"), phrases("no reply wanted")
     deps = make_deps(shop, llm1, llm2)
     context = FakeContext()

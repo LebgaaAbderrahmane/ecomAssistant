@@ -27,17 +27,19 @@ class NotShown:
 Pick = Product | Unclear | NotShown
 
 
+def shown_at(shown: list[Product], position: int) -> Product | None:
+    """position counts from 1, like the customer does."""
+    return shown[position - 1] if 1 <= position <= len(shown) else None
+
+
 def pick_product(op: CartOp, shown: list[Product], items: list[CartItem]) -> Pick:
     if op.position is not None:
-        if 1 <= op.position <= len(shown):
-            return shown[op.position - 1]
-        return Unclear(shown)
-    name = (op.product or "").strip()
-    if name:
-        matches = match_name(name, shown)
+        return shown_at(shown, op.position) or Unclear(shown)
+    if op.product:
+        matches = match_name(op.product, shown)
         if len(matches) == 1:
             return matches[0]
-        return Unclear(matches) if matches else NotShown(name)
+        return Unclear(matches) if matches else NotShown(op.product)
     if len(shown) == 1:
         return shown[0]
     if op.op == "add" and op.quantity is not None and len(items) == 1:
@@ -51,9 +53,9 @@ def pick_product(op: CartOp, shown: list[Product], items: list[CartItem]) -> Pic
 def pick_in_cart(op: CartOp, items: list[CartItem], shown: list[Product]) -> CartItem | Unclear:
     in_cart = [item.product for item in items]
     if op.position is not None:
-        target = shown[op.position - 1] if 1 <= op.position <= len(shown) else None
+        target = shown_at(shown, op.position)
         candidates = [p for p in in_cart if target and p.id == target.id]
-    elif (op.product or "").strip():
+    elif op.product:
         candidates = match_name(op.product, in_cart)
     else:
         candidates = in_cart
@@ -103,23 +105,15 @@ def replace(session: Session, product: Product, quantity: int | None) -> bool:
     return True
 
 
-def remove(draft: Draft, item: CartItem) -> None:
-    draft.cart.remove(item)
-
-
 def set_quantity(draft: Draft, item: CartItem, quantity: int) -> bool:
     """False: over MAX_QUANTITY, nothing changed."""
     if quantity > MAX_QUANTITY:
         return False
     if quantity <= 0:
-        remove(draft, item)
+        draft.cart.remove(item)
     else:
         item.quantity = quantity
     return True
-
-
-def accept_offer(draft: Draft, offered: CartItem) -> None:
-    draft.cart[-1:] = [offered]
 
 
 def open_draft(session: Session) -> Draft:

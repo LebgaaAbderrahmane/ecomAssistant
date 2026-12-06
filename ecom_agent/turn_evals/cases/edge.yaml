@@ -1,0 +1,141 @@
+# Rare chats: back refuses, back is down, mixed messages, escalation. Same shop as normal.yaml.
+# Steps that start with "@" are back or the merchant: @shipped, @merchant_cancelled, @sold_out, @back_up.
+cases:
+# Too late: the order changed in back before the customer answered
+- name: too_late_cod_yes_after_shipping
+  inputs:
+    steps: ["@order_created", "@shipped", "ih nconfirmi"]
+  expected_output:
+    reply: says the order can no longer change (it already left), does not say it is confirmed
+  metadata: {lang: derdja_latin}
+
+- name: too_late_cod_cancel_after_shipping
+  inputs:
+    steps: ["@order_created", "la", "@shipped", "ih annuliha"]
+  expected_output:
+    reply: says it is too late to cancel, the order already left
+  metadata: {lang: derdja_latin}
+
+- name: merchant_cancelled_then_yes
+  inputs:
+    steps: ["@order_created", "@merchant_cancelled", "ih"]
+  expected_output:
+    reply: says the order is cancelled, does not confirm it
+  metadata: {lang: derdja_latin}
+
+# Product gone between the Summary and the yes
+- name: sold_out_at_yes
+  inputs:
+    steps: ["nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "@sold_out", "ih"]
+  expected_output:
+    reply: says the product is not available any more, no order
+  metadata: {lang: derdja_latin}
+
+# back down
+- name: back_down_at_confirm_then_retry
+  inputs:
+    steps: ["nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "ih", "@back_up", "allo?"]
+    shop: {down: [confirmOrder]}
+  expected_output:
+    results: [created, confirmed]
+    failed_turn: true
+    writes_before_last: true
+    reply: says one moment while back is down, then confirms the order
+  metadata: {lang: derdja_latin}
+
+- name: back_down_at_search
+  inputs:
+    steps: ["3andkom Nike?"]
+    shop: {down: [searchProducts]}
+  expected_output:
+    failed_turn: true
+    reply: says one moment, invents no product or price
+  metadata: {lang: derdja_latin}
+
+- name: back_down_at_cod_yes
+  inputs:
+    steps: ["@order_created", "ih", "@back_up", "ih"]
+    shop: {down: [confirmOrder]}
+  expected_output:
+    results: [confirmed]
+    failed_turn: true
+  metadata: {lang: derdja_latin}
+
+# Unknown commune
+- name: unknown_commune_asks_again
+  inputs:
+    steps: ["nheb Nike wa7da", "Oran, Arzew, cité 5 juillet", "ih", "Es Senia", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {commune: Es Senia}
+    reply: says back does not know Arzew, asks the commune again, then makes the order
+  metadata: {lang: derdja_latin}
+
+# Mixed messages
+- name: mixed_summary_yes_and_question
+  inputs:
+    steps: ["nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "ih s7i7, w chhal tdir livraison l Oran?"]
+  expected_output:
+    results: [created, confirmed]
+    reply: confirms the order and says delivery to Oran is 600 DA
+  metadata: {lang: derdja_latin}
+
+- name: mixed_cod_yes_and_question
+  inputs:
+    steps: ["@order_created", "ih nconfirmi, w chhal livraison?"]
+  expected_output:
+    results: [confirmed]
+    reply: confirms the order and answers the delivery question
+  metadata: {lang: derdja_latin}
+
+- name: cod_no_with_change_is_not_a_cancel
+  inputs:
+    steps: ["@order_created", "la, dirli zouj machi wa7da"]
+  expected_output:
+    results: [changed]
+    reply: changes the quantity to 2, does not cancel
+  metadata: {lang: derdja_latin}
+
+- name: cod_new_address
+  inputs:
+    steps: ["@order_created", "beddel l'adresse: Oran, Es Senia, cité 300 logements"]
+  expected_output:
+    results: [changed]
+    reply: changes the address and asks again to confirm
+  metadata: {lang: derdja_latin}
+
+- name: summary_cancel
+  inputs:
+    steps: ["nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "khlas annuli, ma 7abitch"]
+  expected_output:
+    reply: says ok, no order
+  metadata: {lang: derdja_latin}
+
+- name: quantity_too_high
+  inputs:
+    steps: ["nheb 500 Nike Air Max"]
+  expected_output:
+    reply: says the most it can take, makes no order
+  metadata: {lang: derdja_latin}
+
+# Escalation
+- name: wants_human
+  inputs:
+    steps: ["nheb nahder m3a wa7ed men l'boutique, machi robot"]
+  expected_output:
+    escalated: true
+  metadata: {lang: derdja_latin}
+
+- name: angry_customer
+  inputs:
+    steps: ["@order_created", "3 jours w ma wsletch la commande, ntouma ghir kdabin, rani nchki bikom!"]
+  expected_output:
+    escalated: true
+  metadata: {lang: derdja_latin}
+
+- name: wants_human_arabic
+  inputs:
+    steps: ["حاب نهدر مع واحد من المحل"]
+  expected_output:
+    escalated: true
+  metadata: {lang: derdja_arabic}

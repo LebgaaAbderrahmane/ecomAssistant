@@ -2,3 +2,4 @@
 __pycache__/
 *.pyc
 .venv/
+turn_evals/results/*.log

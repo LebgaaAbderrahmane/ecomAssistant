@@ -397,6 +397,8 @@ Tests: pytest, for the Draft and for safe retries (see 12.5). No linter and no t
 
 `server.py` opens the Postgres store (`notes_store.py`), then starts a gRPC server with 10 threads on `0.0.0.0:50052`. If Postgres is down at start, the process exits and Docker restarts it.
 
+`TURN_GEMINI_MODEL` sets the new agent's Gemini model (default `gemini-3.1-flash-lite`). It is not `GEMINI_MODEL`, which the old graph reads.
+
 `AGENT_ENGINE` picks the agent that answers. Any value other than these two stops the start.
 
 | `AGENT_ENGINE` | Answers with | Without `DATABASE_URL` |
@@ -861,8 +863,19 @@ Weak (details in the report):
     They need no key and no network. They switch LangSmith tracing off, even when `.env` turns it on. Files in `tests/golden/` hold the exact text the Draft sends to the LLM;
     rewrite them with `UPDATE_GOLDEN=1 pytest` only when that text should change.
     The retry tests (`test_turn_guard.py`, `test_server_retry.py`, `test_retry_settings.py`) need no database. The Postgres lock cases in `test_turn_guard.py` are skipped unless `TEST_DATABASE_URL` is set. They only call `pg_advisory_lock` and create no table. The Postgres cases in `tests/agent_turn/test_session_saving.py` need the same variable. They create `agent.sessions` and leave their rows there, so use a test database.
-    `tests/agent_turn/test_side_questions.py` and `test_handback.py` run `run_turn()` for the side question, cancel, second order, COD change and handback cases; the fake shop (`evals/fake_tools.py`) also fakes `GetConversationContext` (`fake_get_context`). `test_server_turn.py` covers the `AGENT_ENGINE` switch and `ProcessMessage` with `run_turn()`, with fake models and the fake shop. `tests/agent_turn/test_threads.py` runs Turns on 10 threads against a fake LLM server on localhost. Neither needs a database or a key.
-  - The evals run test conversations through the graph with a fake shop instead
+    `tests/agent_turn/test_side_questions.py` and `test_handback.py` run `run_turn()` for the side question, cancel, second order, COD change and handback cases; the fake shop (`turn_evals/fake_shop.py`, one `FakeShop` per test) also fakes `GetConversationContext` (`fake_get_context`). `test_server_turn.py` covers the `AGENT_ENGINE` switch and `ProcessMessage` with `run_turn()`, with fake models and the fake shop. `tests/agent_turn/test_threads.py` runs Turns on 10 threads against a fake LLM server on localhost. Neither needs a database or a key.
+  - The new agent's evals are in `ecom_agent/turn_evals/` (Pydantic Evals, `requirements-dev.txt`). Each case is a short
+    chat in `turn_evals/cases/*.yaml`, run through the real `run_turn()` with one real model and a `FakeShop`.
+    - Run: from `ecom_agent/`, `python -m turn_evals.run --model gemini` (or `groq`). Options: `--cases`, `--only`,
+      `--repeat`, `--no-judge`.
+    - Code checks: what back wrote (created, confirmed, cancelled, changed), escalation, failed Turns. A write the case
+      does not expect, or one made before the last step, is a false one. The other model judges the reply text only.
+    - Pass: no false create, confirm or cancel, and 90%+ of cases pass the code checks.
+    - Results: `turn_evals/results/<date>-<model>-<cases>.md`, plus a `.log` with why a Turn failed.
+    - Free tiers: the runner waits so a run stays under 13 Gemini requests or 4 Groq requests a minute.
+    - The runner gives a Turn 60 s and an LLM call 25 s (the agent's own limits are 8 s and 3 s), so a slow free tier
+      does not count as a failed Turn.
+  - The old evals run test conversations through the graph with a fake shop instead
     of `back` (they swap `tools.registry.call_tool`), then score each case with
     code-only checks as a LangSmith experiment. They keep the notes in RAM, so
     they need no database.

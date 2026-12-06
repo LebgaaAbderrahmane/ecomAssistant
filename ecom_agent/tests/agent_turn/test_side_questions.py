@@ -89,7 +89,7 @@ def test_an_order_status_question_with_no_product_is_answered(make_deps, shop, s
 
 
 def test_an_order_status_question_with_no_order_says_there_is_none(make_deps, shop):
-    shop.CURRENT_ORDER_ID = None
+    shop.current_order_id = None
 
     sent = say(make_deps, "win wsalet commande?", question="order_status")[1]
 
@@ -109,7 +109,7 @@ def test_an_order_status_question_keeps_the_draft_and_asks_the_next_question_aga
 
 
 def test_the_tracking_number_is_in_the_status_answer(make_deps, shop):
-    shop.ORDERS["o1"].update(status="CONFIRMED", trackingNumber="TRK9")
+    shop.orders["o1"].update(status="CONFIRMED", trackingNumber="TRK9")
 
     sent = say(make_deps, "win?", question="order_status")[1]
 
@@ -124,7 +124,8 @@ def test_a_price_question_about_the_product_in_the_cart_searches_it_again(make_d
     before = store.load("c1")
     shop.calls.clear()
 
-    sent = say(make_deps, "bch7al?", question=kind)[1]
+    # The prompt tells LLM 1 to put the product of the order in search.
+    sent = say(make_deps, "bch7al?", question=kind, search="Nike Air Max")[1]
 
     assert shop.calls == [{"name": "searchProducts", "args": {"product": "Nike Air Max"}}]
     assert "product_list" in sent and "ask_wilaya" in sent
@@ -276,7 +277,7 @@ def test_a_side_question_after_the_order_keeps_the_order_and_the_open_question(m
 def test_a_price_question_after_the_order_is_about_the_ordered_product(make_deps, shop):
     ordered(make_deps, shop)
 
-    sent = say(make_deps, "bch7al?", question="price")[1]
+    sent = say(make_deps, "bch7al?", question="price", search="Nike Air Max")[1]
 
     assert shop.calls == [{"name": "searchProducts", "args": {"product": "Nike Air Max"}}]
     assert "product_list" in sent
@@ -429,7 +430,7 @@ def test_a_cancel_in_cod_pending_still_asks_are_you_sure(make_deps, shop):
 
 def second_order_ready(make_deps, shop, **order) -> None:
     ordered(make_deps, shop)
-    shop.ORDERS["o1"].update({"status": "CONFIRMED", **order})
+    shop.orders[shop.current_order_id].update({"status": "CONFIRMED", **order})
     shop.calls.clear()
     shop.context_calls.clear()
 
@@ -514,7 +515,7 @@ def test_a_new_product_after_a_finished_order_starts_a_new_draft(make_deps, shop
 
 def test_a_new_product_when_back_has_no_order_starts_a_new_draft(make_deps, shop, store):
     ordered(make_deps, shop)
-    shop.CURRENT_ORDER_ID = None
+    shop.current_order_id = None
     shop.calls.clear()
 
     sent = say(make_deps, "nheb montre", cart_ops=[op("add", "montre", 1)])[1]
@@ -548,7 +549,7 @@ def test_an_old_order_does_not_close_the_draft_of_a_second_order_at_a_handback(m
 def test_a_change_to_a_confirmed_website_order_shows_the_real_cart(make_deps, shop, store):
     website_order(make_deps)
     say(make_deps, "wah", answer="yes")
-    shop.ORDERS["o1"]["status"] = "CONFIRMED"
+    shop.orders["o1"]["status"] = "CONFIRMED"
     shop.calls.clear()
     assert store.load("c1").order is None
 

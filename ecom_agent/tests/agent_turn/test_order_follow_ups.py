@@ -68,7 +68,7 @@ def test_a_yes_that_names_another_product_uses_that_product(make_deps, shop, sto
 def test_a_pick_by_position_after_a_search_works_on_a_website_order(make_deps, shop, store):
     website_order(make_deps)
     say(make_deps, "wah", answer="yes")
-    shop.ORDERS["o1"]["status"] = "CONFIRMED"
+    shop.orders["o1"]["status"] = "CONFIRMED"
     say(make_deps, "3andkom montre?", search="montre", question="other")
     assert [p.name for p in store.load("c1").shown_products] == ["Montre Casio"]
 
@@ -81,7 +81,7 @@ def test_a_pick_by_position_after_a_search_works_on_a_website_order(make_deps, s
 def test_the_ordered_product_itself_is_not_a_second_order(make_deps, shop, store):
     website_order(make_deps)
     say(make_deps, "wah", answer="yes")
-    shop.ORDERS["o1"]["status"] = "CONFIRMED"
+    shop.orders["o1"]["status"] = "CONFIRMED"
     say(make_deps, "3andkom Nike?", search="Nike", question="other")
 
     sent = say(make_deps, "bghit lewla", cart_ops=[position("add", 1)])[1]
@@ -92,7 +92,7 @@ def test_the_ordered_product_itself_is_not_a_second_order(make_deps, shop, store
 
 def test_a_handback_still_forgets_the_products_shown_for_an_old_draft(make_deps, shop, store):
     fill_draft(make_deps)
-    shop.ORDERS["o1"]["status"] = "CONFIRMED"
+    shop.orders["o1"]["status"] = "CONFIRMED"
 
     run_turn(handback(), make_deps(understands(), phrases("...")))
 
@@ -105,20 +105,13 @@ def test_the_place_that_answers_a_delivery_question_is_not_saved_as_the_address(
     sent = ask_delivery(make_deps, None)
     assert "ask_delivery_place" in sent and shop.calls == []
 
-    sent = say(make_deps, "Oran", wilaya="Oran")[1]
+    # The prompt tells LLM 1 that this place is the delivery question, not the address.
+    sent = say(make_deps, "Oran", question="delivery", delivery_question_place="Oran")[1]
 
     assert shop.calls == [{"name": "calculateShipping", "args": {"wilaya": "Oran"}}]
     assert '"kind":"delivery_cost","wilaya":"Oran","cost":"600"' in sent
     assert "ask_product" not in sent
     assert store.load("c1").delivery_address == DeliveryAddress()
-
-
-def test_the_place_is_read_from_the_delivery_field_too(make_deps, shop, store):
-    ask_delivery(make_deps, None)
-
-    say(make_deps, "Oran", question="delivery", delivery_question_place="Oran")
-
-    assert shop.calls == [{"name": "calculateShipping", "args": {"wilaya": "Oran"}}]
 
 
 def test_only_the_next_message_answers_the_place_question(make_deps, shop, store):
@@ -135,7 +128,7 @@ def test_a_place_after_the_delivery_question_in_cod_pending_does_not_change_the_
     website_order(make_deps)
     ask_delivery(make_deps, None)
 
-    sent = say(make_deps, "Oran", wilaya="Oran")[1]
+    sent = say(make_deps, "Oran", question="delivery", delivery_question_place="Oran")[1]
 
     assert called(shop) == ["calculateShipping"] and shop.context_calls == []
     assert "delivery_cost" in sent and "ask_cod_confirm" in sent
@@ -147,11 +140,11 @@ def test_a_place_after_the_delivery_question_in_cod_pending_does_not_change_the_
 def test_a_place_after_the_delivery_question_on_an_unknown_order_does_not_change_it(make_deps, shop, store):
     website_order(make_deps)
     say(make_deps, "wah", answer="yes")
-    shop.ORDERS["o1"]["status"] = "CONFIRMED"
+    shop.orders["o1"]["status"] = "CONFIRMED"
     shop.calls.clear()
     ask_delivery(make_deps, None)
 
-    say(make_deps, "Oran", wilaya="Oran")
+    say(make_deps, "Oran", question="delivery", delivery_question_place="Oran")
 
     assert called(shop) == ["calculateShipping"]
 
@@ -248,7 +241,7 @@ def test_a_yes_confirms_the_website_order_also_when_it_names_another_product(mak
 
 def test_a_new_product_when_the_website_order_is_done_starts_a_new_draft(make_deps, shop, store):
     website_order(make_deps)
-    shop.ORDERS["o1"]["status"] = "SHIPPED"
+    shop.orders["o1"]["status"] = "SHIPPED"
 
     sent = say(make_deps, "nheb montre", cart_ops=[op("add", "montre", 1)])[1]
 
@@ -273,7 +266,7 @@ def test_a_cart_change_and_a_product_question_in_one_message_show_both(make_deps
 # The unit price
 
 def test_the_unit_price_of_a_website_order_has_two_decimals(make_deps, shop, store):
-    shop.ORDERS["o1"].update(status="CONFIRMED", quantity=3, totalAmount=10000, deliveryCost=600)
+    shop.orders["o1"].update(status="CONFIRMED", quantity=3, totalAmount=10000, deliveryCost=600)
     run_turn(handback(), make_deps(understands(), phrases("...")))
 
     assert store.load("c1").order.cart[0].product.price == Decimal("3133.33")

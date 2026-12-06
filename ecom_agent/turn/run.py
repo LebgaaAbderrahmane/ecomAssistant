@@ -5,10 +5,8 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from functools import cache
 from typing import assert_never
 
-from langgraph.store.memory import InMemoryStore
 from pydantic_ai.models import Model
 
 from turn.ai.budget import BudgetSpent, TurnBudget, budgeted
@@ -26,7 +24,7 @@ from turn.core.transition import (
 )
 from turn.core.understood import Language, Understood
 from turn.infra.back import BackTools, CommuneUnknown, OrderCancelled, OrderRefused, ProductUnavailable, ToolFailed
-from turn.infra.session_store import InMemorySessionStore, SessionStore
+from turn.infra.session_store import SessionStore
 from turn_guard import TurnGuard, TurnResult
 
 logger = logging.getLogger(__name__)
@@ -82,14 +80,8 @@ class TurnDeps:
     clock: Callable[[], float] = time.monotonic
 
 
-@cache
-def _default_deps() -> TurnDeps:
-    return TurnDeps(store=InMemorySessionStore(), tools=BackTools(), guard=TurnGuard(InMemoryStore()))
-
-
-def run_turn(turn: TurnInput, deps: TurnDeps | None = None) -> TurnOutput:
+def run_turn(turn: TurnInput, deps: TurnDeps) -> TurnOutput:
     """TurnBusy and database errors raise, so back sends the message again."""
-    deps = deps or _default_deps()
     result = deps.guard.run_once(turn.conversation_id, turn.message_id, lambda: _run_one(turn, deps))
     return TurnOutput(reply=result.text or None, escalation=result.reason or None)
 

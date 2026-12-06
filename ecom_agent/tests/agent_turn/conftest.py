@@ -5,10 +5,10 @@ import pytest
 from langgraph.store.memory import InMemoryStore
 from pydantic_ai import models
 
-from evals import fake_tools
 from turn.infra.back import BackTools
 from turn.infra.session_store import InMemorySessionStore
 from turn.run import TurnDeps
+from turn_evals.fake_shop import FakeShop
 from turn_guard import TurnGuard
 
 from .helpers import FakeClock, FakeLLM
@@ -18,11 +18,9 @@ models.ALLOW_MODEL_REQUESTS = False
 
 
 @pytest.fixture
-def shop(monkeypatch):
-    """The fake shop from the evals answers instead of back's ToolService."""
-    fake_tools.reset()
-    monkeypatch.setattr(fake_tools, "CURRENT_ORDER_ID", "o1")
-    return fake_tools
+def shop() -> FakeShop:
+    """The fake shop from the evals answers instead of back's ToolService. It starts with the website order o1."""
+    return FakeShop(website_order={})
 
 
 @pytest.fixture

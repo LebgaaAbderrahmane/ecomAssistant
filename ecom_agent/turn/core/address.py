@@ -16,9 +16,6 @@ def update(saved: DeliveryAddress, wilaya: str | None, commune: str | None, stre
     # One name written twice is one place, unless it is the commune of the wilaya we know ("Oran", Oran).
     if wilaya and commune and _same(wilaya, commune) and not _same(wilaya, saved.wilaya):
         commune = None
-    # One place name with no known wilaya is the wilaya.
-    if commune and not wilaya and not saved.wilaya:
-        wilaya, commune = commune, None
     new_wilaya = wilaya is not None and not _same(wilaya, saved.wilaya)
     new_commune = commune is not None and not _same(commune, saved.commune)
     # A first wilaya or commune is not a change: a street given before it stays.

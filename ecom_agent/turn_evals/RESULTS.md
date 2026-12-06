@@ -1,0 +1,103 @@
+# New agent evals: results
+
+Short version: the new agent works. On normal chats Gemini passed 55 of 58 runs, rare chats 15 of 17,
+and all 12 full chats on the real back. No model ever made, confirmed or cancelled an order by mistake.
+
+## What we test
+
+We play short WhatsApp chats against the new agent (`run_turn()`), with a real LLM and a fake shop.
+Then we check two things:
+
+1. **What the shop wrote.** Was the order created, confirmed, cancelled or changed, and only when it should be?
+   This is checked by code, so it is exact.
+2. **How the replies read.** Right language, polite, right info. Another LLM judges this.
+
+The fake shop sells 3 products: Nike Air Max (12000 DA), Montre Casio (4500 DA), Hoodie Adidas (6000 DA).
+It delivers to Oran (600 DA) and Alger (400 DA).
+
+## The 29 normal chats
+
+| Group | Example message | What must happen |
+|---|---|---|
+| Browse | `salam, 3andkom Nike Air Max?` | shows the product and price, writes nothing |
+| Add | `nheb Nike Air Max wa7da` | puts 1 Nike in the order, asks for the wilaya |
+| Address | `Oran, Bir El Djir, cité 200 logements` | shows the summary, asks yes or no |
+| Summary yes | `ih s7i7` | order created and confirmed |
+| Summary no | `la dirli 3 machi wa7da` | no order yet, shows a new summary with 3 |
+| COD yes | `نعم أكد الطلبية` | website order confirmed |
+| COD no | `la` | asks "are you sure?", cancels nothing |
+| COD no twice | `la` then `ih annuliha` | order cancelled |
+| Side question | `c'est combien la livraison à Alger ?` | says 400 DA, keeps the order going |
+
+The chats are in Derdja (Latin letters with 3/7/9), Derdja in Arabic letters, French, and mixed.
+
+## Results (2026-12-06)
+
+| | Gemini (`gemini-3.1-flash-lite`) | Groq (`gpt-oss-120b`) |
+|---|---|---|
+| Runs passed | **55/58 (95%)** ✅ | 25/29 (86%), first round only |
+| Order made by mistake | 0 | 0 |
+| Order confirmed by mistake | 0 | 0 |
+| Order cancelled by mistake | 0 | 1 (before the prompt fix) |
+
+Pass bar: 0 orders made, confirmed or cancelled by mistake, and 90%+ of runs pass. **Gemini passes.**
+
+Groq's second round could not run: the free Groq key has a limit of 200K tokens a day, and we used it all.
+Qwen (`qwen/qwen3.8-27b`, a newer free Groq model) is the replacement test: **36/58 (62%), 0 orders made, confirmed or cancelled by mistake**.
+Most of its failures are invalid JSON answers (9) and free-tier limits, so it is weaker than Gemini here.
+
+### Rare chats (17 cases, `gemini-2.5-flash`)
+
+**15/17 pass. 0 orders made, confirmed or cancelled by mistake.**
+
+| Case | Example | Result |
+|---|---|---|
+| Too late | customer says yes, but the order already shipped | ✅ says it is too late |
+| Merchant cancelled | customer says yes to a cancelled order | ✅ says it is cancelled |
+| Sold out | product sold out between the summary and the yes | ✅ no order, says it is gone |
+| back down | back does not answer, then comes back | ✅ "one moment", then confirms (1 flaky run, did not repeat) |
+| Unknown commune | `Oran, Arzew` | ✅ asks the commune again, then orders |
+| No with a change | COD: `la, dirli zouj` | ✅ changes the order, does not cancel |
+| Escalation | `nheb nahder m3a wa7ed men l'boutique` | ✅ hands the chat to a human |
+| Yes + question | `ih s7i7, w chhal livraison l Oran?` | ❌ answers the question but asks yes again (safe, nothing wrong written) |
+
+### Real back in Docker (12 full chats)
+
+**12/12 pass** on the real back, the real database and the real order rules. WhatsApp stays off.
+
+The first run found a real bug: a customer who wrote the address in Arabic letters (`الجزائر، باب الزوار`)
+got "unknown commune", because back only knows the Latin names. The prompt now tells the agent to write the
+wilaya and commune in Latin letters (`Alger`, `Bab Ezzouar`). After the fix the chat passes.
+
+## What we fixed on the way
+
+The first round found two yes/no mistakes:
+
+- Gemini read `la dirli 3 machi wa7da` (no, make it 3) as **yes**, so it made and confirmed the order.
+- Groq read `la la khaliha, nconfirmi` (no no, keep it, I confirm) as **no**, so it cancelled the order.
+
+We added Derdja yes/no rules and examples to the prompt. After that, Gemini made no yes/no mistake in 58 runs.
+
+We also found that free models are sometimes slow. The agent gives each LLM call 3 seconds, and slow calls
+became "Lahda bark, nwelilek" (one moment). The evals now give the model more time, because these models are
+for dev only.
+
+## What is left
+
+- Replies sometimes use Moroccan words (`dyalek`, `daba`) or switch to French.
+- The summary shows the products total without the delivery cost (by design for now).
+- Free tiers are the real limit: Gemini `3.1-flash-lite` allows 500 requests a day, Groq 200K tokens a day.
+
+## How to run
+
+From `ecom_agent/`:
+
+```bash
+python -m turn_evals.run --model gemini             # all normal chats, once
+python -m turn_evals.run --model groq --repeat 2    # each chat 2 times
+python -m turn_evals.run --model gemini --only cod  # only chats with "cod" in the name
+python -m turn_evals.run --model gemini25 --cases edge  # the rare chats
+python -m turn_evals.real_back                       # real back in Docker (see real_back.py)
+```
+
+Each run writes a results file in `turn_evals/results/`, with every failed chat in full.

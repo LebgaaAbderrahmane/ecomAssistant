@@ -33,8 +33,7 @@ def test_a_full_address_chat(make_deps, store):
     assert quantity() == 2
     assert address() == DeliveryAddress(street="cité 20 août")
 
-    # LLM 1 puts the one place name in the wrong field.
-    _, reply = say("Oran", commune="Oran")
+    _, reply = say("Oran", wilaya="Oran")
     assert '"kind":"ask_commune","wilaya":"Oran"' in reply
     assert address() == DeliveryAddress(wilaya="Oran", street="cité 20 août")
 

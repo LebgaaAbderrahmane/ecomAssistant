@@ -3,7 +3,8 @@ from typing import get_args
 
 import pytest
 
-from turn.ai.prompts.templates import human_will_reply, template_reply
+from turn.ai.prompts.phrase import phrase_prompt
+from turn.ai.prompts.templates import human_will_reply, template_reply, template_text
 from turn.core.reply import (
     AnswerCodFirst, AskDeliveryPlace, AskNewOrder, DeliveryCost, DeliveryUnknown, DraftClosed, NoOrder, OrderStatusInfo,
     AnythingElse, AskCodConfirm, AskWhatToChange, CannotChangeProduct, Goodbye, OrderChanged, ProductUnavailable,
@@ -107,3 +108,9 @@ def test_the_address_texts_name_every_piece(language):
 
     assert all(piece in summary for piece in ("Oran", "Es Senia", "cité 200 logements", "24000.50", "2 x Nike"))
     assert "Oran" in template_reply(ONE_OF_EACH[AskCommune], language)
+
+
+def test_llm2_gets_the_template_text_as_its_draft():
+    replies = [ONE_OF_EACH[Summary]]
+    prompt = phrase_prompt(replies, "french")
+    assert template_text(replies, "french") in prompt and '"kind":"summary"' in prompt

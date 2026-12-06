@@ -71,7 +71,6 @@ ORAN = saved("Oran", "Es Senia", "cité 200 logements")
     ("before", "said", "after"),
     [
         (saved(), {"wilaya": "Oran"}, saved("Oran")),
-        (saved(), {"commune": "Oran"}, saved("Oran")),
         (saved(), {"wilaya": "Oran", "commune": "Oran"}, saved("Oran")),
         (saved(), {"wilaya": "Béjaïa", "commune": "bejaia"}, saved("Béjaïa")),
         (saved(), {"wilaya": "Oran", "commune": "Es Senia"}, saved("Oran", "Es Senia")),
@@ -83,7 +82,7 @@ ORAN = saved("Oran", "Es Senia", "cité 200 logements")
         (saved(), {"wilaya": " Oran "}, saved("Oran")),
     ],
     ids=[
-        "wilaya", "lone-commune-is-the-wilaya", "same-name-twice-is-the-wilaya", "same-name-other-spelling",
+        "wilaya", "same-name-twice-is-the-wilaya", "same-name-other-spelling",
         "both", "commune-after-wilaya", "commune-named-like-the-wilaya", "both-named-like-the-known-wilaya",
         "wilaya-again", "blanks-say-nothing", "trimmed",
     ],

@@ -26,7 +26,7 @@ class BackOrder(BaseModel):
 def sync(session: Session, order: BackOrder | None, *, handback: bool = False) -> None:
     """A Draft stays when the order is known: the Draft is newer. Only a handback drops shown products."""
     if order is None or order.status == CANCELLED:
-        _forget_order(session)
+        forget_order(session)
         return
     known = order.id in (session.last_order_id, session.order.id if session.order else None)
     if known and session.draft:
@@ -57,7 +57,7 @@ def sync(session: Session, order: BackOrder | None, *, handback: bool = False) -
         session.state = State.ORDERED
 
 
-def _forget_order(session: Session) -> None:
+def forget_order(session: Session) -> None:
     session.order = None
     if session.state in (State.COD_PENDING, State.ORDERED):
         session.state = State.BROWSING
