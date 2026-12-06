@@ -1,16 +1,16 @@
 """A retried message must not run twice, and two Turns of one Conversation must not run together.
 
 The lock tests run twice: with the in-process lock, and with the Postgres lock when TEST_DATABASE_URL is set.
-The Postgres lock only calls pg_advisory_lock. It creates no table.
+The Postgres lock only calls pg_advisory_lock. The last test checks the results table.
 """
 import os
 import threading
 import time
+import uuid
 
 import pytest
-from langgraph.store.memory import InMemoryStore
 
-from turn_guard import TurnBusy, TurnGuard, TurnResult
+from turn_guard import PostgresTurnResults, TurnBusy, TurnGuard, TurnResult
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 WAIT = 5
@@ -20,7 +20,7 @@ WAIT = 5
 def make_guard(request):
     def make(lock_timeout: float = WAIT) -> TurnGuard:
         url = TEST_DATABASE_URL if request.param == "postgres" else None
-        return TurnGuard(InMemoryStore(), database_url=url, lock_timeout=lock_timeout)
+        return TurnGuard(database_url=url, lock_timeout=lock_timeout)
 
     return make
 
@@ -41,7 +41,7 @@ def start(guard: TurnGuard, conversation_id: str, message_id: str, run):
 
 
 def test_a_retried_message_gets_the_saved_result_and_runs_once():
-    guard = TurnGuard(InMemoryStore())
+    guard = TurnGuard()
     calls = []
 
     def run() -> TurnResult:
@@ -56,7 +56,7 @@ def test_a_retried_message_gets_the_saved_result_and_runs_once():
 
 
 def test_a_saved_escalation_is_returned_as_it_is():
-    guard = TurnGuard(InMemoryStore())
+    guard = TurnGuard()
     guard.run_once("c1", "m1", lambda: TurnResult(escalate=True))
 
     again = guard.run_once("c1", "m1", lambda: pytest.fail("the Turn must not run again"))
@@ -65,7 +65,7 @@ def test_a_saved_escalation_is_returned_as_it_is():
 
 
 def test_other_messages_run_their_own_turn():
-    guard = TurnGuard(InMemoryStore())
+    guard = TurnGuard()
     guard.run_once("c1", "m1", lambda: TurnResult(False, "one"))
 
     second = guard.run_once("c1", "m2", lambda: TurnResult(False, "two"))
@@ -74,7 +74,7 @@ def test_other_messages_run_their_own_turn():
 
 
 def test_the_same_message_id_in_another_conversation_is_not_a_retry():
-    guard = TurnGuard(InMemoryStore())
+    guard = TurnGuard()
     guard.run_once("c1", "m1", lambda: TurnResult(False, "one"))
 
     other = guard.run_once("c2", "m1", lambda: TurnResult(False, "two"))
@@ -83,7 +83,7 @@ def test_the_same_message_id_in_another_conversation_is_not_a_retry():
 
 
 def test_a_failed_turn_saves_nothing_and_a_retry_runs_it_again():
-    guard = TurnGuard(InMemoryStore())
+    guard = TurnGuard()
 
     def broken() -> TurnResult:
         raise RuntimeError("the agent crashed")
@@ -202,3 +202,15 @@ def test_the_lock_is_free_again_after_a_failed_turn(make_guard):
         guard.run_once("c1", "m1", broken)
 
     assert guard.run_once("c1", "m2", lambda: TurnResult(False, "ok")).text == "ok"
+
+
+@pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL is not set")
+def test_a_result_saved_in_postgres_survives_a_restart():
+    conversation_id = uuid.uuid4().hex
+    first = PostgresTurnResults(TEST_DATABASE_URL)
+    first.save(conversation_id, "m1", TurnResult(escalate=True, text="Une personne va répondre.", reason="angry"))
+
+    again = PostgresTurnResults(TEST_DATABASE_URL).load(conversation_id, "m1")
+
+    assert again == TurnResult(escalate=True, text="Une personne va répondre.", reason="angry")
+    assert first.load(conversation_id, "m2") is None

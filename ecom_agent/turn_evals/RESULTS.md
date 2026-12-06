@@ -88,6 +88,14 @@ for dev only.
 - The summary shows the products total without the delivery cost (by design for now).
 - Free tiers are the real limit: Gemini `3.1-flash-lite` allows 500 requests a day, Groq 200K tokens a day.
 
+## After the switch-over (#138)
+
+The old graph is gone and `run_turn()` answers every message. One check run, 2026-12-06:
+
+- Rare chats with `gemini-2.5-flash`: 16/17 (before: 15/17). The one miss is `mixed_summary_yes_and_question`:
+  LLM 1 did not read `ih s7i7, w chhal tdir livraison?` as a yes, so no order was made (safe miss).
+- Real back in Docker, `summary_yes`: passes (order created and confirmed).
+
 ## How to run
 
 From `ecom_agent/`:

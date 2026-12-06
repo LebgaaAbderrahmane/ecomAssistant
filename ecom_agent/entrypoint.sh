@@ -18,7 +18,7 @@ echo "[ecom_agent] AGENT_GRPC_ADDR=${AGENT_GRPC_ADDR:-0.0.0.0:50052}"
 echo "[ecom_agent] DATABASE_URL=${db_url:-<unset>}"
 echo "[ecom_agent] REDIS_URL=${REDIS_URL:-redis://redis:6379}"
 echo "[ecom_agent] OPENWA_URL=${OPENWA_URL:-http://openwa:2785}"
-echo "[ecom_agent] GROQ_API_KEY=${GROQ_API_KEY:+<set>} GOOGLE_API_KEY=${GOOGLE_API_KEY:+<set>} LANGSMITH_API_KEY=${LANGSMITH_API_KEY:+<set>}"
+echo "[ecom_agent] GROQ_API_KEY=${GROQ_API_KEY:+<set>} GOOGLE_API_KEY=${GOOGLE_API_KEY:+<set>}"
 
 echo "[ecom_agent] starting AgentService gRPC server"
 exec python -m server

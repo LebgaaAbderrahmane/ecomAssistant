@@ -166,21 +166,5 @@ def fetch_conversation_context(limit: int = 20, timeout: float = 5) -> BackendCo
     )
 
 
-def get_conversation_context(limit: int = 20) -> BackendContext | None:
-    """What back knows about this conversation, or None when back cannot answer.
-
-    None is not an error for the caller: the agent then works like before, with
-    only what it did itself in this chat.
-    """
-    identity = _identity_var.get()
-    if identity is None or not identity.get("conversation_id"):
-        return None
-    try:
-        return fetch_conversation_context(limit)
-    except ToolCallError as exc:
-        logger.warning("GetConversationContext failed (%s); continuing without backend context", exc)
-        return None
-
-
 class ToolCallError(Exception):
     """A hard gRPC failure (invalid tool, bad input, auth, missing row, ...)."""

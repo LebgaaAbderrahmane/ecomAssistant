@@ -6,7 +6,6 @@ from collections import deque
 from collections.abc import Callable
 
 import anyio
-from langgraph.store.memory import InMemoryStore
 from pydantic import BaseModel
 from pydantic_ai.models import Model
 from pydantic_ai.models.google import GoogleModel
@@ -121,7 +120,7 @@ def _run_chat(chat: Chat, model_name: str) -> ChatResult:
     deps = TurnDeps(
         store=store,
         tools=BackTools(call_tool=shop.fake_call_tool, get_context=shop.fake_get_context),
-        guard=TurnGuard(InMemoryStore()),
+        guard=TurnGuard(),
         understand_models=[model],
         phrase_models=[model],
     )

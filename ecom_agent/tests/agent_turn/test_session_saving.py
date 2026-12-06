@@ -10,7 +10,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
 import pytest
-from langgraph.store.memory import InMemoryStore
 from psycopg.types.json import Jsonb
 
 from tools.grpc import ToolCallError
@@ -23,7 +22,7 @@ from turn.core.understood import CartOp, Understood
 from turn.infra.back import BackTools
 from turn.infra.session_store import InMemorySessionStore, PostgresSessionStore, SessionStore
 from turn.run import run_turn
-from turn_guard import TurnGuard
+from turn_guard import PostgresTurnResults, TurnGuard
 
 from .helpers import FakeLLM, customer_says, phrases, understands
 
@@ -33,8 +32,10 @@ WAIT = 5
 
 @pytest.fixture(params=["memory", "postgres"])
 def any_guard(request) -> TurnGuard:
-    url = request.getfixturevalue("postgres_url") if request.param == "postgres" else None
-    return TurnGuard(InMemoryStore(), database_url=url, lock_timeout=WAIT)
+    if request.param == "memory":
+        return TurnGuard(lock_timeout=WAIT)
+    url = request.getfixturevalue("postgres_url")
+    return TurnGuard(PostgresTurnResults(url), database_url=url, lock_timeout=WAIT)
 
 
 @pytest.fixture(params=["memory", "postgres"])

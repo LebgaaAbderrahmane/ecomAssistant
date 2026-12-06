@@ -57,7 +57,7 @@ currently emits it (liveness, not readiness).
 | `tool_name` | string | One of the 11 contract tools (below). |
 | `entities_json` | string | JSON object of agent-supplied arguments. |
 | `identity` | Identity | `conversation_id` (required), `merchant_id`, `customer_id`. |
-| `idempotency_key` | string | Same value on every try of the same order. The old graph sends the message id. The new agent (`turn/`) sends the Draft id with `createOrder` only, because a Draft spans many messages (ADR 0007). Empty means the caller has none. Only `createOrder` reads it: it makes one order per key and returns the first order on a repeat. |
+| `idempotency_key` | string | Same value on every try of the same order. The agent sends the Draft id with `createOrder` only, because a Draft spans many messages (ADR 0007). Empty means the caller has none. Only `createOrder` reads it: it makes one order per key and returns the first order on a repeat. |
 
 `identity` selects the conversation row, which is the **authoritative scope**:
 merchant/customer are materialized from the row, and a mismatched
@@ -98,8 +98,7 @@ succeeded. The business outcome is carried in the body:
 ### `error_code`
 
 Every `success=false` response has one, so an agent can act on the code instead
-of the `error` text. The old graph does not read it: it passes the `error` text
-on. `back` keeps the list in `modules/ai/tools/errorCodes.ts`.
+of the `error` text. The agent (`turn/infra/back.py`) maps it to typed results. `back` keeps the list in `modules/ai/tools/errorCodes.ts`.
 
 | Wire `error_code` | When |
 | --- | --- |
@@ -204,7 +203,7 @@ are missing.
 | Field | Type | Notes |
 | --- | --- | --- |
 | `message_id` | string | Inbound WhatsApp message row id. Required for a customer message (empty → `NOT_FOUND`). Empty for the other triggers. |
-| `conversation_id` | string | Conversation scope; becomes the LangGraph thread id. |
+| `conversation_id` | string | Conversation scope; the key of the agent's Session. |
 | `merchant_id` / `customer_id` | string | Scoped identity for tool calls. |
 | `trigger` | enum | Why `back` calls (below). |
 | `settings` | `AgentSettings` | The merchant's settings that the agent reads. |
@@ -213,7 +212,7 @@ are missing.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `stall_limit` | optional int32 | Stalled Turns in a row before the agent escalates. From `AgentConfig.escalationThreshold`. Unset when the merchant has no settings or the value is below 1; the agent then uses its default. The old graph ignores it. |
+| `stall_limit` | optional int32 | Stalled Turns in a row before the agent escalates. From `AgentConfig.escalationThreshold`. Unset when the merchant has no settings or the value is below 1; the agent then uses its default. The agent ignores it today. |
 
 ### Triggers
 
@@ -230,10 +229,10 @@ The two event triggers (`ORDER_CREATED`, `HANDBACK`):
 - Go through the `message` queue, so a failed call is retried (5 tries).
 - Are skipped while a human owns the Conversation.
 - Carry no order id. The agent reads the current order with `GetConversationContext`.
-- Have a 10 s deadline. A customer message call has 90 s while the old graph is live: it can wait 60 s for the turn lock and then run. #136 lowers it to 12 s (the new agent's 8 s Turn plus a margin) when `run_turn()` goes live (`back/src/grpc/agentDeadline.ts`). On a deadline the job fails and is retried.
+- Have a 10 s deadline. A customer message call has 90 s: it can wait 60 s for the turn lock and then run (`back/src/grpc/agentDeadline.ts`). The Turn itself has 8 s, so it could go down to about 12 s. On a deadline the job fails and is retried.
 - Are not ordered against customer messages in the queue.
 
-The old graph ignores them: it answers OK with an empty response and runs nothing. The new agent (`AGENT_ENGINE=turn`) runs a Turn for `TRIGGER_ORDER_CREATED` and for `TRIGGER_HANDBACK` and answers an empty response for both. For a handback the Turn reads the current order with `GetConversationContext` (the conversation identity, a deadline of the time left in the Turn) and sets its Session from it. If that read fails or the Turn has no time left, nothing is saved or counted and the agent answers the gRPC status `UNAVAILABLE`. `back` rejects the call (`agent.client.ts`), the job fails and the `message` queue sends it again: `MESSAGE_JOB_ATTEMPTS` = 5 with an exponential backoff of 1 s (`back/src/queues/messageQueueOptions.ts`). After the 5th failure the job is dropped, so the Session stays as it was until the customer's next message. It still ignores `TRIGGER_FOLLOW_UP`.
+The agent runs a Turn for `TRIGGER_ORDER_CREATED` and for `TRIGGER_HANDBACK` and answers an empty response for both. For a handback the Turn reads the current order with `GetConversationContext` (the conversation identity, a deadline of the time left in the Turn) and sets its Session from it. If that read fails or the Turn has no time left, nothing is saved or counted and the agent answers the gRPC status `UNAVAILABLE`. `back` rejects the call (`agent.client.ts`), the job fails and the `message` queue sends it again: `MESSAGE_JOB_ATTEMPTS` = 5 with an exponential backoff of 1 s (`back/src/queues/messageQueueOptions.ts`). After the 5th failure the job is dropped, so the Session stays as it was until the customer's next message. It still ignores `TRIGGER_FOLLOW_UP`.
 
 ### Decisions
 
@@ -242,7 +241,7 @@ The old graph ignores them: it answers OK with an empty response and runs nothin
 | Decision | Meaning |
 | --- | --- |
 | `DECISION_REPLY` | Agent produced `text`; backend sends it to the customer and persists it. |
-| `DECISION_ESCALATE` | Agent wants a human (empty reply text, graph error, or non-customer message); backend sets `takenOverByHuman`. The new agent (`AGENT_ENGINE=turn`) also sets `escalate_reason` (`refund`, `angry`, `asked_human`, `stuck`) and a short `text` for the customer; `back` ignores both today. |
+| `DECISION_ESCALATE` | Agent wants a human (or `run_turn()` crashed); backend sets `takenOverByHuman`. The agent also sets `escalate_reason` (`refund`, `angry`, `asked_human`, `stuck`) and a short `text` for the customer; `back` ignores both today. |
 
 Auth failure → `UNAUTHENTICATED` (code 16); a customer message with an empty `message_id` → `NOT_FOUND` (5).
 

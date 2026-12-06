@@ -1,9 +1,6 @@
-"""The settings that make a retry safe: the idempotency key to back, and the LLM time limits."""
-import pytest
-
+"""The settings that make a retry safe: the idempotency key and the deadline of a call to back."""
 import tools.grpc
 from grpc_gen.tools.v1 import tool_pb2
-from llm.client import build_client
 
 
 class FakeStub:
@@ -46,29 +43,3 @@ def test_call_tool_sets_a_deadline(monkeypatch):
         tools.grpc.call_tool("searchProducts", {})
 
     assert stub.timeouts == [15]
-
-
-def test_both_llm_clients_have_a_time_limit_and_no_library_retries(monkeypatch):
-    monkeypatch.setenv("GROQ_API_KEY", "test")
-    monkeypatch.setenv("GOOGLE_API_KEY", "test")
-    monkeypatch.setenv("LLM_PROVIDER", "groq,gemini")
-    monkeypatch.delenv("LLM_TIMEOUT_SECONDS", raising=False)
-    monkeypatch.delenv("LLM_MAX_RETRIES", raising=False)
-
-    client = build_client()
-
-    models = dict(client._models)
-    assert models["groq"].request_timeout == 20
-    assert models["groq"].max_retries == 0
-    assert models["gemini"].timeout == 20
-    assert models["gemini"].max_retries == 0
-
-
-def test_the_time_limit_comes_from_the_environment(monkeypatch):
-    monkeypatch.setenv("GROQ_API_KEY", "test")
-    monkeypatch.setenv("LLM_PROVIDER", "groq")
-    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "7")
-
-    client = build_client()
-
-    assert dict(client._models)["groq"].request_timeout == 7

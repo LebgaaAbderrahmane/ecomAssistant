@@ -51,6 +51,8 @@ Scope: `ecom_agent/` plus the two files on the back side that call it
 
 ### 1.0 How the agent works today (one-minute map)
 
+> **#138 (2026-12-06):** the old LangGraph agent is deleted. `run_turn()` in `ecom_agent/turn/` answers every message (see [architecture.md](architecture.md) section 6). The map below and the items that name `graph.py`, `nodes/`, `drafts.py`, `flows.py`, `text/`, `llm/`, `prompts/`, `tools/registry.py`, `InMemorySaver`, LangSmith or `__main__.py` describe deleted code. They are kept as history until this report is audited again.
+
 - `server.py::ProcessMessage` gets `message_id` + ids from back, reads the row itself with `db.py::get_message`, and runs the LangGraph `app` from `graph.py`.
 - Graph per turn: `hydrate` → `draft_gate` → `check_llm` → `query_tool` → `flow_resolver` → `extract_tool_args` → (`ask_reply` | `calling_tool`) → `reply` → `persist`.
 - Every tool in `tools/registry.py` is a thin wrapper around `tools/grpc.py::call_tool`, which calls back's `ToolService.ExecuteTool`. The agent has no business logic of its own. Good boundary.

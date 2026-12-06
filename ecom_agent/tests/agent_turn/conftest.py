@@ -2,7 +2,6 @@ import os
 import uuid
 
 import pytest
-from langgraph.store.memory import InMemoryStore
 from pydantic_ai import models
 
 from turn.infra.back import BackTools
@@ -49,7 +48,7 @@ def clock() -> FakeClock:
 
 @pytest.fixture
 def guard() -> TurnGuard:
-    return TurnGuard(InMemoryStore())
+    return TurnGuard()
 
 
 def _models(llms: FakeLLM | list[FakeLLM] | None) -> list | None:

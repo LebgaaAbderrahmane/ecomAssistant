@@ -1,6 +1,6 @@
 """Level 2 evals: full chats against the real back in Docker, not the fake shop.
 
-Needs the stack up with AGENT_ENGINE=turn and the fake shop seeded (see cases/real.yaml).
+Needs the stack up and the fake shop seeded (see cases/real.yaml).
 Run from ecom_agent/:  .venv/bin/python -m turn_evals.real_back [--only summary_yes]
 """
 
