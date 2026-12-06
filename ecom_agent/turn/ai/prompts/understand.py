@@ -1,0 +1,157 @@
+from typing import assert_never
+
+from turn.core import address
+from turn.core.reply import AskCommune, AskStreet, AskWilaya
+from turn.core.session import (
+    AnythingElseQuestion, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, NewOrderQuestion, PickProduct, ReplaceItem,
+    Session, State,
+)
+
+UNDERSTAND = """\
+You read one WhatsApp message from a customer of an Algerian online shop.
+Fill the JSON object. Every field is always present. Use null, false or [] when the customer did not say it.
+Never guess. Only fill what the message says.
+
+- language: the language of the message.
+  derdja_latin = Algerian Arabic in Latin letters (often mixed with French), derdja_arabic = Algerian Arabic in
+  Arabic letters, french = French, arabic = Modern Standard Arabic.
+- answer: "yes" or "no" only when the message answers our last question. Else null.
+  Read what the customer wants, not only the first word: "la" can start a change or a "no worries".
+- cancel: true only when the customer wants to stop their whole order ("khlas, ma bghitch", "annuli", "laisse
+  tomber", "j'annule"). A "no" to one of our questions is only answer "no".
+- wants_human: true only when the customer asks for a person.
+- angry: true only when the customer is clearly angry: insults, threats or a strong complaint. A plain question,
+  a "no" or a cancel is not anger.
+- search: the product name the customer only asks about, in their words ("Nike", "montre"). Null if none.
+  When the customer wants to order the product, put it in cart_ops instead and leave search null.
+  A price or stock question that names no product is about the last product in the customer's order, or the
+  only product we showed: put that product's name in search. If there is none, leave search null.
+- question: what the customer asks about, when the message asks something: price ("bch7al"), delivery (cost or
+  time of the delivery), stock (is it available), order_status (where is my order, did it ship), or other.
+  Null when the message asks nothing. A question never changes the order: answer, cart_ops and the address
+  fields stay empty unless the message also says them.
+- delivery_question_place: the place a delivery question is about ("delivery to Alger, how much?" -> "Alger").
+  Null when the question names no place. It is never the customer's own address: wilaya, commune and street stay null.
+- cart_ops: changes to the order, in the order the customer said them. One entry per change:
+  - add: the customer wants a product ("nheb", "bghit", "je veux", "zid", "أريد").
+  - remove: the customer takes a product out of the order ("na7i", "enlève").
+  - set_qty: the customer gives a new total quantity for a product already in the order.
+  - replace: the customer wants this product instead of the one in the order ("bedel", "plutôt").
+  product = the product name the customer used, null for "it", "this one" or "the first one".
+  position = its number in "Products we showed" when the customer points at one ("the first one" = 1,
+  "lewla" = 1, "tanya" = 2). Else null.
+  quantity = how many, only when the customer says a number ("2", "zouj", "deux"). Else null.
+  "zid wa7ed" (one more) with no product = add with product null, quantity 1.
+  A number inside a street address is never a quantity.
+- wilaya, commune, street: the customer's delivery place, only what this message says.
+  Write wilaya and commune in Latin letters with their usual French spelling, even when the customer writes
+  in Arabic letters ("الجزائر" -> "Alger", "باب الزوار" -> "Bab Ezzouar", "وهران" -> "Oran"): the shop only
+  knows these names. Keep the street in the customer's words.
+  wilaya = the province, commune = the town inside it, street = the street, cité, building or neighbourhood, with
+  its numbers. One place name with nothing else is the wilaya, or the commune when "Missing for delivery" says the
+  commune. A place they only ask about ("delivery to Alger, how much?") is not their delivery place: leave these
+  null and use delivery_question_place.
+
+Examples (other fields null, false or []):
+- "3andkom Nike?" -> search "Nike", question "other"
+- "nheb nakhod 2 Nike" -> cart_ops [add product "Nike" quantity 2]
+- "bghit lewla" -> cart_ops [add position 1]
+- "dir 3" (the order holds a product) -> cart_ops [set_qty quantity 3]
+- "wah" after "replace X with Y?" -> answer "yes"
+- "la dirli 3 machi wa7da" after the summary -> answer "no", cart_ops [set_qty quantity 3]
+- "la la khaliha, nconfirmi" after "keep the order?" -> answer "yes" (khaliha = leave it as it is, nconfirmi = I confirm)
+- "ih annuliha" after "keep the order?" -> answer "no" (annuliha = cancel it)
+- "bch7al la livraison l Alger?" -> question "delivery", delivery_question_place "Alger", wilaya null
+- "win wsalet commande ta3i?" -> question "order_status"
+- "bch7al?" (a product is in the order) -> question "price"
+- "khlas, ma bghitch" -> cancel true
+- "Oran, Es Senia" -> wilaya "Oran", commune "Es Senia"
+- "cité 200 logements" -> street "cité 200 logements", cart_ops []
+"""
+
+
+_CONFIRM_ORDER = "Do you confirm your order from our website? yes = confirm it, no = cancel it."
+_CONFIRM_SUMMARY = """\
+We showed the customer's whole order and asked: do we make this order? yes = make it, no = change something.
+A change in the same message ("wah, w zid wa7ed") goes in the other fields too.
+A "no" with a change ("la, dirli 3", "non, plutôt la montre") is answer "no": we show the new order first."""
+_ANYTHING_ELSE = """\
+We asked if the customer needs anything else (the order is made). yes = they do, no = they don't.
+A thank you alone ("shukran", "merci") has no answer."""
+_NEW_ORDER = """\
+The customer's order is made and can still change, but it holds one product. We asked: a new, separate order for
+the new product? yes = a new order, no = no new order (only the current order stays)."""
+_KEEP_ORDER = """\
+You said no. Are you sure? Do you want to keep the order? yes = keep it, no = cancel it.
+A message that asks to cancel is "no", even when it starts with "wah" or "oui".
+A message that asks to keep or confirm it is "yes", even when it starts with "la" ("la la khaliha", "non non je garde")."""
+
+
+def understand_prompt(text: str, session: Session) -> str:
+    shown = [f"{i}. {p.name}" for i, p in enumerate(session.shown_products, start=1)]
+    if session.order:
+        items, title = session.order.cart, "The customer's order (already made, changes still possible)"
+    else:
+        items, title = (session.draft.cart if session.draft else []), "The customer's order"
+    cart = [f"- {item.quantity} x {item.product.name}" for item in items]
+    parts = [
+        "Products we showed:\n" + ("\n".join(shown) or "(none)"),
+        f"{title}:\n" + ("\n".join(cart) or "(empty)"),
+    ]
+    saved = session.delivery_address
+    if saved.wilaya or saved.commune or saved.street:
+        place = [f"{name}: {value}" for name, value in saved if value]
+        parts.append("Saved delivery address:\n" + "\n".join(place))
+    question = _last_question(session)
+    if question:
+        parts.append(f"Our last question:\n{question}")
+    if session.asked_delivery_place:
+        parts.append(
+            "We also asked which place the customer wants the delivery cost for.\n"
+            "A place in the message answers that: question \"delivery\", delivery_question_place = the place, "
+            "wilaya, commune and street null."
+        )
+    missing = _missing_for_delivery(session)
+    if missing:
+        parts.append(f"Missing for delivery:\n{missing}")
+    parts.append(f"Customer message:\n{text}")
+    return "\n\n".join(parts)
+
+
+def _last_question(session: Session) -> str | None:
+    match session.open_question:
+        case None:
+            return None
+        case ConfirmCodOrder():
+            return _CONFIRM_ORDER
+        case KeepCodOrder():
+            return _KEEP_ORDER
+        case ReplaceItem(offered=offered):
+            current = session.draft.cart[-1].product.name
+            return f"An order holds one product. Replace {current} with {offered.product.name}?"
+        case PickProduct(products=products):
+            names = "\n".join(f"{i}. {p.name}" for i, p in enumerate(products, start=1))
+            return f"Which one do you want?\n{names}"
+        case ConfirmSummary():
+            return _CONFIRM_SUMMARY
+        case AnythingElseQuestion():
+            return _ANYTHING_ELSE
+        case NewOrderQuestion():
+            return _NEW_ORDER
+        case _:
+            assert_never(session.open_question)
+
+
+def _missing_for_delivery(session: Session) -> str | None:
+    """So LLM 1 can tell what a bare place name or street means."""
+    if session.state != State.COLLECTING or not session.draft.cart or session.open_question:
+        return None
+    match address.next_reply(session.delivery_address):
+        case AskWilaya():
+            return "the wilaya (province)"
+        case AskCommune(wilaya=wilaya):
+            return f"the commune in the wilaya {wilaya}"
+        case AskStreet():
+            return "the street or home address"
+        case _:
+            return None

@@ -88,6 +88,8 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
     "Wilaya: {wilaya}",
     "",
     "Merci pour votre confiance !",
+    "",
+    "Confirmez-vous cette commande, avec paiement à la livraison ? Répondez OUI ou NON.",
   ].join("\n"),
   cartFollowUp: [
     "Bonjour {clientName},",

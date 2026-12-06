@@ -3,6 +3,10 @@ import prisma  from '../../config/db.config';
 import { PaginatedResult } from '../../types/pagination.types';
 import { Order } from '@prisma/client';
 import { enqueueOrderJob } from '../../queues/order.queue';
+import { enqueueOrderCreatedEvent } from '../../queues/message.queue';
+import { handBackDeps } from '../escalations/handBack.deps';
+import { holdAgent } from './holdAgent';
+import { announceOrderCreated } from './announceOrder';
 import { FakeOrderInput } from '../../validators/order.validator';
 import eventBus from '../../events/eventBus';
 
@@ -197,6 +201,16 @@ export const ingestOrder = async (input: FakeOrderInput) => {
   });
 
   await enqueueOrderJob(order.id);
+  await announceOrderCreated(
+    { merchantId: input.merchantId, conversationId: conversation.id, orderId: order.id },
+    {
+      findWhatsAppStatus: async (merchantId) => {
+        const session = await prisma.whatsAppSession.findUnique({ where: { merchantId } });
+        return session?.status ?? null;
+      },
+      sendOrderCreated: enqueueOrderCreatedEvent,
+    },
+  );
 
   return { orderId: order.id, conversationId: conversation.id };
 };
@@ -234,13 +248,24 @@ export const bulkHoldAgent = async (
   merchantId: string,
   orderIds: string[],
   hold: boolean,
-): Promise<number> => {
-  const result = await prisma.conversation.updateMany({
-    where: { merchantId, currentOrderId: { in: orderIds } },
-    data: { takenOverByHuman: hold },
+): Promise<number> =>
+  holdAgent(merchantId, orderIds, hold, {
+    ...handBackDeps(merchantId),
+    findConversations: async (merchant, ids) => {
+      const conversations = await prisma.conversation.findMany({
+        where: { merchantId: merchant, currentOrderId: { in: ids } },
+        select: { id: true },
+      });
+      return conversations.map((c) => c.id);
+    },
+    pause: async (merchant, ids) => {
+      const result = await prisma.conversation.updateMany({
+        where: { merchantId: merchant, currentOrderId: { in: ids } },
+        data: { takenOverByHuman: true },
+      });
+      return result.count;
+    },
   });
-  return result.count;
-};
 
 export const listOrderIds = async (
   merchantId: string,

@@ -14,6 +14,8 @@ logger = logging.getLogger(__name__)
 # Not TOOLS_GRPC_ADDR: that one is back's own bind address.
 BACK_TOOLS_GRPC_ADDR = os.environ.get("BACK_TOOLS_GRPC_ADDR", "back:50051")
 INTERNAL_API_KEY = os.environ.get("INTERNAL_API_KEY", "dev-internal-key")
+# Product search calls an LLM inside back, so the limit leaves room for it.
+TOOL_TIMEOUT_SECONDS = 15
 
 _identity_var: ContextVar[dict | None] = ContextVar("tool_identity", default=None)
 _client: tuple[grpc.Channel, tool_pb2_grpc.ToolServiceStub] | None = None
@@ -61,8 +63,12 @@ def get_identity() -> dict | None:
     return _identity_var.get()
 
 
-def call_tool(tool_name: str, entities: dict) -> str:
-    """Returns back's data as a JSON string.
+def call_tool(
+    tool_name: str, entities: dict, timeout: float = TOOL_TIMEOUT_SECONDS, idempotency_key: str | None = None,
+) -> str:
+    """Returns back's data as a JSON string. timeout is capped at TOOL_TIMEOUT_SECONDS.
+
+    idempotency_key wins over the message id of tool_identity (the new agent sends the Draft id).
 
     Soft failures (e.g. NOT_FOUND) come back as JSON with outcome and error.
     Hard gRPC failures raise ToolCallError.
@@ -82,9 +88,10 @@ def call_tool(tool_name: str, entities: dict) -> str:
                     merchant_id=identity.get("merchant_id") or "",
                     customer_id=identity.get("customer_id") or "",
                 ),
-                idempotency_key=identity.get("message_id") or "",
+                idempotency_key=idempotency_key or identity.get("message_id") or "",
             ),
             metadata=_auth_metadata(),
+            timeout=min(timeout, TOOL_TIMEOUT_SECONDS),
         )
     except grpc.RpcError as exc:
         status = exc.code()
@@ -92,7 +99,10 @@ def call_tool(tool_name: str, entities: dict) -> str:
         raise ToolCallError(f"{(status.name if status else 'UNKNOWN')}: {details}") from exc
 
     if not response.success:
-        payload: dict = {"outcome": response.outcome, "error": response.error or response.outcome or "failed"}
+        payload: dict = {
+            "outcome": response.outcome, "error": response.error or response.outcome or "failed",
+            "error_code": response.error_code,
+        }
         if response.data_json:
             try:
                 payload.update(json.loads(response.data_json))
@@ -109,15 +119,16 @@ _SENDERS = {
 }
 
 
-def get_conversation_context(limit: int = 20) -> BackendContext | None:
-    """What back knows about this conversation, or None when back cannot answer.
+def fetch_conversation_context(limit: int = 20, timeout: float = 5) -> BackendContext:
+    """What back knows about this conversation. Raises ToolCallError when back cannot answer.
 
-    None is not an error for the caller: the agent then works like before, with
-    only what it did itself in this chat.
+    timeout is in seconds. The caller picks it, so a Turn can keep inside its time.
     """
     identity = _identity_var.get()
     if identity is None or not identity.get("conversation_id"):
-        return None
+        raise RuntimeError(
+            "tool identity not set: run inside tool_identity(conversation_id=...)"
+        )
     try:
         r = _get_stub().GetConversationContext(
             tool_pb2.GetConversationContextRequest(
@@ -129,11 +140,11 @@ def get_conversation_context(limit: int = 20) -> BackendContext | None:
                 message_limit=limit,
             ),
             metadata=_auth_metadata(),
-            timeout=5,
+            timeout=min(timeout, TOOL_TIMEOUT_SECONDS),
         )
     except grpc.RpcError as exc:
-        logger.warning("GetConversationContext failed (%s); continuing without backend context", exc.code())
-        return None
+        status = exc.code()
+        raise ToolCallError(f"{(status.name if status else 'UNKNOWN')}: {exc.details() or ''}") from exc
     o, p = r.current_order, r.current_product
     return BackendContext(
         customer=BackendCustomer(

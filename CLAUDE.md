@@ -3,6 +3,14 @@
 AI WhatsApp agent for Algerian e-commerce merchants (COD order confirmation,
 follow-ups, product Q&A, delivery integration). Derdja / French / Arabic.
 
+## Stage
+
+The project is in **dev**. There is no production yet and no real merchants.
+
+- Breaking changes are fine. Don't hold back a better design to protect old code or data.
+- Free LLM tiers are used for dev only. Before production we may switch to better, paid models, so keep the model layer swappable.
+- Use fake or test data only. Free tiers may use what we send for training.
+
 ## Architecture
 
 Multi-container app, orchestrated with Docker Compose:
@@ -28,6 +36,8 @@ Read these before big changes:
 - `docs/roadmap.md` — feature checklist only (done and next). No bug fixes there.
 - `docs/PROJECT_REPORT.md` — audit of problems, risks and fixes. No features there.
 - `docs/grpc-contract.md` — the back-to-agent gRPC rules.
+- `CONTEXT.md` — the domain words (Session, Draft, Cart, Turn...). Use them in code and docs.
+- `docs/adr/` — big decisions. ADR 0007 is the new agent design.
 
 Keep them true. When you change routes, models, tools, queues, env variables or
 the gRPC contract, update `docs/architecture.md` in the same change. When a
@@ -49,9 +59,27 @@ two files; link to the other file instead.
 `back`, `front`, `shared`, `contracts` are a pnpm workspace (`pnpm-workspace.yaml`).
 `OpenWA` and `landing` are standalone apps, not part of the workspace.
 
-## `ecom_agent/` internals (agent work happens here)
+## Agent rebuild (in progress)
 
-- `graph.py` — LangGraph graph definition (`app`).
+The agent is being rebuilt as a code-owned workflow (ADR 0007, spec issue #124,
+tickets #125 to #138). The new code lives in `ecom_agent/turn/`, beside the old
+graph, until the last ticket switches over and deletes the graph.
+
+- `turn/run.py` — `run_turn(TurnInput) -> TurnOutput`, the only entry point.
+- `turn/core/` — pure rules and models. No DB, no LLM, no gRPC.
+- `turn/ai/` — LLM 1 ("understand") and LLM 2 ("phrase") with Pydantic AI, and their prompts.
+- `turn/infra/` — the session row in Postgres and the gRPC calls to `back`.
+- `core/` imports nothing from `ai/` or `infra/`. Only `run.py` imports all three.
+- Do not add new logic to the old graph. Fix bugs in `turn/` instead.
+
+## `ecom_agent/` internals (old graph, until the switch-over)
+
+- `graph.py` — LangGraph graph definition. `build_app(store)` compiles it;
+  `app` is the RAM version (evals, REPL). `server.py` builds the Postgres one.
+- `notes_store.py` — `PostgresStore` setup: the agent's notes (flows, drafts),
+  one row per conversation. Tables live in the Postgres schema `agent`, never
+  in `public` (`back` runs `prisma db push`, which drops unknown tables there).
+  A new field on `ConversationMemory` needs a default value.
 - `nodes/` — graph nodes: `check`, `query`, `draft`, `calling`, `memory`, `reply`, `flow`.
   Node logic only; prompts and helpers live in the modules below.
 - `routing.py` — every conditional edge (router) between nodes.
@@ -70,11 +98,15 @@ two files; link to the other file instead.
 - `grpc_gen/` — **generated** gRPC stubs, committed to the repo. Regenerate
   with `ecom_agent/scripts/gen_stubs.sh` after changing a `.proto` file, then
   commit the `.proto` and the regenerated output together.
+- `evals/` — agent evals: fake shop, LangSmith dataset, runner. Run
+  `python -m evals.selfcheck` (no LLM) and `python -m evals.run`. See
+  `docs/architecture.md` section 12.5.
 - `server.py` — AgentService gRPC server (Health, ProcessMessage). Auth is a
   shared-secret `Authorization: Bearer <INTERNAL_API_KEY>` header, checked
   manually per RPC (see `_authorized` in `server.py`).
 - `db.py` — direct `psycopg` read against the shared Postgres (`Message`
-  table only). Not an ORM; raw SQL by design.
+  table only). Not an ORM; raw SQL by design. The agent's own notes table
+  is separate (see `notes_store.py`).
 
 ## Local dev
 
@@ -152,9 +184,8 @@ Full stack in Docker: `docker compose up -d`.
   `server.py::_last_reply`) — not what the code does.
 - Comments: only when the code cannot say it. One short line. No banner or
   separator blocks (`# =====`).
-- Prompts go in `ecom_agent/prompts/`, never inline in a node.
-- No test suite and no lint config currently exist under `ecom_agent/`. Don't
-  assume `pytest`/`ruff` conventions are already set — ask before introducing
-  a new one.
+- Prompts go in `ecom_agent/prompts/` (old graph) or `turn/ai/prompts/` (new agent), never inline in code.
+- No lint config exists under `ecom_agent/`. Don't assume `ruff` conventions are
+  already set — ask before introducing one.
 - Env vars are documented in `.env.example` with inline comments explaining
   which service consumes them — keep that pattern when adding new ones.

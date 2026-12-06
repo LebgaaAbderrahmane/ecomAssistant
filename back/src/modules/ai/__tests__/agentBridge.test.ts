@@ -16,6 +16,7 @@ const makeDeps = (overrides: Partial<AgentBridgeDeps> = {}): AgentBridgeDeps => 
   callAgent: async () => ({ decision: 'DECISION_REPLY', text: 'Bonjour, comment puis-je vous aider ?' }),
   deliverReply: async () => {},
   escalate: async () => {},
+  findStallLimit: async () => null,
   ...overrides,
 });
 
@@ -108,5 +109,48 @@ describe('runAgentBridge error paths', () => {
     await runAgentBridge('m1', deps);
 
     assert.equal(escalated, 1);
+  });
+});
+
+describe('runAgentBridge request', () => {
+  it('sends the customer_message trigger and the merchant stall limit', async () => {
+    const requests: unknown[] = [];
+    const deps = makeDeps({
+      findStallLimit: async (merchantId) => (merchantId === 'mer-1' ? 5 : null),
+      callAgent: async (request) => {
+        requests.push(request);
+        return { decision: 'DECISION_REPLY', text: 'ok' };
+      },
+    });
+
+    await runAgentBridge('m1', deps);
+
+    assert.deepEqual(requests, [
+      {
+        messageId: 'm1',
+        conversationId: 'conv-1',
+        merchantId: 'mer-1',
+        customerId: 'cus-1',
+        trigger: 'TRIGGER_CUSTOMER_MESSAGE',
+        settings: { stallLimit: 5 },
+      },
+    ]);
+  });
+
+  it('leaves the stall limit unset when the merchant has no usable value', async () => {
+    for (const stored of [null, 0, -2]) {
+      const requests: Array<{ settings?: unknown }> = [];
+      const deps = makeDeps({
+        findStallLimit: async () => stored,
+        callAgent: async (request) => {
+          requests.push(request);
+          return { decision: 'DECISION_REPLY', text: 'ok' };
+        },
+      });
+
+      await runAgentBridge('m1', deps);
+
+      assert.deepEqual(requests[0].settings, {}, `stored value ${stored}`);
+    }
   });
 });

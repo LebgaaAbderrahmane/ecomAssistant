@@ -10,7 +10,8 @@ import { conversationService } from "./conversation.service";
 import { persistMerchantMessage } from "./merchantMessage.service";
 import { notificationService } from "./notification.service";
 import { AuthenticatedRequest } from "../../middlwares/auth.middlware";
-import { enqueueMessageJob } from "../../queues/message.queue";
+import { enqueueMessageJob, enqueueOrderCreatedEvent } from "../../queues/message.queue";
+import { buildOrderMessage } from "./orderMessage";
 import { transcribeAudio } from "../ai/media/transcription.service";
 import { captionImage } from "../ai/media/imageCaption.service";
 
@@ -802,6 +803,11 @@ export async function sendOrderNotification(order: {
     customerPhone,
   );
 
+  // Not awaited: a slow or failed queue must not hold back the confirmation message.
+  enqueueOrderCreatedEvent(conversation.id, orderId).catch((err) => {
+    console.error(`[WhatsApp] order_created was not queued for order ${platformOrderId}:`, err);
+  });
+
   // Load merchant templates from AgentConfig
   const agentConfig = await prisma.agentConfig.findUnique({
     where: { merchantId },
@@ -812,25 +818,13 @@ export async function sendOrderNotification(order: {
     where: { storeConnection: { merchantId } },
   });
 
-  const template =
-    templates.orderConfirmation ||
-    [
-      "Bonjour {clientName},",
-      "",
-      "Votre commande #{orderId} pour \"{productName}\" a bien été reçue.",
-      "",
-      "Montant: {totalAmount} DA",
-      "Wilaya: {wilaya}",
-      "",
-      "Merci pour votre confiance !",
-    ].join("\n");
-
-  const text = template
-    .replace(/\{clientName\}/g, customerName || "Client")
-    .replace(/\{orderId\}/g, platformOrderId)
-    .replace(/\{productName\}/g, productName)
-    .replace(/\{totalAmount\}/g, totalAmount.toLocaleString("fr-FR"))
-    .replace(/\{wilaya\}/g, wilaya);
+  const text = buildOrderMessage(templates.orderConfirmation, {
+    clientName: customerName,
+    orderId: platformOrderId,
+    productName,
+    totalAmount,
+    wilaya,
+  });
 
   try {
     const { messageId } = await openwaService.sendText(waSession.sessionId, customerPhone, text);

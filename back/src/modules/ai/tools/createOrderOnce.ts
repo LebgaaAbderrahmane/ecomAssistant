@@ -15,8 +15,9 @@ export interface CreateOnceDeps<O extends { id: string; status: string }, F> {
   create: () => Promise<CreateStep<O, F>>;
   // True when the error says the key is taken (a parallel call won the race).
   isDuplicateError: (err: unknown) => boolean;
-  // Adding the same order twice must do nothing (the queue job id is the order id).
-  enqueue: (orderId: string) => Promise<void>;
+  // Only for an order that needs a job after it is made (the queue job id is the order id, so adding it twice
+  // does nothing). A chat order has none: the agent already asked the customer to confirm it.
+  enqueue?: (orderId: string) => Promise<void>;
 }
 
 export async function createOrderOnce<O extends { id: string; status: string }, F>(
@@ -25,7 +26,7 @@ export async function createOrderOnce<O extends { id: string; status: string }, 
   const finish = async (order: O, created: boolean): Promise<CreateOnceResult<O, F>> => {
     // A first call may have died after it wrote the order and before it queued the confirmation.
     // Only an order that still waits needs the job.
-    if (order.status === 'PENDING') {
+    if (deps.enqueue && order.status === 'PENDING') {
       await deps.enqueue(order.id);
     }
     return { ok: true, order, created };

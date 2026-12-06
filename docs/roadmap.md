@@ -14,27 +14,31 @@ How the system works is in [architecture.md](architecture.md).
 - [x] **Answer customer messages.** The agent reads a WhatsApp message and writes a reply.
 - [x] **Search products.** The customer asks for a product and gets matching products with prices.
 - [x] **Product details.** The agent gives price, stock, description and category.
-- [x] **Suggest products.** The agent suggests products by category, color, size, price or taste.
 - [x] **Remember the chosen product.** The customer picks a product and the agent keeps it in mind.
 - [x] **Collect missing order info.** The agent asks step by step for quantity, wilaya and commune.
 - [x] **Create, change, confirm and cancel an order.** The agent does this with tools in the backend.
 - [x] **Delivery price by wilaya.** The agent tells the customer the delivery cost.
 - [x] **Order status.** The agent tells the customer the status and tracking number.
 - [x] **Hand over to a human.** The agent escalates when it cannot help.
-- [x] **Two AI providers.** If Groq fails, the agent uses Gemini.
+- [x] **Two AI providers.** If Gemini fails, the agent uses Groq.
 - [x] **Remember the chat.** The agent remembers what was said while the agent is running.
-- [x] **Agent evals.** 23 test conversations with a fake shop, scored by code checks in LangSmith.
+- [x] **Agent evals.** Short test chats with a fake shop (`ecom_agent/turn_evals/`), scored by code checks and an LLM judge, plus a runner against the real `back` (#137).
 - [x] **Confirm an order from the customer's reply.** The customer says "oui" and the agent confirms the current order. It never asks for an id. (Tested in French. Other languages are in the language item below.)
-- [x] **Keep the agent's working notes after a restart.** The agent's own state (an order in progress, the fields already collected) is saved in Postgres with `PostgresStore`, one row per conversation.
+- [x] **Keep the agent's working notes after a restart.** The agent's own state (an order in progress, the fields already collected) is saved in Postgres (`agent.sessions`), one row per conversation.
 - [x] **Load what the backend knows at the start of each message.** The agent reads the last 20 chat messages, the current order, the current product and the customer from `back` (`GetConversationContext`).
+- [x] **Side questions keep the order open.** The customer asks the price, the delivery cost, the stock or the order status while an order is open. The agent answers with read-only tools and the order stays as it was. A second product after an order starts a new order, and "khlas, ma bghitch" closes the order request. (#131)
+- [x] **Take the chat back from the merchant.** After a handback the agent reads the current order from `back`, sets its memory from it (made, changed, cancelled or none) and sends no message. (#135)
+
+- [x] **Rebuild the agent as a code-owned workflow.** Code owns the order and every write; the LLM only reads the message and writes the reply. The old LangGraph agent is deleted. See ADR 0007 and issue #124 (#138).
+- [x] **Detect an angry customer or a request for a human.** The agent hands over at once, with the reason.
 
 ### Next
 
+- [ ] **Suggest products.** Suggest products by category, color, size, price or taste. The old graph had it; the new agent only searches by name.
 - [ ] **Speak the customer's language.** Detect Derdja, French or Arabic and answer in the same one.
 - [ ] **Use the merchant's settings.** Use the shop name, the tone (formal or friendly) and the default language.
 - [ ] **Follow-up messages.** If the customer does not answer, the agent writes a reminder in the customer's language. The scheduler that sends them (2h, 24h, 48h) is in the Software list.
 - [ ] **Tell the customer about the human.** When the agent hands over, it says "a person will reply soon".
-- [ ] **Detect an angry customer or a request for a human.** Hand over at once.
 - [ ] **Remember customers for a long time.** Keep name, address and language, even after a restart. Partly done: `back` gives the name, language, wilaya and commune at each message. The agent's own notes (for example the address) now survive a restart. It still does not use the saved wilaya and commune (see "Don't ask what we already know").
 - [ ] **Don't ask what we already know.** Use the wilaya and commune that `back` has for the customer, and skip those questions when the customer orders.
 - [ ] **Lookup tools for older data.** `getOrderHistory` for past orders ("same as last time") and `searchChatHistory` for messages older than the last 20. Add them when a test or a real chat shows the need.

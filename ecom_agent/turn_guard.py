@@ -1,9 +1,4 @@
-"""Make a Turn safe to retry.
-
-back sends the same message again when a call fails. This module makes sure that:
-- only one Turn runs at a time for one Conversation, and
-- a message that was already handled gets its first result, not a second run.
-"""
+"""Make a Turn safe to retry: one Turn per Conversation, and a repeated message gets its first result."""
 import logging
 import threading
 from collections.abc import Callable, Iterator
@@ -15,8 +10,6 @@ from psycopg import errors
 
 log = logging.getLogger("ecom_agent.turn_guard")
 
-# Saved results sit in the agent store, in their own namespace next to the Conversation notes.
-RESULTS = "turns"
 LOCK_PREFIX = "ecom_agent:turn:"
 
 
@@ -28,30 +21,83 @@ class TurnBusy(RuntimeError):
 class TurnResult:
     escalate: bool
     text: str = ""
+    reason: str = ""
+
+
+class InMemoryTurnResults:
+    """Bare mode, tests and evals."""
+
+    def __init__(self) -> None:
+        self._rows: dict[tuple[str, str], TurnResult] = {}
+
+    def load(self, conversation_id: str, message_id: str) -> TurnResult | None:
+        return self._rows.get((conversation_id, message_id))
+
+    def save(self, conversation_id: str, message_id: str, result: TurnResult) -> None:
+        self._rows[(conversation_id, message_id)] = result
+
+
+# Schema `agent`, not `public`: back runs `prisma db push` at every start and drops tables it does not know.
+_SETUP = (
+    "CREATE SCHEMA IF NOT EXISTS agent",
+    """CREATE TABLE IF NOT EXISTS agent.turn_results (
+        conversation_id text NOT NULL,
+        message_id text NOT NULL,
+        escalate boolean NOT NULL,
+        text text NOT NULL DEFAULT '',
+        reason text NOT NULL DEFAULT '',
+        created_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (conversation_id, message_id)
+    )""",
+    # The old LangGraph notes store (#138). Nothing reads it any more.
+    "DROP TABLE IF EXISTS agent.store, agent.store_migrations",
+)
+_LOAD = "SELECT escalate, text, reason FROM agent.turn_results WHERE conversation_id = %s AND message_id = %s"
+_SAVE = """INSERT INTO agent.turn_results (conversation_id, message_id, escalate, text, reason)
+    VALUES (%s, %s, %s, %s, %s) ON CONFLICT (conversation_id, message_id) DO NOTHING"""
+
+
+class PostgresTurnResults:
+    def __init__(self, database_url: str) -> None:
+        self._database_url = database_url
+        with psycopg.connect(database_url) as conn:
+            for statement in _SETUP:
+                conn.execute(statement)
+
+    def load(self, conversation_id: str, message_id: str) -> TurnResult | None:
+        with psycopg.connect(self._database_url) as conn:
+            row = conn.execute(_LOAD, (conversation_id, message_id)).fetchone()
+        return TurnResult(escalate=row[0], text=row[1], reason=row[2]) if row else None
+
+    def save(self, conversation_id: str, message_id: str, result: TurnResult) -> None:
+        with psycopg.connect(self._database_url) as conn:
+            conn.execute(_SAVE, (conversation_id, message_id, result.escalate, result.text, result.reason))
 
 
 class TurnGuard:
-    def __init__(self, store, database_url: str | None = None, lock_timeout: float = 60.0) -> None:
-        self._store = store
+    def __init__(
+        self, results: InMemoryTurnResults | PostgresTurnResults | None = None,
+        database_url: str | None = None, lock_timeout: float = 60.0,
+    ) -> None:
+        self._results = results or InMemoryTurnResults()
         self._database_url = database_url
         self._lock_timeout = lock_timeout
-        # Without a database (bare mode, evals) the lock lives in this process. One lock per Conversation, never removed.
+        # Bare mode and evals only. One lock per Conversation, never removed.
         self._local_locks: dict[str, threading.Lock] = {}
         self._local_locks_guard = threading.Lock()
 
     def run_once(self, conversation_id: str, message_id: str, run: Callable[[], TurnResult]) -> TurnResult:
-        """Run the Turn, or return the saved result when this message was already handled.
-
-        Raises TurnBusy when the lock is not free in time.
-        """
+        """An empty message_id (an event from back) always runs."""
         with self._hold(conversation_id):
+            if not message_id:
+                return run()
             # Look after the lock is ours: a Turn that held it may have just saved this message.
-            saved = self._load(conversation_id, message_id)
+            saved = self._results.load(conversation_id, message_id)
             if saved is not None:
                 log.info("message %s was already handled, returning the saved result", message_id)
                 return saved
             result = run()
-            self._save(conversation_id, message_id, result)
+            self._results.save(conversation_id, message_id, result)
             return result
 
     @contextmanager
@@ -89,16 +135,3 @@ class TurnGuard:
             yield
         finally:
             lock.release()
-
-    def _load(self, conversation_id: str, message_id: str) -> TurnResult | None:
-        item = self._store.get((RESULTS, conversation_id), message_id)
-        if item is None:
-            return None
-        return TurnResult(escalate=bool(item.value["escalate"]), text=item.value.get("text", ""))
-
-    def _save(self, conversation_id: str, message_id: str, result: TurnResult) -> None:
-        self._store.put(
-            (RESULTS, conversation_id),
-            message_id,
-            {"escalate": result.escalate, "text": result.text},
-        )

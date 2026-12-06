@@ -1,0 +1,222 @@
+from decimal import Decimal
+"""Where and when run_turn() saves the Session, and one Turn at a time per Conversation.
+
+The Postgres cases are skipped unless TEST_DATABASE_URL is set. They create the table agent.sessions
+in that database and leave their rows there, so point it at a test database.
+"""
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import psycopg
+import pytest
+from psycopg.types.json import Jsonb
+
+from tools.grpc import ToolCallError
+from turn import run
+from turn.core.session import (
+    CartItem, DeliveryAddress, NewOrderQuestion, PickProduct, PlacedOrder, Product, Session, State,
+)
+from turn.core.transition import SearchProducts, TurnFailed
+from turn.core.understood import CartOp, Understood
+from turn.infra.back import BackTools
+from turn.infra.session_store import InMemorySessionStore, PostgresSessionStore, SessionStore
+from turn.run import run_turn
+from turn_guard import PostgresTurnResults, TurnGuard
+
+from .helpers import FakeLLM, customer_says, phrases, understands
+
+
+WAIT = 5
+
+
+@pytest.fixture(params=["memory", "postgres"])
+def any_guard(request) -> TurnGuard:
+    if request.param == "memory":
+        return TurnGuard(lock_timeout=WAIT)
+    url = request.getfixturevalue("postgres_url")
+    return TurnGuard(PostgresTurnResults(url), database_url=url, lock_timeout=WAIT)
+
+
+@pytest.fixture(params=["memory", "postgres"])
+def any_store(request) -> SessionStore:
+    if request.param == "memory":
+        return InMemorySessionStore()
+    return PostgresSessionStore(request.getfixturevalue("postgres_url"))
+
+
+def test_a_session_saved_by_one_turn_is_read_by_the_next(make_deps, postgres_url, conversation_id):
+    first = make_deps(understands(search="Nike"), phrases("..."))
+    first.store = PostgresSessionStore(postgres_url)
+    run_turn(customer_says("3andkom Nike?", conversation_id), first)
+    llm1 = understands(question="price")
+    second = make_deps(llm1, phrases("..."))
+    second.store = PostgresSessionStore(postgres_url)  # a new store, like after a restart
+
+    run_turn(customer_says("chhal l prix?", conversation_id), second)
+
+    assert "Nike Air Max" in llm1.prompts[0]
+
+
+def test_the_session_table_is_in_the_agent_schema(postgres_url):
+    PostgresSessionStore(postgres_url)
+    PostgresSessionStore(postgres_url)  # a second start finds the table and keeps it
+
+    with psycopg.connect(postgres_url) as conn:
+        rows = conn.execute("SELECT table_schema FROM information_schema.tables WHERE table_name = 'sessions'").fetchall()
+
+    assert rows == [("agent",)]
+
+
+def test_a_stored_session_that_no_longer_matches_starts_fresh(postgres_url, conversation_id, caplog):
+    store = PostgresSessionStore(postgres_url)
+    old_row = {"conversation_id": conversation_id, "state": "a_removed_state"}
+    with psycopg.connect(postgres_url) as conn:
+        conn.execute(
+            "INSERT INTO agent.sessions (conversation_id, session) VALUES (%s, %s)", (conversation_id, Jsonb(old_row)),
+        )
+
+    session = store.load(conversation_id)
+
+    assert session == Session(conversation_id=conversation_id)
+    assert conversation_id in caplog.text
+
+
+def test_the_session_is_saved_before_the_reply_is_phrased(make_deps, any_store, conversation_id):
+    saved_when_llm2_ran = []
+
+    def answer() -> str:
+        saved_when_llm2_ran.extend(p.name for p in any_store.load(conversation_id).shown_products)
+        return "..."
+
+    deps = make_deps(understands(search="Nike"), FakeLLM(answer))
+    deps.store = any_store
+
+    run_turn(customer_says("3andkom Nike?", conversation_id), deps)
+
+    assert saved_when_llm2_ran == ["Nike Air Max"]
+
+
+def two_calls_and_the_second_fails(deps, shop, monkeypatch) -> None:
+    """Script a Turn with two tool calls: the first one answers, the second one fails."""
+
+    real = run.transition
+
+    def reducer(session, event, **_):
+        if isinstance(event, TurnFailed):
+            return real(session, event)
+        if isinstance(event, Understood):
+            return session, [SearchProducts(query="Nike"), SearchProducts(query="boom")]
+        return session.model_copy(update={"shown_products": event.products}), []
+
+    def call_tool(name: str, args: dict, **_) -> str:
+        if args["product"] == "boom":
+            raise ToolCallError("back is down")
+        return shop.fake_call_tool(name, args)
+
+    monkeypatch.setattr(run, "transition", reducer)
+    deps.tools = BackTools(call_tool=call_tool)
+
+
+def test_the_session_is_saved_right_after_a_write(make_deps, shop, any_store, conversation_id, monkeypatch):
+    deps = make_deps(understands(search="Nike"), phrases("..."))
+    deps.store = any_store
+    two_calls_and_the_second_fails(deps, shop, monkeypatch)
+    # No write tool exists yet, so the search counts as one here.
+    monkeypatch.setattr(run, "READ_EFFECTS", ())
+
+    any_store.save(Session(conversation_id=conversation_id, failed_turns=1))
+
+    out = run_turn(customer_says("3andkom Nike?", conversation_id), deps)
+
+    assert out.reply == "Lahda bark, nwelilek."
+    saved = any_store.load(conversation_id)
+    assert [p.name for p in saved.shown_products] == ["Nike Air Max"]
+    assert saved.failed_turns == 2
+
+
+def test_a_failed_call_after_a_read_keeps_the_session_as_it_was(make_deps, shop, any_store, conversation_id, monkeypatch):
+    deps = make_deps(understands(search="Nike"), phrases("..."))
+    deps.store = any_store
+    two_calls_and_the_second_fails(deps, shop, monkeypatch)
+
+    out = run_turn(customer_says("3andkom Nike?", conversation_id), deps)
+
+    assert out.reply == "Lahda bark, nwelilek."
+    assert any_store.load(conversation_id) == Session(conversation_id=conversation_id, failed_turns=1)
+
+
+def test_two_turns_of_one_conversation_never_run_at_the_same_time(make_deps, shop, any_guard, conversation_id):
+    first_is_searching, release_first = threading.Event(), threading.Event()
+
+    def slow_call_tool(name: str, args: dict, **_) -> str:
+        first_is_searching.set()
+        assert release_first.wait(WAIT)
+        return shop.fake_call_tool(name, args)
+
+    first = make_deps(understands(search="Nike"), phrases("..."))
+    first.tools = BackTools(call_tool=slow_call_tool)
+    llm1 = understands(question="price")
+    second = make_deps(llm1, phrases("..."))
+    first.guard = second.guard = any_guard
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first_turn = pool.submit(run_turn, customer_says("3andkom Nike?", conversation_id), first)
+        assert first_is_searching.wait(WAIT)
+        second_turn = pool.submit(run_turn, customer_says("chhal l prix?", conversation_id), second)
+        time.sleep(0.3)
+        started_too_early = list(llm1.prompts)
+        release_first.set()
+        first_turn.result(WAIT)
+        second_turn.result(WAIT)
+
+    assert started_too_early == []
+    assert "Nike Air Max" in llm1.prompts[0]  # it read the Session the first Turn saved
+
+
+def test_a_repeated_message_that_escalated_keeps_its_reason(make_deps, any_guard, conversation_id):
+    message = customer_says("bghit nahder m3a wahed", conversation_id)
+    deps = make_deps(understands(wants_human=True), phrases("..."))
+    deps.guard = any_guard
+    first = run_turn(message, deps)
+
+    again = run_turn(message, deps)
+
+    assert again == first
+    assert again.escalation == "asked_human"
+
+
+def test_a_repeated_message_gets_the_first_reply_and_does_not_run_again(make_deps, shop):
+    message = customer_says("3andkom Nike?")
+    first = run_turn(message, make_deps(understands(search="Nike"), phrases("first reply")))
+    llm1 = understands(search="Nike")
+
+    again = run_turn(message, make_deps(llm1, phrases("second reply")))
+
+    assert again == first
+    assert llm1.prompts == []
+    assert len(shop.calls) == 1
+
+
+def test_a_made_order_and_its_exact_prices_survive_a_save(any_store, conversation_id):
+    product = Product(id="p1", name="Nike Air Max", price=Decimal("12000.50"), currency="DZD", stock_status="in_stock")
+    item = CartItem(product=product, quantity=2)
+    address = DeliveryAddress(wilaya="Oran", commune="Es Senia", street="cité 200 logements")
+    session = Session(
+        conversation_id=conversation_id, state=State.ORDERED, delivery_address=address,
+        order=PlacedOrder(id="o1", cart=[item], delivery_address=address),
+        open_question=PickProduct(op=CartOp(op="add", product="nike", position=None, quantity=2), products=[product]),
+    )
+
+    any_store.save(session)
+
+    assert any_store.load(conversation_id) == session
+
+
+def test_a_new_order_question_and_the_last_order_id_survive_a_save(any_store, conversation_id):
+    asked = NewOrderQuestion(ops=[CartOp(op="add", product="montre", position=None, quantity=1)])
+    session = Session(conversation_id=conversation_id, state=State.ORDERED, open_question=asked, last_order_id="o1")
+
+    any_store.save(session)
+
+    assert any_store.load(conversation_id) == session

@@ -19,6 +19,7 @@ import {
   type InjectedToolEntities,
 } from '../modules/ai/toolContext';
 import type { ConversationMemory } from '../modules/ai/memory.types';
+import { toToolResponse, type ExecuteToolResponse } from './toolResponse';
 
 export interface HealthRequest {}
 
@@ -37,13 +38,6 @@ export interface ExecuteToolRequest {
   entitiesJson: string;
   identity: IdentityInput;
   idempotencyKey?: string;
-}
-
-export interface ExecuteToolResponse {
-  success: boolean;
-  outcome: string;
-  dataJson: string;
-  error: string;
 }
 
 export interface GetConversationContextRequest {
@@ -155,18 +149,6 @@ function elapsedMs(startedAt: bigint): number {
   return Number(process.hrtime.bigint() - startedAt) / 1e6;
 }
 
-// Serialize a recoverable tool outcome into the wire response — recovery is an
-// OK gRPC status with success/outcome/error in the body. Hard errors (unknown
-// tool, bad input, missing rows) become gRPC status codes.
-function toolResponse(
-  success: boolean,
-  outcome: 'OUTCOME_SUCCESS' | 'OUTCOME_NOT_FOUND' | 'OUTCOME_AMBIGUOUS' | 'OUTCOME_UNSPECIFIED',
-  dataJson: string,
-  error: string,
-): ExecuteToolResponse {
-  return { success, outcome, dataJson, error };
-}
-
 async function executeToolHandler(
   call: grpc.ServerUnaryCall<ExecuteToolRequest, ExecuteToolResponse>,
   callback: grpc.sendUnaryData<ExecuteToolResponse>
@@ -185,7 +167,12 @@ async function executeToolHandler(
       return;
     }
     grpcLogger.info(
-      { ...fields, success: response?.success, outcome: response?.outcome ?? 'OK' },
+      {
+        ...fields,
+        success: response?.success,
+        outcome: response?.outcome ?? 'OK',
+        errorCode: response?.errorCode,
+      },
       'tool request handled'
     );
     callback(null, response ?? null);
@@ -273,12 +260,11 @@ async function executeToolHandler(
     if (conversation.takenOverByHuman && isReadTool(typedToolName)) {
       finish(
         null,
-        toolResponse(
-          false,
-          'OUTCOME_UNSPECIFIED',
-          '{}',
-          'Conversation is under human takeover; read tools are suppressed'
-        )
+        toToolResponse({
+          success: false,
+          errorCode: 'HUMAN_TAKEOVER',
+          error: 'Conversation is under human takeover; read tools are suppressed',
+        })
       );
       return;
     }
@@ -307,21 +293,7 @@ async function executeToolHandler(
     // pipeline does.
     await applyReadToolState(conversation.id, typedToolName, result);
 
-    const outcome:
-      | 'OUTCOME_SUCCESS'
-      | 'OUTCOME_NOT_FOUND'
-      | 'OUTCOME_AMBIGUOUS'
-      | 'OUTCOME_UNSPECIFIED' = result.success
-      ? 'OUTCOME_SUCCESS'
-      : result.outcome === 'NOT_FOUND'
-        ? 'OUTCOME_NOT_FOUND'
-        : result.outcome === 'AMBIGUOUS'
-          ? 'OUTCOME_AMBIGUOUS'
-          : 'OUTCOME_UNSPECIFIED';
-    finish(
-      null,
-      toolResponse(result.success, outcome, JSON.stringify(result.data ?? {}), result.error ?? '')
-    );
+    finish(null, toToolResponse(result));
   } catch (err) {
     grpcLogger.error({ rpc: 'ToolService.ExecuteTool', err }, 'unexpected tool execution error');
     finish({ code: grpc.status.INTERNAL, message: 'Tool execution failed unexpectedly' } as grpc.ServiceError);

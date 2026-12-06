@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { config } from '../config/index.js';
 import { loaderOptions, PROTO_ROOT } from './proto.js';
 import { grpcLogger } from '../lib/logger';
+import { processMessageDeadline } from './agentDeadline.js';
 
 function elapsedMs(startedAt: bigint): number {
   return Number(process.hrtime.bigint() - startedAt) / 1e6;
@@ -15,11 +16,24 @@ export interface HealthResponse {
   status: string;
 }
 
+export type AgentTrigger =
+  | 'TRIGGER_CUSTOMER_MESSAGE'
+  | 'TRIGGER_FOLLOW_UP'
+  | 'TRIGGER_ORDER_CREATED'
+  | 'TRIGGER_HANDBACK';
+
+export interface AgentSettings {
+  stallLimit?: number;
+}
+
 export interface ProcessMessageRequest {
+  // Empty when the trigger is not a customer message.
   messageId: string;
   conversationId: string;
   merchantId: string;
   customerId: string;
+  trigger: AgentTrigger;
+  settings: AgentSettings;
 }
 
 export interface ProcessMessageResponse {
@@ -37,6 +51,7 @@ export interface AgentServiceClient extends grpc.Client {
   Health(request: HealthRequest, callback: grpc.requestCallback<HealthResponse>): grpc.ClientUnaryCall;
   ProcessMessage(
     request: ProcessMessageRequest,
+    options: grpc.CallOptions,
     callback: grpc.requestCallback<ProcessMessageResponse>
   ): grpc.ClientUnaryCall;
 }
@@ -112,9 +127,11 @@ export function agentProcessMessage(
     rpc: 'AgentService.ProcessMessage',
     conversationId: request.conversationId,
     messageId: request.messageId,
+    trigger: request.trigger,
   });
+  const options: grpc.CallOptions = { deadline: processMessageDeadline(request.trigger) };
   return new Promise((resolve, reject) => {
-    client.ProcessMessage(request, (err, response) => {
+    client.ProcessMessage(request, options, (err, response) => {
       const ms = elapsedMs(startedAt);
       if (err) {
         const code = (err as grpc.ServiceError).code ?? 'UNKNOWN';

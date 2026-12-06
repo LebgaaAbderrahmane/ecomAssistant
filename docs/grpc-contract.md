@@ -57,11 +57,21 @@ currently emits it (liveness, not readiness).
 | `tool_name` | string | One of the 11 contract tools (below). |
 | `entities_json` | string | JSON object of agent-supplied arguments. |
 | `identity` | Identity | `conversation_id` (required), `merchant_id`, `customer_id`. |
-| `idempotency_key` | string | Same value on every try of the same customer message. The agent sends the message id. Empty means the caller has none. Only `createOrder` reads it: it makes one order per key and returns the first order on a repeat. |
+| `idempotency_key` | string | Same value on every try of the same order. The agent sends the Draft id with `createOrder` only, because a Draft spans many messages (ADR 0007). Empty means the caller has none. Only `createOrder` reads it: it makes one order per key and returns the first order on a repeat. |
 
 `identity` selects the conversation row, which is the **authoritative scope**:
 merchant/customer are materialized from the row, and a mismatched
 `merchant_id`/`customer_id` is rejected (cross-tenant guard).
+
+### Deadline
+
+Every `ExecuteTool` call has a deadline. The agent sets 15 s
+(`TOOL_TIMEOUT_SECONDS` in `ecom_agent/tools/grpc.py`), because the product
+search calls an LLM inside `back`. The new agent (`turn/`) passes the time left
+in its 8 s Turn instead, never more than 15 s. A call that passes it fails with
+`DEADLINE_EXCEEDED`. `back` does not stop a tool that is already running, so a
+write may still happen. `createOrder` is safe to repeat with the same
+`idempotency_key`.
 
 ### Response
 
@@ -74,6 +84,7 @@ succeeded. The business outcome is carried in the body:
 | `outcome` | enum | `OUTCOME_SUCCESS` / `OUTCOME_NOT_FOUND` / `OUTCOME_AMBIGUOUS` / `OUTCOME_UNSPECIFIED`. |
 | `data_json` | string | JSON result payload (shapes below). |
 | `error` | string | Human/machine-readable failure detail (when `success=false`). |
+| `error_code` | enum | Why the tool failed. `ERROR_CODE_UNSPECIFIED` on success. |
 
 `outcome` mapping from the tool layer:
 
@@ -83,6 +94,22 @@ succeeded. The business outcome is carried in the body:
 | `NOT_FOUND` | `OUTCOME_NOT_FOUND` | Item definitively absent (empty catalog, no order, unknown wilaya). |
 | `AMBIGUOUS` | `OUTCOME_AMBIGUOUS` | Request too vague (reserved; no tool currently emits it). |
 | *(absent)* | `OUTCOME_UNSPECIFIED` | Operational failure — bad args, missing context, human take-over gate. |
+
+### `error_code`
+
+Every `success=false` response has one, so an agent can act on the code instead
+of the `error` text. The agent (`turn/infra/back.py`) maps it to typed results. `back` keeps the list in `modules/ai/tools/errorCodes.ts`.
+
+| Wire `error_code` | When |
+| --- | --- |
+| `ERROR_CODE_INVALID_ARGUMENT` | A tool argument is missing or wrong. |
+| `ERROR_CODE_NOT_FOUND` | No such product, order, conversation or delivery cost. |
+| `ERROR_CODE_UNKNOWN_COMMUNE` | `createOrder` / `modifyOrder`: the commune is not known, or not in that wilaya. |
+| `ERROR_CODE_OUT_OF_STOCK` | `createOrder`: the product is out of stock. The `turn/` agent also treats `ERROR_CODE_NOT_FOUND` from `createOrder` (the product is gone) the same way: it tells the customer the product is no longer available. |
+| `ERROR_CODE_ORDER_ALREADY_CANCELLED` | `cancelOrder`, `confirmOrder`: the order is already cancelled. The `turn/` agent treats it as "the order is cancelled" for both: it tells the customer the order is cancelled. Also answered when a parallel call cancelled the order between the read and the write. |
+| `ERROR_CODE_NO_PENDING_ORDER` | `confirmOrder`, `cancelOrder`, `modifyOrder`: the order can no longer change. `modifyOrder` and `cancelOrder` accept only `PENDING` and `CONFIRMED` orders with no `trackingNumber` (a chat order is `CONFIRMED` right after the yes); `confirmOrder` accepts only `PENDING` (a `CONFIRMED` order is a success). Anything from `SHIPPED` on, or a parcel (`trackingNumber`), is refused. `modifyOrder` also answers it for a `CANCELLED` or missing order. |
+| `ERROR_CODE_HUMAN_TAKEOVER` | A read tool was refused (see below). |
+| `ERROR_CODE_INTERNAL` | The tool crashed. |
 
 ### gRPC status codes (hard errors)
 
@@ -120,7 +147,7 @@ context:
 | `getOrderStatus` | `{"orderId", "status", "trackingNumber"}` |
 | `createOrder` | `{"orderId", "productName", "quantity", "price", "totalAmount", "deliveryCost", "wilaya", "commune", "address"}` |
 | `confirmOrder` | `{"orderId", "productName", "status"}` |
-| `modifyOrder` | `{"orderId", "productName", "quantity", "wilaya", "commune", "deliveryCost", "totalAmount"}` |
+| `modifyOrder` | `{"orderId", "productName", "quantity", "wilaya", "commune", "address", "deliveryCost", "totalAmount"}` |
 | `cancelOrder` | `{"orderId", "productName", "status"}` |
 | `escalateConversation` | `{"escalated": true, "reason"}` or `{"escalated": false}` (already taken over) |
 
@@ -128,7 +155,7 @@ context:
 
 When the conversation `takenOverByHuman` is true, **read tools** are suppressed
 and return an OK response with `success=false`,
-`outcome=OUTCOME_UNSPECIFIED`, `data_json="{}"`, and
+`outcome=OUTCOME_UNSPECIFIED`, `error_code=ERROR_CODE_HUMAN_TAKEOVER`, `data_json="{}"`, and
 `error="Conversation is under human takeover; read tools are suppressed"`.
 **Write tools** still execute.
 
@@ -175,18 +202,48 @@ are missing.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `message_id` | string | Inbound WhatsApp message row id (required; empty → `NOT_FOUND`). |
-| `conversation_id` | string | Conversation scope; becomes the LangGraph thread id. |
+| `message_id` | string | Inbound WhatsApp message row id. Required for a customer message (empty → `NOT_FOUND`). Empty for the other triggers. |
+| `conversation_id` | string | Conversation scope; the key of the agent's Session. |
 | `merchant_id` / `customer_id` | string | Scoped identity for tool calls. |
+| `trigger` | enum | Why `back` calls (below). |
+| `settings` | `AgentSettings` | The merchant's settings that the agent reads. |
+
+`AgentSettings`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `stall_limit` | optional int32 | Stalled Turns in a row before the agent escalates. From `AgentConfig.escalationThreshold`. Unset when the merchant has no settings or the value is below 1; the agent then uses its default. The agent ignores it today. |
+
+### Triggers
+
+| `trigger` | `back` sends it when | What `back` does with the answer |
+| --- | --- | --- |
+| `TRIGGER_UNSPECIFIED` | Never. Callers from before the field. The agent reads it as a customer message. | As below. |
+| `TRIGGER_CUSTOMER_MESSAGE` | A customer message arrives. | Uses `decision` (next table). |
+| `TRIGGER_FOLLOW_UP` | Never yet (no follow-ups). | Not defined yet. |
+| `TRIGGER_ORDER_CREATED` | A website order (Shopify webhook or `simulate-order`) is `PENDING`, so it needs COD confirmation. Not sent while WhatsApp is not connected. Chat orders do not send it. | Ignores it. `back` sends the confirmation message itself. |
+| `TRIGGER_HANDBACK` | The merchant gives a held Conversation back to the agent: resolves its escalation (`POST /escalations/:id/resolve` or `resolve-all`), or resumes it (`PATCH /orders/bulk-hold` with `hold: false`). | Ignores it. The customer gets no message. The agent reads the current order and sets its Session from it. |
+
+The two event triggers (`ORDER_CREATED`, `HANDBACK`):
+
+- Go through the `message` queue, so a failed call is retried (5 tries).
+- Are skipped while a human owns the Conversation.
+- Carry no order id. The agent reads the current order with `GetConversationContext`.
+- Have a 10 s deadline. A customer message call has 90 s: it can wait 60 s for the turn lock and then run (`back/src/grpc/agentDeadline.ts`). The Turn itself has 8 s, so it could go down to about 12 s. On a deadline the job fails and is retried.
+- Are not ordered against customer messages in the queue.
+
+The agent runs a Turn for `TRIGGER_ORDER_CREATED` and for `TRIGGER_HANDBACK` and answers an empty response for both. For a handback the Turn reads the current order with `GetConversationContext` (the conversation identity, a deadline of the time left in the Turn) and sets its Session from it. If that read fails or the Turn has no time left, nothing is saved or counted and the agent answers the gRPC status `UNAVAILABLE`. `back` rejects the call (`agent.client.ts`), the job fails and the `message` queue sends it again: `MESSAGE_JOB_ATTEMPTS` = 5 with an exponential backoff of 1 s (`back/src/queues/messageQueueOptions.ts`). After the 5th failure the job is dropped, so the Session stays as it was until the customer's next message. It still ignores `TRIGGER_FOLLOW_UP`.
+
+### Decisions
 
 `decision` controls what the backend does with the reply:
 
 | Decision | Meaning |
 | --- | --- |
 | `DECISION_REPLY` | Agent produced `text`; backend sends it to the customer and persists it. |
-| `DECISION_ESCALATE` | Agent wants a human (empty reply text, graph error, or non-customer message); backend sets `takenOverByHuman`. |
+| `DECISION_ESCALATE` | Agent wants a human (or `run_turn()` crashed); backend sets `takenOverByHuman`. The agent also sets `escalate_reason` (`refund`, `angry`, `asked_human`, `stuck`) and a short `text` for the customer; `back` ignores both today. |
 
-Auth failure → `UNAUTHENTICATED` (code 16); empty `message_id` → `NOT_FOUND` (5).
+Auth failure → `UNAUTHENTICATED` (code 16); a customer message with an empty `message_id` → `NOT_FOUND` (5).
 
 Busy conversation → gRPC status `UNAVAILABLE` (14): another Turn of the same conversation did not finish within `TURN_LOCK_TIMEOUT_SECONDS`. `back` should retry. This is a status code, not the decision `DECISION_UNAVAILABLE` (which `back` treats as an escalation). Do not mix them: a busy conversation must not go to a human.
 
@@ -205,6 +262,8 @@ fields:
 | `conversationId` | conversation id | conversation id |
 | `outcome` | `OUTCOME_*` or `OK` on status OK | `decision` |
 | `messageId` | — | message id |
+| `trigger` | — | trigger |
+| `errorCode` | `ERROR_CODE_*` | — |
 | `ms` | handler elapsed ms | call elapsed ms |
 | `code` | gRPC status code (errors only) | gRPC status code (errors only) |
 

@@ -1,12 +1,18 @@
 import prisma from '../../config/db.config';
 import { buildOrderConfirmationText } from './orderConfirmation.templates';
 import { openwaService } from '../whatsapp/whatsapp.service';
+import { waitsForCodConfirmation } from './confirmationRules';
 
 export const sendOrderConfirmation = async (orderId: string) => {
   const order = await prisma.order.findUniqueOrThrow({
     where: { id: orderId },
     include: { customer: true },
   });
+
+  if (!waitsForCodConfirmation(order.status)) {
+    console.log(`[orders] Order ${orderId} is ${order.status}, no COD confirmation needed`);
+    return;
+  }
 
   const conversation = await prisma.conversation.findFirstOrThrow({
     where: { merchantId: order.merchantId, customerId: order.customerId },

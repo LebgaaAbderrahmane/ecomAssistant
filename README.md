@@ -8,7 +8,7 @@ AI-powered WhatsApp agent for Algerian e-commerce merchants. Automates COD order
 
 Multi-container architecture orchestrated via Docker Compose. The WhatsApp
 channel is owned by OpenWA, the AI reasoning lives in a separate Python
-agent (LangGraph + LLM providers), and the TypeScript backend handles
+agent (Pydantic AI + code rules, see ADR 0007), and the TypeScript backend handles
 product sync, business logic, and message routing. The backend and agent
 communicate over an **internal gRPC boundary** authenticated with a shared
 `INTERNAL_API_KEY`.
@@ -17,7 +17,7 @@ communicate over an **internal gRPC boundary** authenticated with a shared
 ┌──────────────────────────┐         ┌──────────────────────────┐
 │                          │ gRPC    │                          │
 │   back (TypeScript)      │◄───────►│  ecom_agent (Python)     │
-│   Express + Prisma       │ :50052  │  LangGraph + LLM clients │
+│   Express + Prisma       │ :50052  │  turn/ + Pydantic AI     │
 │                          │         │                          │
 │   ToolService :50051     │         │  AgentService :50052     │
 └────────────┬─────────────┘         └──────────────────────────┘
@@ -25,7 +25,7 @@ communicate over an **internal gRPC boundary** authenticated with a shared
              │                                      │
     ┌────────▼────────┐                   ┌─────────▼─────────┐
     │    postgres     │                   │  groq / gemini    │
-    │    redis        │                   │  LangSmith        │
+    │    redis        │                   │                   │
     └─────────────────┘                   └───────────────────┘
              │
     ┌────────▼────────┐
@@ -41,7 +41,7 @@ communicate over an **internal gRPC boundary** authenticated with a shared
 |---|---|---|---|---|
 | `back` | TypeScript (Express) | 3000, 5555 | `back` | API + message router + ToolService gRPC server |
 | `front` | React + Vite | 5173 | — | Merchant dashboard |
-| `ecom_agent` | Python (LangGraph) | — | `agent` | AI conversation agent + AgentService gRPC server |
+| `ecom_agent` | Python (Pydantic AI) | — | `agent` | AI conversation agent + AgentService gRPC server |
 | `postgres` | PostgreSQL 16 | — | `postgres` | Primary data store |
 | `redis` | Redis 7 | — | `redis` | Session + message queue |
 | `openwa` | Node.js | 3000 (REST + WS) | `openwa` | WhatsApp bridge (whatsapp-web.js) |
@@ -56,7 +56,7 @@ from outside Docker.
 |---|---|---|
 | `back` | TypeScript backend | Products, orders, conversations, ToolService |
 | `front` | React frontend | Merchant dashboard, auth UI |
-| `ecom_agent` | AI / Python backend | LangGraph agent, LLM integration, ToolService client |
+| `ecom_agent` | AI / Python backend | The agent (`turn/`), LLM calls, ToolService client |
 | `postgres` | Platform / infra | Database, seeded on first run |
 | `redis` | Platform / infra | Session cache, message queue |
 | `openwa` | Platform / infra | WhatsApp WebSocket, message relay |
@@ -66,7 +66,7 @@ from outside Docker.
 ```
 WhatsApp → openwa REST webhook
          → back (message router, MESSAGE_HANDLER=grpc)
-         → AgentService.ProcessMessage → ecom_agent (LangGraph)
+         → AgentService.ProcessMessage → ecom_agent (run_turn)
            → ToolService.ExecuteTool → back (DB read/write)
            ← AgentService.ProcessMessage response (DECISION_REPLY)
          → back sends reply via openwa
@@ -260,11 +260,11 @@ front/
 ecom_agent/
 ├── server.py             # AgentService gRPC server (Health, ProcessMessage)
 ├── turn_guard.py         # lock per conversation + saved answers, so a retried message is safe
-├── graph.py              # LangGraph graph (nodes in nodes/, routers in routing.py)
-├── drafts.py             # the Draft: a tool call the agent is still filling in
-├── prompts/ llm/ tools/ models/ text/   # prompts, LLM client, tools, models, text helpers
+├── turn/                 # the agent: run.py (run_turn), core/ (rules), ai/ (LLM 1, LLM 2), infra/ (Postgres, back)
+├── tools/grpc.py         # gRPC client to back's ToolService
+├── models/backend.py     # what back sends in GetConversationContext
 ├── grpc_gen/             # generated gRPC stubs (committed)
-├── tests/ evals/         # pytest tests, and the eval runner
+├── tests/ turn_evals/    # pytest tests, and the eval runners
 ├── healthcheck.py        # gRPC AgentService.Health probe (container healthcheck)
 ├── requirements.txt
 └── Dockerfile
@@ -325,7 +325,7 @@ The Prisma schema defines 9 models matching the PRD domain:
 
 Since the TypeScript/agent split, gRPC, WhatsApp, and LLM variables (e.g.
 `AGENT_GRPC_ADDR`, `TOOLS_GRPC_ADDR`, `BACK_TOOLS_GRPC_ADDR`, `OPENWA_*`,
-`GROQ_API_KEY`, `GOOGLE_API_KEY`, `LLM_PROVIDER`, `GROQ_MODEL`, `GEMINI_MODEL`,
+`GROQ_API_KEY`, `GOOGLE_API_KEY`, `TURN_GEMINI_MODEL`, `GEMINI_MODEL` (back),
 `CHARGILY_*`) are managed in `.env.example` — copy it to `.env` and configure
 as you integrate each service.
 

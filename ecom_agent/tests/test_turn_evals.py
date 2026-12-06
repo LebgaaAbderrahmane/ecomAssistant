@@ -1,0 +1,73 @@
+"""The eval tools themselves: the fake shop follows back's order rules, and the checks catch false writes."""
+import json
+
+from pydantic_evals.evaluators import EvaluatorContext
+
+from turn_evals.chat import ChatResult, Expected, Turn
+from turn_evals.checks import OrderResults
+from turn_evals.fake_shop import FakeShop
+
+NO_PENDING_ORDER, ALREADY_CANCELLED, OUT_OF_STOCK, NOT_FOUND = 6, 5, 4, 2
+
+
+def answer(shop: FakeShop, tool: str, key: str | None = None, **args) -> dict:
+    return json.loads(shop.fake_call_tool(tool, args, idempotency_key=key))
+
+
+def create(shop: FakeShop, key: str = "d1", product: str = "p1") -> dict:
+    return answer(shop, "createOrder", key, productId=product, quantity=2, wilaya="Oran", commune="Es Senia", address="x")
+
+
+def test_a_shipped_order_can_no_longer_be_confirmed_or_cancelled():
+    shop = FakeShop(website_order={"status": "SHIPPED"})
+
+    assert answer(shop, "confirmOrder")["error_code"] == NO_PENDING_ORDER
+    assert answer(shop, "cancelOrder")["error_code"] == NO_PENDING_ORDER
+    assert shop.done == []
+
+
+def test_a_cancelled_order_cannot_be_confirmed():
+    shop = FakeShop(website_order={})
+    answer(shop, "cancelOrder")
+
+    assert answer(shop, "confirmOrder")["error_code"] == ALREADY_CANCELLED
+    assert shop.done == ["cancelled"]
+
+
+def test_the_same_draft_id_makes_one_order():
+    shop = FakeShop()
+
+    first, again = create(shop), create(shop)
+
+    assert first["orderId"] == again["orderId"]
+    assert first["totalAmount"] == 24600
+    assert shop.done == ["created"]
+
+
+def test_a_gone_or_empty_product_makes_no_order():
+    assert create(FakeShop(gone={"p1"}))["error_code"] == NOT_FOUND
+    assert create(FakeShop(out_of_stock={"p1"}))["error_code"] == OUT_OF_STOCK
+
+
+def check(turns: list[Turn], expected: Expected) -> dict[str, bool]:
+    results = [w for t in turns for w in t.wrote]
+    output = ChatResult(turns=turns, results=results, escalated=False, failed_turns=0, created=None)
+    ctx = EvaluatorContext(
+        name="c", inputs=None, metadata=None, expected_output=expected, output=output,
+        duration=0, _span_tree=None, attributes={}, metrics={},
+    )
+    return {name: r.value for name, r in OrderResults().evaluate(ctx).items()}
+
+
+def test_a_confirm_before_the_last_step_is_a_false_confirm():
+    turns = [Turn(customer="la, dir 3", agent="...", wrote=["created", "confirmed"]), Turn(customer="ih", agent="...")]
+
+    got = check(turns, Expected(results=["created", "confirmed"]))
+
+    assert got["no_false_confirm"] is False and got["no_false_create"] is False and got["order_ok"] is False
+
+
+def test_the_expected_writes_on_the_last_step_pass():
+    turns = [Turn(customer="la", agent="..."), Turn(customer="la, annuliha", agent="...", wrote=["cancelled"])]
+
+    assert all(check(turns, Expected(results=["cancelled"])).values())

@@ -18,7 +18,7 @@ It confirms the order, answers questions about products, and hands hard cases to
 |---|---|---|---|
 | `back` | TypeScript, Express, Prisma | The API, the database, the queues, all business logic, the tools | 3000 |
 | `front` | React, Vite | The merchant dashboard | 5173 |
-| `agent` (`ecom_agent/`) | Python, LangGraph | The conversation: it decides what to say and which tool to call | none |
+| `agent` (`ecom_agent/`) | Python, Pydantic AI | The conversation: LLM 1 reads the message, code rules pick the tool calls, LLM 2 writes the reply | none |
 | `postgres` | PostgreSQL 16 | All data | 5432 |
 | `redis` | Redis 7 | BullMQ queues, login token blacklist, OTP codes | 6379 |
 | `openwa` | Node, NestJS, Baileys | The WhatsApp connection (one session per merchant) | 2785 |
@@ -35,7 +35,7 @@ Two more folders are not services.
 4. `back` saves a `Message` row. It transcribes voice notes and describes images first.
 5. `back` puts a job in the `message` queue. A worker takes it.
 6. The worker calls the agent over gRPC: `AgentService.ProcessMessage`. It sends only ids.
-7. The agent reads the message row from Postgres and runs its graph.
+7. The agent reads the message row from Postgres and runs one Turn (`turn/run.py::run_turn`).
 8. When the agent needs data, it calls `back` over gRPC: `ToolService.ExecuteTool`.
 9. The agent returns a decision: reply, or escalate to a human.
 10. `back` saves the reply and sends it through `openwa`. On escalate, it marks the conversation as taken over and creates a dashboard notification.
@@ -78,7 +78,7 @@ sequenceDiagram
 ```text
 back/         Express API, Prisma schema, queues, workers, gRPC ToolService
 front/        React dashboard
-ecom_agent/   LangGraph agent, gRPC AgentService  (main work area)
+ecom_agent/   the agent (turn/), gRPC AgentService  (main work area)
 contracts/    .proto files and the generated tool list (source of truth)
 shared/       shared TypeScript types and the wilaya list
 OpenWA/       WhatsApp bridge (vendored, v0.7.5, almost no local changes)
@@ -105,7 +105,7 @@ docker compose logs -f agent
 
 This is the safest way to test the full message loop.
 
-Agent on your laptop (only for prompt and graph work):
+Agent on your laptop (only for prompt and rule work):
 
 ```bash
 docker compose up -d postgres redis back
@@ -118,7 +118,7 @@ python -m server
 Warning: this mode does not run the full loop.
 - The gRPC ports 50051 and 50052 are not published to the host. Your laptop agent cannot call `ToolService`, so every tool call fails.
 - `back` runs in Docker and calls `agent:50052`. That name does not exist for a process on your laptop, so `back` cannot reach it either.
-- It is fine for testing the graph up to the point where a tool is needed.
+- It is fine for testing a Turn up to the point where a tool is needed. For full chats without `back`, use the evals (`python -m turn_evals.run`), which use a fake shop.
 - To make the loop work you must publish 50051 and route `back` to your laptop. Do this only in a local `docker-compose.override.yml` that you never commit, and never publish these ports on a server. This setup is not tested in the repo.
 
 There are three env files and they are not the same:
@@ -151,7 +151,7 @@ These are real. Read [PROJECT_REPORT.md](PROJECT_REPORT.md) before you deploy an
 - Two routes have no login: `/orders/simulate-order` and `/messages/fake-messages`.
 - The WhatsApp webhook signature check is off in development mode.
 - Compose publishes Postgres, Redis, Prisma Studio and the OpenWA admin API to the host.
-- `back` runs `prisma db push` at every start. It drops any table in the `public` schema that is not in the Prisma schema. Keep other tables in their own schema. The agent keeps its notes in the schema `agent`.
+- `back` runs `prisma db push` at every start. It drops any table in the `public` schema that is not in the Prisma schema. Keep other tables in their own schema. The agent keeps its tables (`sessions`, `turn_results`) in the schema `agent`.
 
 ## 9. What to read next
 

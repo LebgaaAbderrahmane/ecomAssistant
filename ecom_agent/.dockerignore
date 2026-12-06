@@ -13,9 +13,7 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 
-# Docs / generated assets not needed at runtime
-graph.mmd
-graph.png
+# Docs not needed at runtime
 *.md
 
 # Tests are not needed in the image

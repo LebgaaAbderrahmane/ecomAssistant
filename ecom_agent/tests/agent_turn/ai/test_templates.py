@@ -1,0 +1,116 @@
+from decimal import Decimal
+from typing import get_args
+
+import pytest
+
+from turn.ai.prompts.phrase import phrase_prompt
+from turn.ai.prompts.templates import human_will_reply, template_reply, template_text
+from turn.core.reply import (
+    AnswerCodFirst, AskDeliveryPlace, AskNewOrder, DeliveryCost, DeliveryUnknown, DraftClosed, NoOrder, OrderStatusInfo,
+    AnythingElse, AskCodConfirm, AskWhatToChange, CannotChangeProduct, Goodbye, OrderChanged, ProductUnavailable,
+    Summary, TooLateToChange,
+    UnknownCommune, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
+    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
+)
+from turn.core.session import CartItem, DeliveryAddress, Product
+from turn.core.understood import Language
+
+NIKE = Product(id="p1", name="Nike Air Max", price=12000, currency="DZD", stock_status="in_stock")
+WATCH = Product(id="p2", name="Montre Casio", price=3500, currency="DZD", stock_status="in_stock")
+
+ONE_OF_EACH = {
+    ProductList: ProductList(query="Nike", products=[NIKE]),
+    NoMatch: NoMatch(query="iPhone"),
+    AskProduct: AskProduct(),
+    AskCodConfirm: AskCodConfirm(),
+    AskKeepOrder: AskKeepOrder(),
+    OrderConfirmed: OrderConfirmed(product_name="Nike Air Max"),
+    OrderCancelled: OrderCancelled(product_name="Nike Air Max"),
+    OneMoment: OneMoment(),
+    AskWhich: AskWhich(products=[NIKE, WATCH]),
+    CartChanged: CartChanged(cart=[CartItem(product=NIKE, quantity=2)]),
+    OfferReplace: OfferReplace(current=NIKE, new=WATCH),
+    AskWilaya: AskWilaya(),
+    AskCommune: AskCommune(wilaya="Oran"),
+    AskStreet: AskStreet(),
+    Summary: Summary(
+        cart=[CartItem(product=NIKE, quantity=2)], items_total=Decimal("24000.5"),
+        delivery_address=DeliveryAddress(wilaya="Oran", commune="Es Senia", street="cité 200 logements"),
+    ),
+    AskWhatToChange: AskWhatToChange(),
+    UnknownCommune: UnknownCommune(commune="Arzew", wilaya="Oran"),
+    OrderChanged: OrderChanged(
+        cart=[CartItem(product=NIKE, quantity=3)], quantity=3, delivery_address=None,
+    ),
+    TooLateToChange: TooLateToChange(),
+    CannotChangeProduct: CannotChangeProduct(),
+    AnythingElse: AnythingElse(),
+    Goodbye: Goodbye(),
+    ProductUnavailable: ProductUnavailable(product_name="Nike Air Max"),
+    QuantityTooHigh: QuantityTooHigh(max_quantity=20),
+    DeliveryCost: DeliveryCost(wilaya="Alger", cost=Decimal("400")),
+    AskDeliveryPlace: AskDeliveryPlace(),
+    AnswerCodFirst: AnswerCodFirst(keep=False),
+    DeliveryUnknown: DeliveryUnknown(place="Tizi Ouzou"),
+    OrderStatusInfo: OrderStatusInfo(status="SHIPPED", product_name="Nike Air Max", quantity=2, tracking_number="TRK1"),
+    NoOrder: NoOrder(),
+    DraftClosed: DraftClosed(),
+    AskNewOrder: AskNewOrder(new_product="montre", current_product="Nike Air Max"),
+}
+
+
+def test_the_keep_question_of_answer_cod_first_has_its_own_text():
+    for language in get_args(Language):
+        assert template_reply(AnswerCodFirst(keep=True), language) != template_reply(AnswerCodFirst(keep=False), language)
+
+
+def test_every_reply_kind_has_a_sample():
+    assert set(ONE_OF_EACH) == set(get_args(Reply))
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+@pytest.mark.parametrize("reply", ONE_OF_EACH.values(), ids=lambda r: r.kind)
+def test_every_reply_kind_has_a_text_in_every_language(reply, language):
+    assert template_reply(reply, language).strip()
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_escalation_text_exists_in_every_language(language):
+    assert human_will_reply(language).strip()
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_an_empty_cart_has_a_text_in_every_language(language):
+    assert template_reply(CartChanged(cart=[]), language).strip()
+
+
+def test_the_cart_text_shows_quantity_and_line_total():
+    text = template_reply(CartChanged(cart=[CartItem(product=NIKE, quantity=2)]), "french")
+
+    assert "2 x Nike Air Max: 24000 DZD" in text
+
+
+def test_the_replace_offer_names_both_products():
+    text = template_reply(OfferReplace(current=NIKE, new=WATCH), "derdja_latin")
+
+    assert "Nike Air Max" in text
+    assert "Montre Casio" in text
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_the_quantity_text_names_the_max(language):
+    assert "20" in template_reply(QuantityTooHigh(max_quantity=20), language)
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_the_address_texts_name_every_piece(language):
+    summary = template_reply(ONE_OF_EACH[Summary], language)
+
+    assert all(piece in summary for piece in ("Oran", "Es Senia", "cité 200 logements", "24000.50", "2 x Nike"))
+    assert "Oran" in template_reply(ONE_OF_EACH[AskCommune], language)
+
+
+def test_llm2_gets_the_template_text_as_its_draft():
+    replies = [ONE_OF_EACH[Summary]]
+    prompt = phrase_prompt(replies, "french")
+    assert template_text(replies, "french") in prompt and '"kind":"summary"' in prompt

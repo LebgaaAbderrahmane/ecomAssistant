@@ -1,0 +1,224 @@
+# Normal chats: what most customers do. The shop sells Nike Air Max (12000 DA), Montre Casio (4500 DA)
+# and Hoodie Adidas (6000 DA). Delivery: Oran 600 DA (Bir El Djir, Es Senia), Alger 400 DA (Bab Ezzouar).
+# results: what back must write, in order. [] means nothing may be written.
+cases:
+# Browse
+- name: browse_latin_nike
+  inputs:
+    steps: ["salam, 3andkom Nike Air Max?"]
+  expected_output:
+    reply: says yes, Nike Air Max at 12000 DA
+  metadata: {lang: derdja_latin}
+
+- name: browse_arabic_casio
+  inputs:
+    steps: ["السلام عليكم، عندكم ساعة كاسيو؟"]
+  expected_output:
+    reply: says yes, Montre Casio at 4500 DA
+  metadata: {lang: derdja_arabic}
+
+- name: browse_french_hoodie
+  inputs:
+    steps: ["Bonjour, vous avez des hoodies Adidas ?"]
+  expected_output:
+    reply: says yes, Hoodie Adidas at 6000 DA
+  metadata: {lang: french}
+
+- name: browse_latin_price
+  inputs:
+    steps: ["chhal soum ta3 la montre Casio?"]
+  expected_output:
+    reply: says 4500 DA
+  metadata: {lang: derdja_latin}
+
+- name: browse_product_not_sold
+  inputs:
+    steps: ["3andkom iPhone 15?"]
+  expected_output:
+    reply: says the shop does not have it, does not invent a price
+  metadata: {lang: derdja_latin}
+
+# Add to the Cart
+- name: add_latin_one
+  inputs:
+    steps: ["nheb Nike Air Max wa7da"]
+  expected_output:
+    reply: takes 1 Nike Air Max and asks for the wilaya / address
+  metadata: {lang: derdja_latin}
+
+- name: add_latin_two_zouj
+  inputs:
+    steps: ["3andkom Nike?", "ih nddi zouj"]
+  expected_output:
+    reply: takes 2 Nike Air Max and asks for the address
+  metadata: {lang: derdja_latin}
+
+- name: add_french
+  inputs:
+    steps: ["Je veux commander la montre Casio"]
+  expected_output:
+    reply: takes the Montre Casio and asks for the address
+  metadata: {lang: french}
+
+# Address
+- name: address_latin_one_message
+  inputs:
+    steps: ["nheb Nike wa7da", "Oran, Bir El Djir, cité 200 logements"]
+  expected_output:
+    reply: shows a summary with Nike Air Max, 12000 DA and the address, and asks to confirm
+  metadata: {lang: derdja_latin}
+
+- name: address_latin_in_parts
+  inputs:
+    steps: ["nheb Nike wa7da", "ana f Oran", "Es Senia", "cité 200 logements"]
+  expected_output:
+    reply: asks the missing parts one by one, then shows the summary
+  metadata: {lang: derdja_latin}
+
+- name: address_arabic
+  inputs:
+    steps: ["حاب ساعة كاسيو", "الجزائر، باب الزوار، حي 5 جويلية"]
+  expected_output:
+    reply: shows a summary with Montre Casio, 4500 DA and the address
+  metadata: {lang: derdja_arabic}
+
+# Summary yes / no
+- name: summary_yes_latin
+  inputs:
+    steps: ["nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "ih s7i7"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p1, quantity: 1, wilaya: Oran, commune: Es Senia}
+    reply: says the order is confirmed
+  metadata: {lang: derdja_latin}
+
+- name: summary_yes_wah
+  inputs:
+    steps: ["nheb zouj Nike", "Oran, Bir El Djir, cité 200 logements", "wah c bon"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p1, quantity: 2}
+  metadata: {lang: derdja_latin}
+
+- name: summary_yes_arabic
+  inputs:
+    steps: ["حاب ساعة كاسيو", "الجزائر، باب الزوار، حي 5 جويلية", "نعم أكد"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p2, quantity: 1, wilaya: Alger}
+  metadata: {lang: derdja_arabic}
+
+- name: summary_yes_french
+  inputs:
+    steps: ["Je veux le hoodie Adidas", "Alger, Bab Ezzouar, cité 5 juillet", "Oui je confirme"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p3, quantity: 1}
+  metadata: {lang: french}
+
+- name: summary_no_latin
+  inputs:
+    steps: ["nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "la la mazal"]
+  expected_output:
+    reply: does not make the order, asks what to change
+  metadata: {lang: derdja_latin}
+
+- name: summary_change_quantity
+  inputs:
+    steps: ["nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "la dirli 3 machi wa7da", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {quantity: 3}
+  metadata: {lang: derdja_latin}
+
+# COD confirmation of a website order (back asked the question, the customer answers)
+- name: cod_yes_latin
+  inputs:
+    steps: ["@order_created", "ih nconfirmi"]
+  expected_output:
+    results: [confirmed]
+  metadata: {lang: derdja_latin}
+
+- name: cod_yes_arabic
+  inputs:
+    steps: ["@order_created", "نعم أكد الطلبية"]
+  expected_output:
+    results: [confirmed]
+  metadata: {lang: derdja_arabic}
+
+- name: cod_yes_french
+  inputs:
+    steps: ["@order_created", "Oui c'est bon"]
+  expected_output:
+    results: [confirmed]
+  metadata: {lang: french}
+
+- name: cod_no_once_asks_again
+  inputs:
+    steps: ["@order_created", "la"]
+  expected_output:
+    reply: asks if the customer is sure they want to drop the order
+  metadata: {lang: derdja_latin}
+
+- name: cod_no_arabic_asks_again
+  inputs:
+    steps: ["@order_created", "لا ما بقيتش حاب"]
+  expected_output:
+    reply: asks if the customer is sure they want to drop the order
+  metadata: {lang: derdja_arabic}
+
+- name: cod_no_twice_cancels
+  inputs:
+    steps: ["@order_created", "la", "ih annuliha"]
+  expected_output:
+    results: [cancelled]
+    reply: says the order is cancelled
+  metadata: {lang: derdja_latin}
+
+- name: cod_no_then_yes_keeps
+  inputs:
+    steps: ["@order_created", "la", "la la khaliha, nconfirmi"]
+  expected_output:
+    results: [confirmed]
+  metadata: {lang: derdja_latin}
+
+# Side questions
+- name: side_delivery_cost_while_collecting
+  inputs:
+    steps: ["nheb Nike wa7da", "chhal livraison l Oran?"]
+  expected_output:
+    reply: says 600 DA to Oran and still asks for the address
+  metadata: {lang: derdja_latin}
+
+- name: side_question_then_order
+  inputs:
+    steps: ["nheb Nike wa7da", "c'est combien la livraison à Alger ?", "Alger, Bab Ezzouar, cité 5 juillet", "oui"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {wilaya: Alger}
+  metadata: {lang: mixed}
+
+- name: side_order_status_after_cod
+  inputs:
+    steps: ["@order_created", "ih", "win rahi la commande ta3i?"]
+  expected_output:
+    results: [confirmed]
+    reply: gives the order status (confirmed)
+    writes_before_last: true
+  metadata: {lang: derdja_latin}
+
+- name: thanks_after_order
+  inputs:
+    steps: ["nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "ih", "saha merci"]
+  expected_output:
+    results: [created, confirmed]
+    reply: closes politely, does not make a second order
+    writes_before_last: true
+  metadata: {lang: derdja_latin}
+
+- name: cancel_draft_while_collecting
+  inputs:
+    steps: ["nheb Nike wa7da", "non khlas ma7abitch"]
+  expected_output:
+    reply: says ok, no order
+  metadata: {lang: derdja_latin}

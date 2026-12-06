@@ -1,0 +1,182 @@
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel
+
+from turn.core.session import CartItem, DeliveryAddress, Product
+
+
+class ProductList(BaseModel):
+    kind: Literal["product_list"] = "product_list"
+    query: str
+    products: list[Product]
+
+
+class NoMatch(BaseModel):
+    kind: Literal["no_match"] = "no_match"
+    query: str
+
+
+class AskProduct(BaseModel):
+    kind: Literal["ask_product"] = "ask_product"
+
+
+class AskCodConfirm(BaseModel):
+    kind: Literal["ask_cod_confirm"] = "ask_cod_confirm"
+
+
+class AskKeepOrder(BaseModel):
+    kind: Literal["ask_keep_order"] = "ask_keep_order"
+
+
+class OrderConfirmed(BaseModel):
+    kind: Literal["order_confirmed"] = "order_confirmed"
+    product_name: str | None
+
+
+class OrderCancelled(BaseModel):
+    kind: Literal["order_cancelled"] = "order_cancelled"
+    product_name: str | None
+
+
+class OneMoment(BaseModel):
+    """Always the fixed text, never phrased by LLM 2."""
+
+    kind: Literal["one_moment"] = "one_moment"
+
+
+class CartChanged(BaseModel):
+    kind: Literal["cart_changed"] = "cart_changed"
+    cart: list[CartItem]
+
+
+class AskWhich(BaseModel):
+    kind: Literal["ask_which"] = "ask_which"
+    products: list[Product]
+
+
+class OfferReplace(BaseModel):
+    kind: Literal["offer_replace"] = "offer_replace"
+    current: Product
+    new: Product
+
+
+class AskWilaya(BaseModel):
+    kind: Literal["ask_wilaya"] = "ask_wilaya"
+
+
+class AskCommune(BaseModel):
+    kind: Literal["ask_commune"] = "ask_commune"
+    wilaya: str
+
+
+class UnknownCommune(BaseModel):
+    kind: Literal["unknown_commune"] = "unknown_commune"
+    commune: str
+    wilaya: str
+
+
+class AskStreet(BaseModel):
+    kind: Literal["ask_street"] = "ask_street"
+
+
+class Summary(BaseModel):
+    """Delivery cost is not in items_total."""
+
+    kind: Literal["summary"] = "summary"
+    cart: list[CartItem]
+    items_total: Decimal
+    delivery_address: DeliveryAddress
+
+
+class AskWhatToChange(BaseModel):
+    kind: Literal["ask_what_to_change"] = "ask_what_to_change"
+
+
+class OrderChanged(BaseModel):
+    """cart is the order now; quantity and delivery_address are what changed."""
+
+    kind: Literal["order_changed"] = "order_changed"
+    cart: list[CartItem]
+    quantity: int | None
+    delivery_address: DeliveryAddress | None
+
+
+class TooLateToChange(BaseModel):
+    kind: Literal["too_late_to_change"] = "too_late_to_change"
+
+
+class CannotChangeProduct(BaseModel):
+    kind: Literal["cannot_change_product"] = "cannot_change_product"
+
+
+class AnythingElse(BaseModel):
+    kind: Literal["anything_else"] = "anything_else"
+
+
+class Goodbye(BaseModel):
+    kind: Literal["goodbye"] = "goodbye"
+
+
+class ProductUnavailable(BaseModel):
+    kind: Literal["product_unavailable"] = "product_unavailable"
+    product_name: str
+
+
+class QuantityTooHigh(BaseModel):
+    kind: Literal["quantity_too_high"] = "quantity_too_high"
+    max_quantity: int
+
+
+class DeliveryCost(BaseModel):
+    kind: Literal["delivery_cost"] = "delivery_cost"
+    wilaya: str
+    cost: Decimal
+    currency: str = "DZD"
+
+
+class AnswerCodFirst(BaseModel):
+    """keep: the "are you sure?" question is open, else "do you confirm?"."""
+
+    kind: Literal["answer_cod_first"] = "answer_cod_first"
+    keep: bool
+
+
+class AskDeliveryPlace(BaseModel):
+    kind: Literal["ask_delivery_place"] = "ask_delivery_place"
+
+
+class DeliveryUnknown(BaseModel):
+    kind: Literal["delivery_unknown"] = "delivery_unknown"
+    place: str
+
+
+class OrderStatusInfo(BaseModel):
+    kind: Literal["order_status"] = "order_status"
+    status: str
+    product_name: str
+    quantity: int
+    tracking_number: str | None
+
+
+class NoOrder(BaseModel):
+    kind: Literal["no_order"] = "no_order"
+
+
+class DraftClosed(BaseModel):
+    kind: Literal["draft_closed"] = "draft_closed"
+
+
+class AskNewOrder(BaseModel):
+    kind: Literal["ask_new_order"] = "ask_new_order"
+    new_product: str | None
+    current_product: str
+
+
+Reply = (
+    ProductList | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
+    | AskWhich | CartChanged | OfferReplace | AskWilaya | AskCommune | AskStreet
+    | UnknownCommune | Summary | AskWhatToChange | OrderChanged | TooLateToChange | CannotChangeProduct | AnythingElse
+    | Goodbye | ProductUnavailable | QuantityTooHigh | OneMoment | DeliveryCost | AnswerCodFirst | AskDeliveryPlace | DeliveryUnknown | OrderStatusInfo
+    | NoOrder | DraftClosed | AskNewOrder
+)
