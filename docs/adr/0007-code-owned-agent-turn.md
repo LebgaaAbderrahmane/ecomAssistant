@@ -5,7 +5,7 @@ replaces: docs/specs/agent-turn.md
 
 # Code owns the agent turn
 
-The old agent is a LangGraph graph. LLM calls decide the state, pick the tools and fill their fields, so the same job runs in several calls and the order breaks in ways we can't test (commune = wilaya, a street number becomes the quantity, a side question replaces the order). We replace it with one plain Python function, `run_turn(TurnInput) -> TurnOutput`. Code owns the state and every write. The LLM only reads the message (LLM 1, "understand") and writes the reply (LLM 2, "phrase"). That is 0 to 2 LLM calls per Turn.
+The old agent is a LangGraph graph. LLM calls decide the state, pick the tools and fill their fields, so the same job runs in several calls and the order breaks in ways we can't test (commune = wilaya, a street number becomes the quantity, a side question replaces the order). We replace it with one plain Python function, `run_turn(TurnInput) -> TurnOutput`. Code owns the state and every write. The LLM only reads the message (LLM 1, "understand") and writes the reply (LLM 2, "phrase"). That is 0 to 2 LLM calls per Turn. A fast Quick check (a decision model, spec #156) may run before LLM 1 and skip it for a plain yes, no or "a person".
 
 This ADR replaces `docs/specs/agent-turn.md`. The full design is in the owner's decision report.
 

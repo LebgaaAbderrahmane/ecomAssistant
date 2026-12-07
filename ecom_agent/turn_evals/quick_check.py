@@ -11,7 +11,8 @@ from pydantic_ai.models.google_decisions import GoogleDecisionsModel
 import config  # noqa: F401  loads ecom_agent/.env
 from turn.ai.models import QUICK_CHECK_MODEL
 from turn.ai.quick_check import QUICK_CHECK_SECONDS, quick_check
-from turn.core.quick_check import WRITE_ANSWER, quick_understood
+from turn.core.quick_check import MAX_EXTRA, WRITE_ANSWER, quick_understood
+from turn.core.understood import Understood
 from turn.core.session import ConfirmCodOrder, ConfirmSummary, KeepCodOrder, Session
 
 HERE = Path(__file__).parent
@@ -40,17 +41,17 @@ def main() -> None:
     print(f"\n{len(lines)} lines, {sum(times) / len(times):.2f}s per call, max {max(times):.2f}s")
     print(f"skipped LLM 1: {skipped}/{len(lines)}, wrong skips: {len(wrong)} {wrong}")
     for bar in (0.7, 0.8, 0.9, 0.95):
-        false_yes = [line["text"] for line, c in yes_lines if c.yes >= bar and c.extra <= 0.2 and c.cancel <= 0.2]
+        false_yes = [line["text"] for line, c in yes_lines if c.yes >= bar and c.extra <= MAX_EXTRA and c.cancel <= MAX_EXTRA]
         print(f"yes bar {bar}: false yes {len(false_yes)} {false_yes}" + (" <- used" if bar == WRITE_ANSWER else ""))
 
 
-def _said(heard) -> str:
+def _said(heard: Understood | None) -> str:
     if heard is None:
         return "LLM 1"
     return heard.answer or ("human" if heard.wants_human else "angry")
 
 
-def _wrong(heard, line: dict) -> bool:
+def _wrong(heard: Understood, line: dict) -> bool:
     """A skip is wrong when the line has more to read, or code heard a different answer or no person."""
     if line.get("extra"):
         return True
