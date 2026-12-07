@@ -104,7 +104,7 @@ def understand_prompt(text: str, session: Session) -> str:
     if saved.wilaya or saved.commune or saved.street:
         place = [f"{name}: {value}" for name, value in saved if value]
         parts.append("Saved delivery address:\n" + "\n".join(place))
-    question = _last_question(session)
+    question = last_question(session)
     if question:
         parts.append(f"Our last question:\n{question}")
     if session.asked_delivery_place:
@@ -121,7 +121,7 @@ def understand_prompt(text: str, session: Session) -> str:
     return "\n\n".join(parts)
 
 
-def _last_question(session: Session) -> str | None:
+def last_question(session: Session) -> str | None:
     match session.open_question:
         case None:
             return None

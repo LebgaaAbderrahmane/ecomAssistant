@@ -31,6 +31,7 @@ How the system works is in [architecture.md](architecture.md).
 
 - [x] **Rebuild the agent as a code-owned workflow.** Code owns the order and every write; the LLM only reads the message and writes the reply. The old LangGraph agent is deleted. See ADR 0007 and issue #124 (#138).
 - [x] **Detect an angry customer or a request for a human.** The agent hands over at once, with the reason.
+- [x] **Quick check.** A fast decision model reads plain yes, no and "I want a human" before LLM 1, so simple messages skip an LLM call (15 of 59 in the evals). Why and later uses: [specs/quick-check.md](specs/quick-check.md) (#156).
 
 ### Next
 

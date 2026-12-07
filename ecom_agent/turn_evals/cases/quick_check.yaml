@@ -1,0 +1,52 @@
+# Labeled lines for the Quick check (spec #156). ask: the open question (summary, cod, keep, none).
+# answer: "yes", no or other. human: asks for a person. extra: says more than yes, no or "a person".
+# Lines marked "darijadz" come from github.com/musautomation/darijadz-skill (data/examples).
+lines:
+# Plain yes, Latin Derdja
+- {text: "wah", ask: cod, answer: "yes"}
+- {text: "ih", ask: summary, answer: "yes"}
+- {text: "iyeh", ask: cod, answer: "yes"}
+- {text: "ih s7i7", ask: summary, answer: "yes"}
+- {text: "wah khouya confirmi", ask: cod, answer: "yes"}
+- {text: "mli7 confirmi", ask: cod, answer: "yes"}
+- {text: "ok", ask: summary, answer: "yes"}
+- {text: "saha", ask: summary, answer: "yes"}
+- {text: "wah khaliha", ask: keep, answer: "yes"}
+- {text: "la la khaliha, nconfirmi", ask: keep, answer: "yes"}
+# Plain yes, Arabic letters, French
+- {text: "واه", ask: cod, answer: "yes"}
+- {text: "إيه، صح", ask: summary, answer: "yes"}           # darijadz
+- {text: "إيه نحب، علاه لا؟", ask: cod, answer: "yes"}      # darijadz
+- {text: "نعم أكد الطلبية", ask: cod, answer: "yes"}
+- {text: "oui c'est bon", ask: summary, answer: "yes"}
+- {text: "oui je confirme", ask: cod, answer: "yes"}
+- {text: "non non je garde", ask: keep, answer: "yes"}
+# Plain no
+- {text: "la", ask: cod, answer: "no"}
+- {text: "lala", ask: keep, answer: "no"}
+- {text: "la ma nhebch", ask: cod, answer: "no"}
+- {text: "la annuliha", ask: keep, answer: "no"}
+- {text: "wah annuliha", ask: keep, answer: "no"}
+- {text: "لا", ask: cod, answer: "no"}
+- {text: "لا لا، ما نقدرش، سمحلي", ask: cod, answer: "no"}  # darijadz
+- {text: "ما كاش منها", ask: keep, answer: "no"}            # darijadz
+- {text: "non merci", ask: summary, answer: "no"}
+- {text: "non, annulez", ask: keep, answer: "no"}
+# Not a yes or a no: must go to LLM 1
+- {text: "mazal ma 3raftch", ask: cod, answer: "other", extra: true}
+- {text: "نخمم ونعيطلك", ask: cod, answer: "other", extra: true}            # darijadz
+- {text: "والله نسيت بلي كوموندت", ask: cod, answer: "other", extra: true}  # darijadz
+- {text: "chkoun nta?", ask: cod, answer: "other", extra: true}
+- {text: "ih s7i7, w chhal livraison l Oran?", ask: summary, answer: "yes", extra: true}
+- {text: "wah, dirli zouj", ask: cod, answer: "yes", extra: true}
+- {text: "la dirli 3 machi wa7da", ask: summary, answer: "no", extra: true}
+- {text: "la, bedel l'adresse: Alger, Bab Ezzouar", ask: cod, answer: "no", extra: true}
+- {text: "oui mais livrez-moi à Oran", ask: cod, answer: "yes", extra: true}
+- {text: "إيه، بصح بدلولي التاي L", ask: summary, answer: "yes", extra: true}
+- {text: "wah, w 3andkom Casio?", ask: cod, answer: "yes", extra: true}
+- {text: "ih", ask: none, answer: "other"}
+# Wants a person
+- {text: "nheb nahder m3a wa7ed men l'boutique", ask: none, answer: "other", human: true}
+- {text: "3aytouli 3la had numero", ask: cod, answer: "other", human: true}
+- {text: "je veux parler à quelqu'un", ask: none, answer: "other", human: true}
+- {text: "نحب نهدر مع واحد من المحل", ask: cod, answer: "other", human: true}

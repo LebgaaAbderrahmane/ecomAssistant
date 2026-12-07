@@ -5,16 +5,18 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import assert_never
+from typing import Literal, assert_never
 
 from pydantic_ai.models import Model
 
 from turn.ai.budget import BudgetSpent, TurnBudget, budgeted
-from turn.ai.models import default_models
+from turn.ai.models import default_models, default_quick_check_model
 from turn.ai.phrase import phrase
+from turn.ai.quick_check import QUICK_CHECK_SECONDS, quick_check
 from turn.ai.prompts.templates import human_will_reply, template_text
 from turn.ai.understand import understand
 from turn.core.address import ignore_street_numbers
+from turn.core.quick_check import quick_understood
 from turn.core.reply import Reply
 from turn.core.session import Session
 from turn.core.transition import (
@@ -70,13 +72,17 @@ class TurnOutput:
 
 @dataclass
 class TurnDeps:
-    """Models: the main one first, then the fallbacks. None: default_models()."""
+    """Models: the main one first, then the fallbacks. None: default_models().
+
+    quick_check_model: None turns the Quick check off; "default" uses default_quick_check_model().
+    """
 
     store: SessionStore
     tools: BackTools
     guard: TurnGuard
     understand_models: Sequence[Model] | None = None
     phrase_models: Sequence[Model] | None = None
+    quick_check_model: Model | Literal["default"] | None = None
     clock: Callable[[], float] = time.monotonic
 
 
@@ -125,6 +131,9 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
 def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: TurnBudget) -> Event:
     match turn.trigger:
         case Trigger.CUSTOMER_MESSAGE:
+            quick = _quick_understood(turn, session, deps, budget)
+            if quick:
+                return quick
             heard = understand(turn.text, session, budgeted(deps.understand_models or default_models(), budget))
             return ignore_street_numbers(heard, turn.text)
         case Trigger.ORDER_CREATED:
@@ -135,6 +144,20 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
             raise NotImplementedError(f"no rules for trigger {turn.trigger} yet")
         case _:
             assert_never(turn.trigger)
+
+
+def _quick_understood(turn: TurnInput, session: Session, deps: TurnDeps, budget: TurnBudget) -> Understood | None:
+    """Any failure means LLM 1 reads the message, so it never makes a Failed Turn."""
+    model = default_quick_check_model() if deps.quick_check_model == "default" else deps.quick_check_model
+    if model is None:
+        return None
+    try:
+        timeout = min(QUICK_CHECK_SECONDS, budget.seconds_left())
+        check = quick_check(turn.text, session, model, timeout)
+    except Exception:
+        logger.warning("Quick check failed for conversation=%s", turn.conversation_id, exc_info=True)
+        return None
+    return quick_understood(check, session)
 
 
 def _fail(

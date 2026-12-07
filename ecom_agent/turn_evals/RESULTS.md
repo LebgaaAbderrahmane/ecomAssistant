@@ -31,6 +31,26 @@ It delivers to Oran (600 DA) and Alger (400 DA).
 
 The chats are in Derdja (Latin letters with 3/7/9), Derdja in Arabic letters, French, and mixed.
 
+## Rerun for the prompt fixes (2026-12-07, not finished)
+
+- Normal run: 10/29, but 19 fails were Gemini outages (503 "high demand" and connect timeouts), not the prompt. 0 orders made, confirmed or cancelled by mistake. Rerun when Gemini is stable.
+- `mixed_summary_yes_and_question` still ❌: the agent answers the delivery price but asks yes again. The fix did not work yet.
+- `mixed_cod_yes_and_question` ✅.
+
+## Quick check (2026-12-07, spec #156)
+
+Normal evals, Gemini, no judge, the same day, quick check off then on:
+
+| | off | on |
+|---|---|---|
+| cases passed | 22/29 | 25/29 |
+| false create / confirm / cancel | 0 / 0 / 0 | 0 / 0 / 0 |
+| LLM 1 calls for 59 customer messages | 59 | **44** |
+| seconds per customer message (avg) | 8.77 | 7.99 |
+
+All failures in both runs are Gemini outages (503, 429, timeouts), not the quick check. The times are high because of those outages.
+Labeled set alone (`python -m turn_evals.quick_check`): 22 of 43 lines skip LLM 1, 0 wrong skips, 0 false yes, about 0.4 s a call.
+
 ## Results (2026-12-06)
 
 | | Gemini (`gemini-3.1-flash-lite`) | Groq (`gpt-oss-120b`) |
