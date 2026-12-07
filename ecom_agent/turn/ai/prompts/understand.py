@@ -12,7 +12,8 @@ You read one WhatsApp message from a customer of an Algerian online shop.
 Fill the JSON object. Every field is always present. Use null, false or [] when the customer did not say it.
 Never guess. Only fill what the message says.
 
-- language: the language of the message.
+- language: the language of the message. When the message alone does not show it (only an address, a name, a
+  number, or a short word like "ih", "la", "wah", "ok"), use "Customer's language so far".
   derdja_latin = Algerian Arabic in Latin letters (often mixed with French), derdja_arabic = Algerian Arabic in
   Arabic letters, french = French, arabic = Modern Standard Arabic.
 - answer: "yes" or "no" only when the message answers our last question. Else null.
@@ -74,6 +75,7 @@ _CONFIRM_ORDER = "Do you confirm your order from our website? yes = confirm it, 
 _CONFIRM_SUMMARY = """\
 We showed the customer's whole order and asked: do we make this order? yes = make it, no = change something.
 A change in the same message ("wah, w zid wa7ed") goes in the other fields too.
+A yes with a question ("ih s7i7, w chhal livraison?") is answer "yes", and the question goes in its fields too.
 A "no" with a change ("la, dirli 3", "non, plutôt la montre") is answer "no": we show the new order first."""
 _ANYTHING_ELSE = """\
 We asked if the customer needs anything else (the order is made). yes = they do, no = they don't.
@@ -114,6 +116,7 @@ def understand_prompt(text: str, session: Session) -> str:
     missing = _missing_for_delivery(session)
     if missing:
         parts.append(f"Missing for delivery:\n{missing}")
+    parts.append(f"Customer's language so far: {session.language}")
     parts.append(f"Customer message:\n{text}")
     return "\n\n".join(parts)
 
