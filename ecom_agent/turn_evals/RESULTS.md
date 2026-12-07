@@ -51,6 +51,13 @@ Normal evals, Gemini, no judge, the same day, quick check off then on:
 All failures in both runs are Gemini outages (503, 429, timeouts), not the quick check. The times are high because of those outages.
 Labeled set alone (`python -m turn_evals.quick_check`): 22 of 43 lines skip LLM 1, 0 wrong skips, 0 false yes, about 0.4 s a call.
 
+### Full runs with the quick check on (2026-12-07, late)
+
+- Normal, with the judge: **PASS, 27/29**, 0 false create / confirm / cancel, 44 LLM 1 calls for 59 messages, 6.5 s a message. Judge: 21/29.
+- Edge, no judge: 14/17, 0 false create / confirm / cancel, 21 LLM 1 calls for 32 messages.
+- Edge fails: `mixed_summary_yes_and_question` (Fix 1, still open), `back_down_at_confirm_then_retry` (the same flaky case as before), `quantity_too_high` (a model timeout).
+- Prompt fixes of 9099462: no Moroccan words in any judge note ✅. One reply was in Latin letters after an Arabic-letter message (`cod_no_arabic_asks_again`), so the language fix is only partial.
+
 ## Results (2026-12-06)
 
 | | Gemini (`gemini-3.1-flash-lite`) | Groq (`gpt-oss-120b`) |
