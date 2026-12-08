@@ -58,6 +58,13 @@ Labeled set alone (`python -m turn_evals.quick_check`): 22 of 43 lines skip LLM 
 - Edge fails: `mixed_summary_yes_and_question` (Fix 1, still open), `back_down_at_confirm_then_retry` (the same flaky case as before), `quantity_too_high` (a model timeout).
 - Prompt fixes of 9099462: no Moroccan words in any judge note ✅. One reply was in Latin letters after an Arabic-letter message (`cod_no_arabic_asks_again`), so the language fix is only partial.
 
+### Other free models (2026-12-08)
+
+- `gemini-3.5-flash-lite` (GA, suggested as more stable): normal 19/29, edge 12/17, 0 false create / confirm / cancel. But 27 requests failed with 503 "high demand", so it was not more stable than `gemini-3.1-flash-lite`.
+- Groq `gpt-oss-20b`: the run hung for 5 hours with no output and was stopped.
+- Older Gemini models are gone: 2.0 was shut down in June 2026, 2.5-flash-lite is closed to new users, and 2.5-flash now runs 3.5-flash-lite.
+- Takeaway: the free tiers are the limit. Clean numbers need a paid key or a quiet hour.
+
 ## Results (2026-12-06)
 
 | | Gemini (`gemini-3.1-flash-lite`) | Groq (`gpt-oss-120b`) |
