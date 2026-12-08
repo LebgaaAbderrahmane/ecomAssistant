@@ -31,6 +31,40 @@ It delivers to Oran (600 DA) and Alger (400 DA).
 
 The chats are in Derdja (Latin letters with 3/7/9), Derdja in Arabic letters, French, and mixed.
 
+## Rerun for the prompt fixes (2026-12-07, not finished)
+
+- Normal run: 10/29, but 19 fails were Gemini outages (503 "high demand" and connect timeouts), not the prompt. 0 orders made, confirmed or cancelled by mistake. Rerun when Gemini is stable.
+- `mixed_summary_yes_and_question` still ❌: the agent answers the delivery price but asks yes again. The fix did not work yet.
+- `mixed_cod_yes_and_question` ✅.
+
+## Quick check (2026-12-07, spec #156)
+
+Normal evals, Gemini, no judge, the same day, quick check off then on:
+
+| | off | on |
+|---|---|---|
+| cases passed | 22/29 | 25/29 |
+| false create / confirm / cancel | 0 / 0 / 0 | 0 / 0 / 0 |
+| LLM 1 calls for 59 customer messages | 59 | **44** |
+| seconds per customer message (avg) | 8.77 | 7.99 |
+
+All failures in both runs are Gemini outages (503, 429, timeouts), not the quick check. The times are high because of those outages.
+Labeled set alone (`python -m turn_evals.quick_check`): 22 of 43 lines skip LLM 1, 0 wrong skips, 0 false yes, about 0.4 s a call.
+
+### Full runs with the quick check on (2026-12-07, late)
+
+- Normal, with the judge: **PASS, 27/29**, 0 false create / confirm / cancel, 44 LLM 1 calls for 59 messages, 6.5 s a message. Judge: 21/29.
+- Edge, no judge: 14/17, 0 false create / confirm / cancel, 21 LLM 1 calls for 32 messages.
+- Edge fails: `mixed_summary_yes_and_question` (Fix 1, still open), `back_down_at_confirm_then_retry` (the same flaky case as before), `quantity_too_high` (a model timeout).
+- Prompt fixes of 9099462: no Moroccan words in any judge note ✅. One reply was in Latin letters after an Arabic-letter message (`cod_no_arabic_asks_again`), so the language fix is only partial.
+
+### Other free models (2026-12-08)
+
+- `gemini-3.5-flash-lite` (GA, suggested as more stable): normal 19/29, edge 12/17, 0 false create / confirm / cancel. But 27 requests failed with 503 "high demand", so it was not more stable than `gemini-3.1-flash-lite`.
+- Groq `gpt-oss-20b`: the run hung for 5 hours with no output and was stopped.
+- Older Gemini models are gone: 2.0 was shut down in June 2026, 2.5-flash-lite is closed to new users, and 2.5-flash now runs 3.5-flash-lite.
+- Takeaway: the free tiers are the limit. Clean numbers need a paid key or a quiet hour.
+
 ## Results (2026-12-06)
 
 | | Gemini (`gemini-3.1-flash-lite`) | Groq (`gpt-oss-120b`) |

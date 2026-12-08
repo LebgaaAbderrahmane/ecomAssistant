@@ -7,11 +7,15 @@ from collections.abc import Callable
 
 import anyio
 from pydantic import BaseModel
-from pydantic_ai.models import Model
+from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.models.google import GoogleModel
+from pydantic_ai.models.google_decisions import GoogleDecisionsModel
 from pydantic_ai.models.groq import GroqModel
+from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.settings import ModelSettings
 
-from turn.ai.models import GEMINI_MODEL, GROQ_MODEL
+from turn.ai.models import GEMINI_MODEL, GROQ_MODEL, QUICK_CHECK_MODEL
 from turn.infra.back import BackTools
 from turn.infra.session_store import InMemorySessionStore
 from turn.run import Trigger, TurnDeps, TurnInput, run_turn
@@ -23,12 +27,15 @@ MODELS: dict[str, Callable[[], Model]] = {
     "groq": lambda: GroqModel(GROQ_MODEL),
     # Other free models, tried in the evals only. The agent itself still uses turn/ai/models.py.
     # Pydantic AI does not know it yet, so it borrows gpt-oss's profile to get strict JSON output on Groq.
+    # Since 2026-12-01 Google sends gemini-2.5-flash calls to gemini-3.5-flash-lite.
     "gemini25": lambda: GoogleModel("gemini-2.5-flash"),
+    # GA since July 2026: fewer 503s than the newer flash-lite models in our runs.
+    "gemini35lite": lambda: GoogleModel("gemini-3.5-flash-lite"),
     "qwen": lambda: GroqModel("qwen/qwen3.8-27b", profile=GroqModel(GROQ_MODEL).profile),
 }
 
 # Free tiers: Gemini allows 15 requests a minute, Groq 8000 tokens a minute (about 4 requests).
-REQUESTS_PER_MINUTE = {"gemini": 13, "groq": 4, "gemini25": 8, "qwen": 4}
+REQUESTS_PER_MINUTE = {"gemini": 13, "groq": 4, "gemini25": 8, "gemini35lite": 13, "qwen": 4}
 # understand + phrase. An output retry is a third call, so the limits above keep a margin.
 CALLS_PER_TURN = 2
 
@@ -94,6 +101,7 @@ class Turn(BaseModel):
     customer: str
     agent: str | None
     wrote: list[str] = []
+    seconds: float = 0.0
 
 
 class ChatResult(BaseModel):
@@ -102,27 +110,42 @@ class ChatResult(BaseModel):
     escalated: bool
     failed_turns: int
     created: dict | None
+    llm1_calls: int = 0
 
 
-def make_task(model_name: str):
+class _Counted(WrapperModel):
+    """Counts LLM 1 requests, to see how many the Quick check saves."""
+
+    calls = 0
+
+    async def request(
+        self, messages: list[ModelMessage], model_settings: ModelSettings | None, parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        self.calls += 1
+        return await self.wrapped.request(messages, model_settings, parameters)
+
+
+def make_task(model_name: str, quick_check: bool = False):
     async def run_chat(chat: Chat) -> ChatResult:
         # run_turn is sync and runs its own event loop, so each chat gets a thread.
-        return await anyio.to_thread.run_sync(_run_chat, chat, model_name)
+        return await anyio.to_thread.run_sync(_run_chat, chat, model_name, quick_check)
 
     return run_chat
 
 
-def _run_chat(chat: Chat, model_name: str) -> ChatResult:
+def _run_chat(chat: Chat, model_name: str, quick_check: bool) -> ChatResult:
     # Built in this thread: an HTTP client belongs to the event loop that made it.
     model = MODELS[model_name]()
+    llm1 = _Counted(model)
     shop = FakeShop(gone=set(chat.shop.gone), out_of_stock=set(chat.shop.out_of_stock), down=set(chat.shop.down))
     store = InMemorySessionStore()
     deps = TurnDeps(
         store=store,
         tools=BackTools(call_tool=shop.fake_call_tool, get_context=shop.fake_get_context),
         guard=TurnGuard(),
-        understand_models=[model],
+        understand_models=[llm1],
         phrase_models=[model],
+        quick_check_model=GoogleDecisionsModel(QUICK_CHECK_MODEL) if quick_check else None,
     )
     conversation_id = uuid.uuid4().hex
     turns: list[Turn] = []
@@ -137,15 +160,19 @@ def _run_chat(chat: Chat, model_name: str) -> ChatResult:
             _limits[model_name].wait(CALLS_PER_TURN)
         before = store.load(conversation_id).failed_turns
         written = len(shop.done)
+        start = time.monotonic()
         out = run_turn(TurnInput(
             conversation_id=conversation_id, message_id="" if text == "" else uuid.uuid4().hex,
             merchant_id="shop1", customer_id="cust1", text=text, trigger=trigger,
         ), deps)
         failed_turns += store.load(conversation_id).failed_turns > before
         escalated = escalated or out.escalation is not None
-        turns.append(Turn(customer=step, agent=out.reply, wrote=shop.done[written:]))
+        turns.append(Turn(customer=step, agent=out.reply, wrote=shop.done[written:], seconds=time.monotonic() - start))
     created = next((o for o in reversed(shop.orders.values()) if o.get("key")), None)
-    return ChatResult(turns=turns, results=shop.done, escalated=escalated, failed_turns=failed_turns, created=created)
+    return ChatResult(
+        turns=turns, results=shop.done, escalated=escalated, failed_turns=failed_turns, created=created,
+        llm1_calls=llm1.calls,
+    )
 
 
 def _merchant_step(step: str, shop: FakeShop, setup: Shop) -> bool:

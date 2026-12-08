@@ -190,7 +190,9 @@ def _build_agent_service() -> AgentService:
     if not database_url:
         raise RuntimeError("the agent needs DATABASE_URL: the Session is saved in Postgres")
     guard = TurnGuard(PostgresTurnResults(database_url), database_url, _lock_timeout())
-    return AgentService(TurnDeps(store=PostgresSessionStore(database_url), tools=BackTools(), guard=guard))
+    return AgentService(TurnDeps(
+        store=PostgresSessionStore(database_url), tools=BackTools(), guard=guard, quick_check_model="default",
+    ))
 
 
 def serve(addr: str = AGENT_GRPC_ADDR) -> None:

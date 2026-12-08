@@ -2,7 +2,7 @@ import json
 from itertools import count
 
 import anyio
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from turn.run import Trigger, TurnInput
@@ -89,3 +89,34 @@ def handback(conversation_id: str = "c1") -> TurnInput:
         conversation_id=conversation_id, message_id="", merchant_id="shop1", customer_id="cust1", text="",
         trigger=Trigger.HANDBACK,
     )
+
+
+class FakeQuickCheck:
+    """A FunctionModel that answers like the decision model: the output fields, and the yes/no/other odds in provider_details."""
+
+    def __init__(
+        self, *, yes: float = 0.0, no: float = 0.0, wants_human: float = 0.0, angry: float = 0.0, cancel: float = 0.0,
+        extra: float = 0.0,
+        error: Exception | None = None,
+    ) -> None:
+        self.odds = {"yes": yes, "no": no, "other": max(0.0, 1 - yes - no)}
+        self.fields = {"wants_human": wants_human, "angry": angry, "cancel": cancel, "extra": extra}
+        self.error = error
+        self.prompts: list[str] = []
+        self.timeouts: list[float | None] = []
+        self.model = FunctionModel(self._respond)
+
+    async def _respond(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        self.prompts.append(f"{info.instructions}\n" + "\n".join(str(getattr(p, "content", "")) for m in messages for p in m.parts))
+        self.timeouts.append((info.model_settings or {}).get("timeout"))
+        if self.error:
+            raise self.error
+        answer = max(self.odds, key=self.odds.__getitem__)
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name, {"answer": answer, **self.fields})],
+            provider_details={"probabilities": {"answer": self.odds}},
+        )
+
+
+def never_called() -> FakeLLM:
+    return FakeLLM(AssertionError("LLM 1 must not be called"))

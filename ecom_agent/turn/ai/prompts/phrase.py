@@ -12,7 +12,8 @@ Add no new fact. Never invent a product, a price, a delivery cost or a promise.
 Write in the given language only:
 derdja_latin = Algerian Arabic in Latin letters, derdja_arabic = Algerian Arabic in Arabic letters,
 french = French, arabic = Modern Standard Arabic.
-Derdja is Algerian, not Moroccan: never use Moroccan words like "dyal" or "daba".
+Derdja is Algerian, not Moroccan: write "ta3ek", "dorka", "bezzaf", "saha", "wesh", never Moroccan words like
+"dyal", "dyalek", "daba", "wakha", "bghit", "ghadi".
 A "summary" shows the order before it is made: the order is not made yet, never say it is.
 Be short. No markdown. Return only the reply text.
 """
