@@ -27,12 +27,15 @@ MODELS: dict[str, Callable[[], Model]] = {
     "groq": lambda: GroqModel(GROQ_MODEL),
     # Other free models, tried in the evals only. The agent itself still uses turn/ai/models.py.
     # Pydantic AI does not know it yet, so it borrows gpt-oss's profile to get strict JSON output on Groq.
+    # Since 2026-12-01 Google sends gemini-2.5-flash calls to gemini-3.5-flash-lite.
     "gemini25": lambda: GoogleModel("gemini-2.5-flash"),
+    # GA since July 2026: fewer 503s than the newer flash-lite models in our runs.
+    "gemini35lite": lambda: GoogleModel("gemini-3.5-flash-lite"),
     "qwen": lambda: GroqModel("qwen/qwen3.8-27b", profile=GroqModel(GROQ_MODEL).profile),
 }
 
 # Free tiers: Gemini allows 15 requests a minute, Groq 8000 tokens a minute (about 4 requests).
-REQUESTS_PER_MINUTE = {"gemini": 13, "groq": 4, "gemini25": 8, "qwen": 4}
+REQUESTS_PER_MINUTE = {"gemini": 13, "groq": 4, "gemini25": 8, "gemini35lite": 13, "qwen": 4}
 # understand + phrase. An output retry is a third call, so the limits above keep a margin.
 CALLS_PER_TURN = 2
 
