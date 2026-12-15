@@ -30,7 +30,8 @@ JUDGE_PASS = 0.5
 class _Judged(BaseModel):
     right_language: float = Field(ge=0, le=1, description=(
         "Is every agent reply in the language and script of the customer message just before it (Derdja in Latin "
-        "letters with 3/7/9, Derdja in Arabic letters, French, or Arabic)? Mixing Derdja and French is fine."
+        "letters with 3/7/9, Derdja in Arabic letters, French, or Arabic)? Mixing Derdja and French is fine. "
+        "When the shop fixed the reply language, is every reply in that language instead?"
     ))
     algerian: float = Field(ge=0, le=1, description=(
         "Do the agent replies avoid Moroccan Darija words like dyal, dyalek, daba, wakha, bghit? "
@@ -57,6 +58,8 @@ class DecisionJudge(Evaluator[Chat, ChatResult, dict]):
         expected: Expected = ctx.expected_output or Expected()
         chat = "\n".join(f"customer: {t.customer}\nagent: {t.agent or '(no reply)'}" for t in ctx.output.turns)
         prompt = f"The chat:\n{chat}\n\nExpected behavior: {expected.reply or '(none given)'}"
+        if ctx.inputs.settings.language != "auto":
+            prompt += f"\nThe shop fixed the reply language: {ctx.inputs.settings.language}"
         judged = (await _judge.run(prompt, model=self.model)).output
         low = {name: round(score, 2) for name, score in judged.model_dump().items() if score < JUDGE_PASS}
         return EvaluationReason(not low, f"low: {low}" if low else None)

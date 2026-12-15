@@ -41,7 +41,7 @@ const PROCESS_MSG_REQUEST = {
   merchantId: 'grpc-check',
   customerId: 'grpc-check',
   trigger: 'TRIGGER_CUSTOMER_MESSAGE' as const,
-  settings: {},
+  settings: { shopName: "", tone: "friendly", defaultLanguage: "auto" },
 };
 
 function authInterceptor(authorization: string): grpc.Interceptor {

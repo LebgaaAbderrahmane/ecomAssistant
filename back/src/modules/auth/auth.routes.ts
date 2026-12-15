@@ -11,11 +11,13 @@ import {
   forgetPasswordSchema,
   resetPasswordSchema,
   refreshTokenSchema,
+  updateShopNameSchema,
 } from "../../validators/auth.validator";
 
 const router: Router = express.Router();
 
 router.get("/me", authenticate, controller.getMe);
+router.patch("/me", authenticate, validate(updateShopNameSchema, "body"), controller.updateMe);
 router.post("/signup", signupLimiter, validate(signupSchema, "body"), controller.signup);
 router.post("/verify-email", otpLimiter, validate(verifyEmailSchema, "body"), controller.verifyEmail);
 router.post("/login", loginLimiter, validate(loginSchema, "body"), controller.login);

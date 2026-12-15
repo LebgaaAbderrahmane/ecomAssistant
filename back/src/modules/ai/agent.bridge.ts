@@ -8,6 +8,7 @@ import {
 import {
   runAgentBridge,
   runAgentEvent,
+  silentReason,
   type AgentBridgeDeps,
   type AgentEvent,
   type AgentEventDeps,
@@ -58,7 +59,7 @@ const defaultDeps: AgentBridgeDeps = {
   findCustomer: async (customerId) =>
     prisma.customer.findUnique({
       where: { id: customerId },
-      select: { id: true, name: true, phone: true },
+      select: { id: true, name: true, phone: true, blocked: true },
     }),
   callAgent: async (request) => {
     const client = createAgentClient();
@@ -70,14 +71,31 @@ const defaultDeps: AgentBridgeDeps = {
   },
   deliverReply: (conversationId, text) => deliverAssistantReply(conversationId, text),
   escalate: escalateConversation,
-  findStallLimit: async (merchantId) => {
-    const config = await prisma.agentConfig.findUnique({
-      where: { merchantId },
-      select: { escalationThreshold: true },
+  findShop: async (merchantId) => {
+    const { shopName, agentConfig } = await prisma.merchant.findUniqueOrThrow({
+      where: { id: merchantId },
+      select: {
+        shopName: true,
+        agentConfig: { select: { isActive: true, escalationThreshold: true, tone: true, defaultLanguage: true } },
+      },
     });
-    return config?.escalationThreshold ?? null;
+    return {
+      shopName,
+      // No settings yet means the merchant never activated the agent.
+      isActive: agentConfig?.isActive ?? false,
+      stallLimit: agentConfig?.escalationThreshold ?? 0,
+      tone: agentConfig?.tone ?? 'friendly',
+      defaultLanguage: agentConfig?.defaultLanguage ?? 'auto',
+    };
   },
 };
+
+/** False when no automatic answer will go out, so reading the customer's media with an LLM is a waste. */
+export const agentMayAnswer = async (conversation: { merchantId: string; customerId: string }): Promise<boolean> =>
+  !silentReason(
+    await defaultDeps.findCustomer(conversation.customerId),
+    await defaultDeps.findShop(conversation.merchantId),
+  );
 
 export const handleMessageViaAgent = (messageId: string): Promise<void> =>
   runAgentBridge(messageId, defaultDeps);
@@ -97,7 +115,7 @@ const eventDeps: AgentEventDeps = {
       currentOrderStatus: conversation.currentOrder?.status ?? null,
     };
   },
-  findStallLimit: defaultDeps.findStallLimit,
+  findShop: defaultDeps.findShop,
   callAgent: defaultDeps.callAgent,
 };
 

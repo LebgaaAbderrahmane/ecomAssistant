@@ -85,6 +85,33 @@ def test_a_customer_message_gets_the_reply_of_run_turn(shop):
     assert [p.name for p in deps.store.load("c1").shown_products] == ["Nike Air Max"]
 
 
+def test_the_merchant_settings_reach_the_turn(shop):
+    llm2 = phrases("Bonjour")
+    message = request()
+    message.settings.shop_name = "Dar Sneakers"
+    message.settings.tone = "formal"
+    message.settings.default_language = "french"
+
+    server.AgentService(make_deps(shop, llm2=llm2)).ProcessMessage(message, FakeContext())
+
+    for line in ("Shop name: Dar Sneakers", "Tone: formal", "Language: french"):
+        assert line in llm2.prompts[0]
+
+
+@pytest.mark.parametrize("value", ["", "pirate"])
+def test_a_setting_the_agent_does_not_know_uses_the_default(shop, value):
+    llm2 = phrases("ok")
+    message = request()
+    message.settings.tone = value
+    message.settings.default_language = value
+
+    response = server.AgentService(make_deps(shop, llm2=llm2)).ProcessMessage(message, FakeContext())
+
+    assert response.decision == Response.DECISION_REPLY
+    assert "Tone: friendly" in llm2.prompts[0]
+    assert "Language: derdja_latin" in llm2.prompts[0]
+
+
 def test_a_retried_message_runs_one_turn_and_gets_the_same_reply(shop):
     # A second TurnGuard.run_once around run_turn() would make the Turn wait for its own lock.
     llm1 = understands(search="Nike")

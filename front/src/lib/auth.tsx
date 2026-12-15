@@ -36,6 +36,7 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<void>;
   signup: (shopName: string, email: string, password: string) => Promise<void>;
   verifyEmail: (email: string, code: string) => Promise<void>;
+  updateShopName: (shopName: string) => Promise<void>;
   logout: () => void;
   isLoading: boolean;
 }
@@ -167,6 +168,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const updateShopName = useCallback(async (shopName: string) => {
+    const { id, email, name, shopName: saved } = await api.patch<User>("/auth/me", { shopName });
+    const updated: User = { id, email, name, shopName: saved };
+    persistUser(updated);
+    setUser(updated);
+  }, []);
+
   const logout = useCallback(() => {
     api.post("/auth/logout", {}).catch(() => {});
     localStorage.removeItem("user");
@@ -233,6 +241,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           login,
         signup,
         verifyEmail,
+        updateShopName,
         logout,
         isLoading,
       }}

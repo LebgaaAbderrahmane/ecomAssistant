@@ -37,7 +37,7 @@ How the system works is in [architecture.md](architecture.md).
 
 - [ ] **Suggest products.** Suggest products by category, color, size, price or taste. The old graph had it; the new agent only searches by name.
 - [ ] **Speak the customer's language.** Detect Derdja, French or Arabic and answer in the same one.
-- [ ] **Use the merchant's settings.** Use the shop name, the tone (formal or friendly) and the default language.
+- [x] **Use the merchant's settings.** The shop name, the tone (formal or friendly), the default language, the on/off switch and blocked customers (#101). The escalation limit is #86.
 - [ ] **Follow-up messages.** If the customer does not answer, the agent writes a reminder in the customer's language. The scheduler that sends them (2h, 24h, 48h) is in the Software list.
 - [ ] **Tell the customer about the human.** When the agent hands over, it says "a person will reply soon".
 - [ ] **Remember customers for a long time.** Keep name, address and language, even after a restart. Partly done: `back` gives the name, language, wilaya and commune at each message. The agent's own notes (for example the address) now survive a restart. It still does not use the saved wilaya and commune (see "Don't ask what we already know").

@@ -24,6 +24,9 @@ export type AgentTrigger =
 
 export interface AgentSettings {
   stallLimit?: number;
+  shopName: string;
+  tone: string;
+  defaultLanguage: string;
 }
 
 export interface ProcessMessageRequest {

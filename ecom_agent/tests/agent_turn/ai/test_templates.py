@@ -13,6 +13,7 @@ from turn.core.reply import (
     NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
 )
 from turn.core.session import CartItem, DeliveryAddress, Product
+from turn.core.shop_settings import ShopSettings
 from turn.core.understood import Language
 
 NIKE = Product(id="p1", name="Nike Air Max", price=12000, currency="DZD", stock_status="in_stock")
@@ -112,5 +113,5 @@ def test_the_address_texts_name_every_piece(language):
 
 def test_llm2_gets_the_template_text_as_its_draft():
     replies = [ONE_OF_EACH[Summary]]
-    prompt = phrase_prompt(replies, "french")
+    prompt = phrase_prompt(replies, "french", ShopSettings())
     assert template_text(replies, "french") in prompt and '"kind":"summary"' in prompt

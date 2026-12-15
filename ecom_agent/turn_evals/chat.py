@@ -16,6 +16,7 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 
 from turn.ai.models import GEMINI_MODEL, GROQ_MODEL, QUICK_CHECK_MODEL
+from turn.core.shop_settings import ShopSettings
 from turn.infra.back import BackTools
 from turn.infra.session_store import InMemorySessionStore
 from turn.run import Trigger, TurnDeps, TurnInput, run_turn
@@ -80,6 +81,8 @@ class Chat(BaseModel):
 
     steps: list[str]
     shop: Shop = Shop()
+    # What the merchant chose in the dashboard.
+    settings: ShopSettings = ShopSettings()
 
 
 class Expected(BaseModel):
@@ -166,7 +169,7 @@ def _run_chat(chat: Chat, model_name: str, quick_check: bool, fallback: str = ""
         start = time.monotonic()
         out = run_turn(TurnInput(
             conversation_id=conversation_id, message_id="" if text == "" else uuid.uuid4().hex,
-            merchant_id="shop1", customer_id="cust1", text=text, trigger=trigger,
+            merchant_id="shop1", customer_id="cust1", text=text, trigger=trigger, shop=chat.settings,
         ), deps)
         failed_turns += store.load(conversation_id).failed_turns > before
         escalated = escalated or out.escalation is not None

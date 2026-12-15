@@ -19,6 +19,7 @@ from turn.core.address import ignore_street_numbers
 from turn.core.quick_check import quick_understood
 from turn.core.reply import Reply
 from turn.core.session import Session
+from turn.core.shop_settings import ShopSettings, reply_language
 from turn.core.transition import (
     READ_EFFECTS, CancelOrder, CancelResult, CommuneRejected, ConfirmOrder, ConfirmResult, CreateOrder, Escalate, EscalationReason,
     CalculateShipping, Event, HandbackReceived, ModifyOrder, ModifyResult, OrderCreated, OrderLocked, OrderMade, OrderRead, ProductGone,
@@ -61,6 +62,7 @@ class TurnInput:
     customer_id: str
     text: str
     trigger: Trigger = Trigger.CUSTOMER_MESSAGE
+    shop: ShopSettings = ShopSettings()
 
 
 @dataclass(frozen=True)
@@ -107,7 +109,7 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
         except Exception:
             # Every model failed, or the budget ran out. Provider errors have many types.
             logger.warning("LLM 1 failed for conversation=%s", turn.conversation_id, exc_info=True)
-            return _fail(turn.conversation_id, before, None, deps, budget)
+            return _fail(turn, before, None, deps, budget)
         try:
             session, replies, escalation = _run_effects(before, first, deps, budget, uuid.uuid4().hex)
         except (ToolFailed, TooManySteps, BudgetSpent) as exc:
@@ -116,16 +118,18 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
                 # No customer waits for this. back sends the trigger again, so the Session stays as it is.
                 raise TriggerFailed(f"{turn.trigger} for conversation={turn.conversation_id}") from exc
             language = first.language if isinstance(first, Understood) else None
-            return _fail(turn.conversation_id, before, language, deps, budget)
+            return _fail(turn, before, language, deps, budget)
     deps.store.save(session)
+    # The Session keeps the customer's own language: LLM 1 reads the next message with it, and "auto" goes back to it.
+    language = reply_language(turn.shop.language, session.language)
     if escalation:
-        return _escalated(escalation, session.language)
+        return _escalated(escalation, language)
     if not replies:
         if turn.trigger == Trigger.CUSTOMER_MESSAGE:
             raise RuntimeError("transition gave no reply to a customer message")
         return TurnResult(escalate=False)
     model = budgeted(deps.phrase_models or default_models(), budget)
-    return TurnResult(escalate=False, text=phrase(replies, session.language, model))
+    return TurnResult(escalate=False, text=phrase(replies, language, turn.shop, model))
 
 
 def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: TurnBudget) -> Event:
@@ -161,13 +165,13 @@ def _quick_understood(turn: TurnInput, session: Session, deps: TurnDeps, budget:
 
 
 def _fail(
-    conversation_id: str, before: Session, language: Language | None, deps: TurnDeps, budget: TurnBudget,
+    turn: TurnInput, before: Session, language: Language | None, deps: TurnDeps, budget: TurnBudget,
 ) -> TurnResult:
     """Keeps the last saved Session. Only the failure count moves."""
-    saved = deps.store.load(conversation_id).model_copy(update={"failed_turns": before.failed_turns})
+    saved = deps.store.load(turn.conversation_id).model_copy(update={"failed_turns": before.failed_turns})
     session, replies, escalation = _run_effects(saved, TurnFailed(), deps, budget, "")
     deps.store.save(session)
-    language = language or session.language
+    language = reply_language(turn.shop.language, language or session.language)
     if escalation:
         return _escalated(escalation, language)
     return TurnResult(escalate=False, text=template_text(replies, language))

@@ -150,7 +150,7 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 
 | Prefix | Module | Main routes | Auth |
 |---|---|---|---|
-| `/auth` | `modules/auth` | `signup`, `verify-email`, `login`, `refresh`, `forgot-password`, `reset-password`, `logout`, `logout-all`, `me`, `google` | mixed |
+| `/auth` | `modules/auth` | `signup`, `verify-email`, `login`, `refresh`, `forgot-password`, `reset-password`, `logout`, `logout-all`, `GET /me`, `PATCH /me` (shop name), `google` | mixed |
 | `/orders` | `modules/orders` | `GET /`, `GET /ids`, `PATCH /bulk-status`, `/bulk-hold`, `/bulk-tracking`, `POST /simulate-order` | all except `simulate-order` |
 | `/store-connection` | `modules/storeConnections` | `GET /status`, then `/shopify/*`: OAuth, order and product webhooks, sync, settings | mixed |
 | `/whatsapp` | `modules/whatsapp` | `POST /webhook`, session create, pairing code, reconnect, disconnect, status, `GET /events` (SSE), notifications | all except `webhook` |
@@ -401,7 +401,7 @@ Tests: pytest (see 12.5). Evals: Pydantic Evals in `turn_evals/` (dev only, `req
 
 It has two RPCs.
 - `Health`: no auth. It always says `SERVING`.
-- `ProcessMessage(message_id, conversation_id, merchant_id, customer_id, trigger, settings)`: checks the bearer key. It ignores `settings`: `TurnInput` has no field for them yet.
+- `ProcessMessage(message_id, conversation_id, merchant_id, customer_id, trigger, settings)`: checks the bearer key. The shop name, tone and default language in `settings` become `TurnInput.shop` (`ShopSettings`). An unknown tone or language uses the default. `stall_limit` is still ignored (#86).
   - A customer message: it loads the `Message` row with `db.py::get_message`. If the message is not from a customer, or has no text, it replies with a fixed greeting (`server.py::GREETING`). Otherwise it runs `run_turn()`.
   - `order_created` and `handback` run `run_turn()` with no message and no text. `follow_up` (and a trigger number the stubs do not know) is logged and gets an empty response: `run_turn()` has no rules for it.
 
@@ -430,10 +430,10 @@ How `run_turn()` is called:
 
 ### 6.4 What the agent does not do
 
-- It does not know the merchant: no shop name, tone or default language. `back` sends the stall limit (`settings.stall_limit`), but the agent ignores it.
+- It does not use the merchant's stall limit (`settings.stall_limit`): `back` sends it, the agent ignores it (#86).
 - It only sees text. `back` turns voice notes into a transcript and images into a caption before the agent runs. The agent cannot look at an image or match it to the catalog. A message with no text at all, such as a shared location, gets the fixed greeting.
 - It does not start conversations, and it does not follow up.
-- It does not check that `AgentConfig.isActive` is true. Nothing on the message path checks it either.
+- It does not check `AgentConfig.isActive` or `Customer.blocked`. `back` does, before it calls the agent: `runAgentBridge` stops for a blocked customer or an agent that is off, so there is no LLM call, no reply and no escalation. The webhook also skips the voice transcript and the image caption then. `order_created` and `handback` are still sent: they run no LLM, and the Session must know the order when the agent is turned on again.
 
 ### 6.5 The Turn (`turn/`)
 
@@ -441,6 +441,7 @@ ADR 0007, spec #124. `server.py` calls `run_turn()` for every message and trigge
 
 - `turn/run.py`: `run_turn(TurnInput, deps) -> TurnOutput` is the only entry point. `TurnDeps` holds the session store, the `back` tools, the turn guard, the model lists for LLM 1 and LLM 2 (main model first, then the fallbacks) and the clock. Tests pass fakes there (in-memory store and guard). `run.py` holds no rules. It feeds the first event to `transition()`, runs each effect in order, and feeds each tool result straight back as a new event. The first event comes from `TurnInput.trigger`: a customer message becomes LLM 1's `Understood` (after `ignore_street_numbers`, see the address rules), unless the Quick check builds it first (see below), `order_created` becomes `OrderCreated` and `handback` becomes `HandbackReceived`, both with no LLM call (a trigger has its own event type, checked before the state rules), and `follow_up` raises `NotImplementedError`. (`SearchResult` carries the whole `SearchProducts` request, so the rules know if the search was a question or a Cart change). It keeps every `Say` reply in a list (the same reply only once), then LLM 2 phrases them all in one call. An event with no `Say` gives `TurnOutput.reply = None` and LLM 2 is not called (`order_created`, `handback`); a customer message must get a reply. A tool call effect (`ToolCall`) is every effect that is not `Say` or `Escalate`. They are counted in one place, per kind: a Turn runs at most `MAX_READS` (2) read calls and `MAX_WRITES` (2) write calls (a yes to the Summary needs `createOrder` and `confirmOrder`); one more raises `TooManySteps`. `run.py` makes one random Draft id (`uuid4`) per Turn and passes it to `transition()` as `new_draft_id`: a Draft opened in that Turn takes it, so `core/` stays pure and a lost Session row never reuses an old `createOrder` key.
   - `TurnOutput` has the `reply` text and an optional `escalation` reason. With an escalation, `back` must hand the Conversation to a human.
+- **Shop settings** (`turn/core/shop_settings.py`). `TurnInput.shop` has the shop name, the tone (`friendly`, `formal`) and the language setting. LLM 2 gets the name and the tone. The fixed texts (templates, "one moment", "a person will reply soon") have one tone only. `reply_language()` picks the language of every reply: `auto` is the customer's language, `french` and `arabic` are always used, `derdja` keeps the customer's letters (Latin or Arabic). `Session.language` stays the customer's own language, because LLM 1 and the Quick check read it.
 - **Failures and budget** (`run.py`, `turn/ai/budget.py`). `run_turn()` never raises for a model, tool or budget failure of a customer message. It does raise for `TurnBusy`, for a database error (Session store or turn guard) and for `TriggerFailed` (a read for a trigger from `back` failed, see Handback below), so `back` sends the message or the trigger again:
   - LLM 1 fails (every model, a bad answer, or no budget left), a tool fails (`ToolFailed`: a gRPC error, an error result, or an answer that can't be read), the Turn passes `MAX_READS` or `MAX_WRITES`, or time runs out before a tool call: `run_turn()` feeds `TurnFailed` to `transition()` with the last saved Session: the one from before the Turn, or the one saved after its last write. Nothing else from the failed Turn is saved; only the failure count moves. The customer gets the fixed "one moment" text (`OneMoment`), in the language LLM 1 read in this Turn, else the Session's. LLM 2 is not called.
   - `Session.failed_turns` counts failed Turns in a row. A Turn where LLM 1 answers sets it back to 0. The 3rd failure (`MAX_FAILED_TURNS`) escalates with reason `stuck` and resets the count. This is not the Stalled Turn count: that one is about the Draft.
@@ -800,7 +801,6 @@ Grouped by what they block.
 |---|---|---|
 | Unsafe to expose to a network | no-login routes, webhook bypass, open ports, hardcoded key | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | No conversation inbox or in-app takeover | no `/conversations` routes, no page | [roadmap.md](roadmap.md) |
-| Agent ignores merchant settings and the active switch | `AgentConfig` never loaded, `isActive` not checked | [roadmap.md](roadmap.md) and the report |
 | No follow-ups | `followUpDelays` stored, no queue | [roadmap.md](roadmap.md) |
 | Confirmed orders are not shipped | `confirmOrder` only changes status | [roadmap.md](roadmap.md) |
 | Delivery price table cannot be edited | placeholder tab, no routes | [roadmap.md](roadmap.md) |

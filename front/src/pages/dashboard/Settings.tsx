@@ -21,6 +21,7 @@ import { Badge } from "../../components/ui/Badge.js";
 import { Card } from "../../components/ui/Card.js";
 import { api } from "../../lib/api.js";
 import { Input } from "../../components/ui/Input.js";
+import { useAuth } from "../../lib/auth.js";
 import { useNotifications } from "../../lib/notifications.js";
 import { useTranslation } from 'react-i18next';
 import { DELIVERY_PROVIDERS, getProviderMeta, DeliveryProviderKey } from '@ecomassistant/shared';
@@ -105,6 +106,10 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
 
 function AgentConfigTab() {
   const { t } = useTranslation('settings');
+  const { user, updateShopName } = useAuth();
+  // null until the merchant types, so a late profile load still shows.
+  const [typedShopName, setTypedShopName] = useState<string | null>(null);
+  const shopNameTooShort = typedShopName !== null && typedShopName.trim().length < 2;
   const [isActive, setIsActive] = useState(false);
   const [language, setLanguage] = useState("auto");
   const [tone, setTone] = useState("friendly");
@@ -147,8 +152,13 @@ function AgentConfigTab() {
   }, []);
 
   const handleSave = async () => {
+    if (shopNameTooShort) return;
     setSaving(true);
     try {
+      if (typedShopName !== null) {
+        await updateShopName(typedShopName);
+        setTypedShopName(null);
+      }
       await api.put("/agent-config", {
         isActive,
         defaultLanguage: language,
@@ -253,6 +263,17 @@ function AgentConfigTab() {
             />
           </button>
         </div>
+      </Card>
+
+      <Card>
+        <Input
+          label={t('agent.shopName')}
+          value={typedShopName ?? user?.shopName ?? ""}
+          onChange={(e) => setTypedShopName(e.target.value)}
+          maxLength={64}
+          error={shopNameTooShort ? t('agent.shopNameTooShort') : undefined}
+        />
+        <p className="mt-1.5 text-xs text-on-muted">{t('agent.shopNameHint')}</p>
       </Card>
 
       {/* Section 2: Language & Tone */}

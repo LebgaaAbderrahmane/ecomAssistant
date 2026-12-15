@@ -28,6 +28,9 @@
     "saveError": "Connection failed — check your credentials"
   },
   "agent": {
+    "shopName": "Shop name",
+    "shopNameHint": "The agent uses this name when it talks to your customers.",
+    "shopNameTooShort": "At least 2 characters",
     "description": "Configure your WhatsApp agent's behavior, tone, and message templates.",
     "status": "Agent status",
     "enabled": "Enabled",

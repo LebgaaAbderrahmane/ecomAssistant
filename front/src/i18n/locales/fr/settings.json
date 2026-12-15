@@ -28,6 +28,9 @@
     "saveError": "Erreur de connexion — vérifiez vos identifiants"
   },
   "agent": {
+    "shopName": "Nom de la boutique",
+    "shopNameHint": "L'agent utilise ce nom quand il parle à vos clients.",
+    "shopNameTooShort": "Au moins 2 caractères",
     "description": "Configurez le comportement, le ton et les modèles de votre agent WhatsApp.",
     "status": "État de l'agent",
     "enabled": "Activé",

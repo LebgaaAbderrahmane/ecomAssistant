@@ -295,6 +295,11 @@ export const getMerchantProfile = async (merchantId: string) => {
   };
 };
 
+export const updateShopName = async (merchantId: string, shopName: string) => {
+  await prisma.merchant.update({ where: { id: merchantId }, data: { shopName } });
+  return getMerchantProfile(merchantId);
+};
+
 export const googleAuth = async (merchant: any) => {
   const accessToken = generateToken({
     merchantId: merchant.id,

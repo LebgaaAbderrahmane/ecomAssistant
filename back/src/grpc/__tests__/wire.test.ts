@@ -25,11 +25,14 @@ describe('ProcessMessage request on the wire', () => {
     const received = sendRequest({
       conversationId: 'conv-1',
       trigger: 'TRIGGER_HANDBACK',
-      settings: { stallLimit: 4 },
+      settings: { stallLimit: 4, shopName: 'Dar Sneakers', tone: 'formal', defaultLanguage: 'derdja' },
     });
 
     assert.equal(received.trigger, 'TRIGGER_HANDBACK');
     assert.equal(received.settings.stallLimit, 4);
+    assert.equal(received.settings.shopName, 'Dar Sneakers');
+    assert.equal(received.settings.tone, 'formal');
+    assert.equal(received.settings.defaultLanguage, 'derdja');
   });
 
   it('keeps an unset stall limit unset', () => {

@@ -5,6 +5,7 @@ import anyio
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from turn.core.shop_settings import ShopSettings
 from turn.run import Trigger, TurnInput
 
 NOT_SAID = dict(
@@ -69,11 +70,13 @@ def down() -> FakeLLM:
 _message_numbers = count(1)
 
 
-def customer_says(text: str, conversation_id: str = "c1", message_id: str | None = None) -> TurnInput:
+def customer_says(
+    text: str, conversation_id: str = "c1", message_id: str | None = None, shop: ShopSettings = ShopSettings(),
+) -> TurnInput:
     """A new message every time. Pass message_id to send the same message again."""
     return TurnInput(
         conversation_id=conversation_id, message_id=message_id or f"m{next(_message_numbers)}",
-        merchant_id="shop1", customer_id="cust1", text=text,
+        merchant_id="shop1", customer_id="cust1", text=text, shop=shop,
     )
 
 

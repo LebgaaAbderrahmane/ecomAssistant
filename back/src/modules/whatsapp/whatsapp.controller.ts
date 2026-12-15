@@ -12,6 +12,7 @@ import { notificationService } from "./notification.service";
 import { AuthenticatedRequest } from "../../middlwares/auth.middlware";
 import { enqueueMessageJob, enqueueOrderCreatedEvent } from "../../queues/message.queue";
 import { buildOrderMessage } from "./orderMessage";
+import { agentMayAnswer } from "../ai/agent.bridge";
 import { transcribeAudio } from "../ai/media/transcription.service";
 import { captionImage } from "../ai/media/imageCaption.service";
 
@@ -260,8 +261,10 @@ export async function handleWebhook(
 
         console.log(`[WhatsApp] Message saved to conversation ${conversation.id} (type=${messageType})`);
 
+        const readMedia = messageType !== "text" && !!filePath && (await agentMayAnswer(conversation));
+
         // ─── Voice: transcribe via Gemini, update content ──────────────
-        if (messageType === "voice" && filePath) {
+        if (readMedia && messageType === "voice" && filePath) {
           const fullPath = path.resolve("/app", filePath.slice(1)); // strip leading /
           try {
             const transcript = await transcribeAudio(fullPath, mimeType!);
@@ -283,7 +286,7 @@ export async function handleWebhook(
         }
 
         // ─── Image: caption via Gemini, update content + entities ─────
-        if (messageType === "image" && filePath) {
+        if (readMedia && messageType === "image" && filePath) {
           const fullPath = path.resolve("/app", filePath.slice(1));
           try {
             const result = await captionImage(fullPath, mimeType!);

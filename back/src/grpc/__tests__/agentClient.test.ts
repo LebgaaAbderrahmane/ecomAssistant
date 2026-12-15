@@ -37,7 +37,7 @@ const callOptions = async (trigger: AgentTrigger) => {
     merchantId: 'mer-1',
     customerId: 'cus-1',
     trigger,
-    settings: {},
+    settings: { shopName: 'Dar Sneakers', tone: 'friendly', defaultLanguage: 'auto' },
   });
   return seen;
 };
