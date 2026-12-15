@@ -351,6 +351,13 @@ def _message(session: Session, msg: Understood) -> list[Effect]:
     if _keeps_question(msg) and isinstance(question, ReplaceItem | PickProduct):
         # A side question does not answer it: ask it again after.
         session.open_question = question
+    if (
+        isinstance(question, ConfirmSummary) and msg.answer == "yes" and effects and not ops
+        and all(isinstance(e, READ_EFFECTS) for e in effects)
+        and _cart(session) == before and session.delivery_address == address_before
+    ):
+        # "ih, w chhal livraison?": the order goes first, or the read would show the Summary again.
+        return [_create_order(session), *effects]
     effects = _finish(session, before, effects)
     if not isinstance(question, ConfirmSummary) or not _ends_with_summary(effects):
         return effects

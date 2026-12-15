@@ -125,26 +125,29 @@ class _Counted(WrapperModel):
         return await self.wrapped.request(messages, model_settings, parameters)
 
 
-def make_task(model_name: str, quick_check: bool = False):
+def make_task(model_name: str, quick_check: bool = False, fallback: str = ""):
     async def run_chat(chat: Chat) -> ChatResult:
         # run_turn is sync and runs its own event loop, so each chat gets a thread.
-        return await anyio.to_thread.run_sync(_run_chat, chat, model_name, quick_check)
+        return await anyio.to_thread.run_sync(_run_chat, chat, model_name, quick_check, fallback)
 
     return run_chat
 
 
-def _run_chat(chat: Chat, model_name: str, quick_check: bool) -> ChatResult:
+def _run_chat(chat: Chat, model_name: str, quick_check: bool, fallback: str = "") -> ChatResult:
     # Built in this thread: an HTTP client belongs to the event loop that made it.
     model = MODELS[model_name]()
     llm1 = _Counted(model)
+    # Like the agent's own models: the fallback answers only when the first model fails, so it needs no rate limit here.
+    backup = [MODELS[fallback]()] if fallback else []
+    llm1_backup = [_Counted(m) for m in backup]
     shop = FakeShop(gone=set(chat.shop.gone), out_of_stock=set(chat.shop.out_of_stock), down=set(chat.shop.down))
     store = InMemorySessionStore()
     deps = TurnDeps(
         store=store,
         tools=BackTools(call_tool=shop.fake_call_tool, get_context=shop.fake_get_context),
         guard=TurnGuard(),
-        understand_models=[llm1],
-        phrase_models=[model],
+        understand_models=[llm1, *llm1_backup],
+        phrase_models=[model, *backup],
         quick_check_model=GoogleDecisionsModel(QUICK_CHECK_MODEL) if quick_check else None,
     )
     conversation_id = uuid.uuid4().hex
@@ -171,7 +174,7 @@ def _run_chat(chat: Chat, model_name: str, quick_check: bool) -> ChatResult:
     created = next((o for o in reversed(shop.orders.values()) if o.get("key")), None)
     return ChatResult(
         turns=turns, results=shop.done, escalated=escalated, failed_turns=failed_turns, created=created,
-        llm1_calls=llm1.calls,
+        llm1_calls=llm1.calls + sum(m.calls for m in llm1_backup),
     )
 
 

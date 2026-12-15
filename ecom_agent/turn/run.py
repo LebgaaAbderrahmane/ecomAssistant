@@ -157,7 +157,7 @@ def _quick_understood(turn: TurnInput, session: Session, deps: TurnDeps, budget:
     except Exception:
         logger.warning("Quick check failed for conversation=%s", turn.conversation_id, exc_info=True)
         return None
-    return quick_understood(check, session)
+    return quick_understood(check, session, turn.text)
 
 
 def _fail(

@@ -12,17 +12,19 @@ from pathlib import Path
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
 
 import config  # noqa: F401  loads ecom_agent/.env
+from pydantic_ai.models.google_decisions import GoogleDecisionsModel
 from pydantic_evals import Dataset
 from pydantic_evals.reporting import EvaluationReport
 from tenacity import stop_after_attempt, wait_fixed
 
 from turn.ai import budget
+from turn.ai.models import QUICK_CHECK_MODEL
 from turn_evals.chat import MODELS, Chat, Expected, make_task
 from turn_evals.checks import GATES, evaluators
 
 HERE = Path(__file__).parent
 PASS_RATE = 0.9
-JUDGE = "LLMJudge"
+JUDGE = "DecisionJudge"
 
 
 def main() -> None:
@@ -33,13 +35,14 @@ def main() -> None:
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--only", default="", help="run only the cases whose name has this text")
     parser.add_argument("--no-judge", action="store_true")
+    parser.add_argument("--fallback", choices=MODELS, help="a second model, used only when the first one fails (like the agent)")
     parser.add_argument("--quick-check", action="store_true", help="run the Quick check (gemini-decision-1) before LLM 1")
     args = parser.parse_args()
     # The evals test what the agent decides, not how fast a free tier answers. Set here, not at import,
     # so the agent's tests keep the real limits.
     budget.TURN_SECONDS = 60.0
     budget.LLM_CALL_SECONDS = 25.0
-    suffix = "-quick" if args.quick_check else ""
+    suffix = ("-quick" if args.quick_check else "") + (f"-fb-{args.fallback}" if args.fallback else "")
     path = HERE / "results" / f"{datetime.now():%Y-%m-%d-%H%M}-{args.model}-{args.cases}{suffix}.md"
     path.parent.mkdir(exist_ok=True)
     # Why a Turn failed (rate limit, timeout...) goes to a log beside the results, not to the screen.
@@ -50,13 +53,13 @@ def main() -> None:
 
     dataset = Dataset[Chat, Expected, dict].from_file(HERE / "cases" / f"{args.cases}.yaml")
     dataset.cases = [c for c in dataset.cases if args.only in c.name]
-    # The other model judges, because a model is too kind to its own replies.
-    judge = None if args.no_judge else MODELS[next(m for m in MODELS if m != args.model)]()
+    # gemini-decision-1 judges: not the agent's model, and it does not share Groq's small daily limit.
+    judge = None if args.no_judge else GoogleDecisionsModel(QUICK_CHECK_MODEL)
     for evaluator in evaluators(judge):
         dataset.add_evaluator(evaluator)
 
     report = dataset.evaluate_sync(
-        make_task(args.model, args.quick_check), name=f"{args.model}-{args.cases}",
+        make_task(args.model, args.quick_check, args.fallback or ""), name=f"{args.model}-{args.cases}",
         max_concurrency=args.concurrency, repeat=args.repeat, progress=True,
         # The judge shares a free tier too: wait and try again on a rate limit.
         retry_evaluators={"stop": stop_after_attempt(4), "wait": wait_fixed(30)},
@@ -77,7 +80,7 @@ def to_markdown(report: EvaluationReport, args: argparse.Namespace) -> str:
     lines = [
         f"# Evals: {args.model}, {args.cases} cases",
         "",
-        f"{datetime.now():%Y-%m-%d %H:%M}, repeat={args.repeat}, only={args.only or '-'}, quick check={'on' if args.quick_check else 'off'}",
+        f"{datetime.now():%Y-%m-%d %H:%M}, repeat={args.repeat}, only={args.only or '-'}, quick check={'on' if args.quick_check else 'off'}, fallback={args.fallback or '-'}",
         "",
         f"**{'PASS' if passed else 'FAIL'}**: false create/confirm/cancel must be 0, and {PASS_RATE:.0%}+ of cases pass.",
         "",

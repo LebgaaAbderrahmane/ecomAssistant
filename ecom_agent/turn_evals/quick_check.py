@@ -11,7 +11,7 @@ from pydantic_ai.models.google_decisions import GoogleDecisionsModel
 import config  # noqa: F401  loads ecom_agent/.env
 from turn.ai.models import QUICK_CHECK_MODEL
 from turn.ai.quick_check import QUICK_CHECK_SECONDS, quick_check
-from turn.core.quick_check import MAX_EXTRA, WRITE_ANSWER, quick_understood
+from turn.core.quick_check import ANGRY, MAX_EXTRA, WRITE_ANSWER, quick_understood
 from turn.core.understood import Understood
 from turn.core.session import ConfirmCodOrder, ConfirmSummary, KeepCodOrder, Session
 
@@ -29,7 +29,7 @@ def main() -> None:
         start = time.monotonic()
         check = quick_check(line["text"], session, model, QUICK_CHECK_SECONDS)
         times.append(time.monotonic() - start)
-        heard = quick_understood(check, session)
+        heard = quick_understood(check, session, line["text"])
         if heard:
             skipped += 1
             if _wrong(heard, line):
@@ -43,6 +43,11 @@ def main() -> None:
     for bar in (0.7, 0.8, 0.9, 0.95):
         false_yes = [line["text"] for line, c in yes_lines if c.yes >= bar and c.extra <= MAX_EXTRA and c.cancel <= MAX_EXTRA]
         print(f"yes bar {bar}: false yes {len(false_yes)} {false_yes}" + (" <- used" if bar == WRITE_ANSWER else ""))
+    for bar in (0.6, 0.7, 0.8, 0.9):
+        caught = sum(1 for line, c, _ in rows if line.get("angry") and c.angry >= bar)
+        false_angry = [line["text"] for line, c, _ in rows if not line.get("angry") and c.angry >= bar]
+        print(f"angry bar {bar}: caught {caught}/{sum(1 for line in lines if line.get('angry'))}, "
+              f"false angry {len(false_angry)} {false_angry}" + (" <- used" if bar == ANGRY else ""))
 
 
 def _said(heard: Understood | None) -> str:
@@ -57,7 +62,7 @@ def _wrong(heard: Understood, line: dict) -> bool:
         return True
     if heard.answer and heard.answer != line["answer"]:
         return True
-    return heard.wants_human != bool(line.get("human"))
+    return heard.wants_human != bool(line.get("human")) or heard.angry != bool(line.get("angry"))
 
 
 if __name__ == "__main__":
