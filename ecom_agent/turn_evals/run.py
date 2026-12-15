@@ -12,17 +12,19 @@ from pathlib import Path
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
 
 import config  # noqa: F401  loads ecom_agent/.env
+from pydantic_ai.models.google_decisions import GoogleDecisionsModel
 from pydantic_evals import Dataset
 from pydantic_evals.reporting import EvaluationReport
 from tenacity import stop_after_attempt, wait_fixed
 
 from turn.ai import budget
+from turn.ai.models import QUICK_CHECK_MODEL
 from turn_evals.chat import MODELS, Chat, Expected, make_task
 from turn_evals.checks import GATES, evaluators
 
 HERE = Path(__file__).parent
 PASS_RATE = 0.9
-JUDGE = "LLMJudge"
+JUDGE = "DecisionJudge"
 
 
 def main() -> None:
@@ -50,8 +52,8 @@ def main() -> None:
 
     dataset = Dataset[Chat, Expected, dict].from_file(HERE / "cases" / f"{args.cases}.yaml")
     dataset.cases = [c for c in dataset.cases if args.only in c.name]
-    # The other model judges, because a model is too kind to its own replies.
-    judge = None if args.no_judge else MODELS[next(m for m in MODELS if m != args.model)]()
+    # gemini-decision-1 judges: not the agent's model, and it does not share Groq's small daily limit.
+    judge = None if args.no_judge else GoogleDecisionsModel(QUICK_CHECK_MODEL)
     for evaluator in evaluators(judge):
         dataset.add_evaluator(evaluator)
 

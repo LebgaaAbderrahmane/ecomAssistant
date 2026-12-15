@@ -779,7 +779,7 @@ Weak (details in the report):
     - Run: from `ecom_agent/`, `python -m turn_evals.run --model gemini` (or `groq`). Options: `--cases`, `--only`,
       `--repeat`, `--no-judge`.
     - Code checks: what back wrote (created, confirmed, cancelled, changed), escalation, failed Turns. A write the case
-      does not expect, or one made before the last step, is a false one. The other model judges the reply text only.
+      does not expect, or one made before the last step, is a false one. `gemini-decision-1` judges the reply text only, with closed questions (right language, Algerian words, polite, true facts, answers the question, does the expected thing); a score under 0.5 fails it.
     - Pass: no false create, confirm or cancel, and 90%+ of cases pass the code checks.
     - Results: `turn_evals/results/<date>-<model>-<cases>.md`, plus a `.log` with why a Turn failed.
     - Free tiers: the runner waits so a run stays under 13 Gemini requests or 4 Groq requests a minute.
