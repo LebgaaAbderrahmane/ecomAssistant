@@ -31,6 +31,13 @@ It delivers to Oran (600 DA) and Alger (400 DA).
 
 The chats are in Derdja (Latin letters with 3/7/9), Derdja in Arabic letters, French, and mixed.
 
+## Agent fixes (2026-12-15, branch `feat/agent-fixes`)
+
+- Yes + question (Fix 1): the bug was in code, not the prompt. A read (delivery cost, search) made the Turn stop before it read the yes. Now the order is made first, then the question is answered. `mixed_summary_yes_and_question` ✅ 3/3.
+- Language: when the Quick check skips LLM 1, the reply now follows the message's script (Arabic or Latin letters), not the old Session language.
+- Angry: 8 angry lines and 4 calm ones in the labeled set. The angry bar is now 0.9: it caught 8/8, and 0.8 sent a calm "la khlas, ma bghitch" to a person.
+- Judge: `gemini-decision-1` replaces the Groq judge. COD cases: 8/8. On test lines it failed a wrong price, Moroccan words and a "one moment" reply, but it gave 0.7 (a pass) to a Latin reply after an Arabic-letter message.
+
 ## Rerun for the prompt fixes (2026-12-07, not finished)
 
 - Normal run: 10/29, but 19 fails were Gemini outages (503 "high demand" and connect timeouts), not the prompt. 0 orders made, confirmed or cancelled by mistake. Rerun when Gemini is stable.
