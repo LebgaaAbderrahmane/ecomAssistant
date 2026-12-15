@@ -71,7 +71,7 @@ const defaultDeps: AgentBridgeDeps = {
   },
   deliverReply: (conversationId, text) => deliverAssistantReply(conversationId, text),
   escalate: escalateConversation,
-  findShop: async (merchantId) => {
+  findShopSettings: async (merchantId) => {
     const { shopName, agentConfig } = await prisma.merchant.findUniqueOrThrow({
       where: { id: merchantId },
       select: {
@@ -90,11 +90,11 @@ const defaultDeps: AgentBridgeDeps = {
   },
 };
 
-/** False when no automatic answer will go out, so reading the customer's media with an LLM is a waste. */
+/** False for a blocked customer or an agent that is off. Takeover is not checked here. */
 export const agentMayAnswer = async (conversation: { merchantId: string; customerId: string }): Promise<boolean> =>
   !silentReason(
     await defaultDeps.findCustomer(conversation.customerId),
-    await defaultDeps.findShop(conversation.merchantId),
+    await defaultDeps.findShopSettings(conversation.merchantId),
   );
 
 export const handleMessageViaAgent = (messageId: string): Promise<void> =>
@@ -115,7 +115,7 @@ const eventDeps: AgentEventDeps = {
       currentOrderStatus: conversation.currentOrder?.status ?? null,
     };
   },
-  findShop: defaultDeps.findShop,
+  findShopSettings: defaultDeps.findShopSettings,
   callAgent: defaultDeps.callAgent,
 };
 

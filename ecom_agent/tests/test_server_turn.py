@@ -275,13 +275,19 @@ def test_a_trigger_without_rules_runs_no_turn(shop, caplog, trigger, name):
     assert deps.store.load("c1") == Session(conversation_id="c1")
 
 
-def test_a_message_that_is_not_from_a_customer_gets_the_greeting(shop, monkeypatch):
+@pytest.mark.parametrize(("language", "greeting"), [
+    ("", "Bonjour, comment puis-je vous aider ?"), ("arabic", "مرحبا، كيف يمكنني مساعدتك؟"),
+])
+def test_a_message_that_is_not_from_a_customer_gets_the_greeting(shop, monkeypatch, language, greeting):
     monkeypatch.setattr(server, "get_message", lambda message_id: {"role": "ai", "text": "hi", "conversationId": "c1"})
     llm1 = understands(search="Nike")
 
-    response = server.AgentService(make_deps(shop, llm1)).ProcessMessage(request(), FakeContext())
+    message = request()
+    message.settings.default_language = language
 
-    assert response == Response(decision=Response.DECISION_REPLY, text=server.GREETING)
+    response = server.AgentService(make_deps(shop, llm1)).ProcessMessage(message, FakeContext())
+
+    assert response == Response(decision=Response.DECISION_REPLY, text=greeting)
     assert llm1.prompts == []
 
 

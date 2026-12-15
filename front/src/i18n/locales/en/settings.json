@@ -29,6 +29,7 @@
   },
   "agent": {
     "shopName": "Shop name",
+    "loadError": "The settings could not be loaded. Please reload the page.",
     "shopNameHint": "The agent uses this name when it talks to your customers.",
     "shopNameTooShort": "At least 2 characters",
     "description": "Configure your WhatsApp agent's behavior, tone, and message templates.",

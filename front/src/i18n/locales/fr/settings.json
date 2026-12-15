@@ -29,6 +29,7 @@
   },
   "agent": {
     "shopName": "Nom de la boutique",
+    "loadError": "Impossible de charger les paramètres. Veuillez recharger la page.",
     "shopNameHint": "L'agent utilise ce nom quand il parle à vos clients.",
     "shopNameTooShort": "Au moins 2 caractères",
     "description": "Configurez le comportement, le ton et les modèles de votre agent WhatsApp.",

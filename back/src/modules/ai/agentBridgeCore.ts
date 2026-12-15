@@ -34,7 +34,7 @@ export interface AgentBridgeDeps {
     conversation: { id: string; merchantId: string },
     customer: { id: string; name: string | null; phone: string | null } | null
   ) => Promise<void>;
-  findShop: (merchantId: string) => Promise<ShopSettings>;
+  findShopSettings: (merchantId: string) => Promise<ShopSettings>;
 }
 
 const agentSettings = ({ stallLimit, shopName, tone, defaultLanguage }: ShopSettings): AgentSettings => ({
@@ -60,8 +60,8 @@ export const silentReason = (
  * and forward it to the Python agent's AgentService.ProcessMessage. The agent's
  * reply is persisted + sent by the backend; DECISION_ESCALATE / unavailability
  * hand the conversation to a human. A human-owned conversation, a blocked
- * customer and a shop whose agent is off never get an auto-reply. If the agent call fails the error is rethrown so the job
- * fails and BullMQ retries it.
+ * customer and a shop whose agent is off never get an auto-reply. If the agent
+ * call fails the error is rethrown so the job fails and BullMQ retries it.
  */
 export const runAgentBridge = async (
   messageId: string,
@@ -78,7 +78,7 @@ export const runAgentBridge = async (
     return;
   }
   const customer = await deps.findCustomer(conversation.customerId);
-  const shop = await deps.findShop(conversation.merchantId);
+  const shop = await deps.findShopSettings(conversation.merchantId);
   const silent = silentReason(customer, shop);
   if (silent) {
     console.log(`[message] ${messageId} -> ${silent}, skipping agent`);
@@ -112,7 +112,7 @@ export interface AgentEvent {
   trigger: 'TRIGGER_ORDER_CREATED' | 'TRIGGER_HANDBACK';
 }
 
-export interface AgentEventDeps extends Pick<AgentBridgeDeps, 'callAgent' | 'findShop'> {
+export interface AgentEventDeps extends Pick<AgentBridgeDeps, 'callAgent' | 'findShopSettings'> {
   findConversation: (conversationId: string) => Promise<{
     id: string;
     merchantId: string;
@@ -150,7 +150,7 @@ export const runAgentEvent = async (event: AgentEvent, deps: AgentEventDeps): Pr
     merchantId: conversation.merchantId,
     customerId: conversation.customerId,
     trigger,
-    settings: agentSettings(await deps.findShop(conversation.merchantId)),
+    settings: agentSettings(await deps.findShopSettings(conversation.merchantId)),
   });
   console.log(`[agent-event] ${trigger} ${conversationId} -> agent told`);
 };

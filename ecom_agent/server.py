@@ -22,7 +22,12 @@ log = logging.getLogger("ecom_agent.server")
 AGENT_GRPC_ADDR = os.environ.get("AGENT_GRPC_ADDR", "0.0.0.0:50052")
 INTERNAL_API_KEY = os.environ.get("INTERNAL_API_KEY", "dev-internal-key")
 # The answer to a message that is not from a customer, or has no text.
-GREETING = "Bonjour, comment puis-je vous aider ?"
+GREETINGS: dict[LanguageSetting, str] = {
+    "auto": "Bonjour, comment puis-je vous aider ?",
+    "french": "Bonjour, comment puis-je vous aider ?",
+    "derdja": "Salam, wach nqder n3awnek?",
+    "arabic": "مرحبا، كيف يمكنني مساعدتك؟",
+}
 
 # Unspecified comes from a caller older than the trigger field.
 _MESSAGE_TRIGGERS = (
@@ -127,7 +132,7 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
         if role != "customer" or not text:
             return agent_pb2.ProcessMessageResponse(
                 decision=agent_pb2.ProcessMessageResponse.DECISION_REPLY,
-                text=GREETING,
+                text=GREETINGS[_shop_settings(request.settings).language],
             )
 
         try:

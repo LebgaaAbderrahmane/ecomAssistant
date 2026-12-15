@@ -122,6 +122,7 @@ function AgentConfigTab() {
   const [escalationThreshold, setEscalationThreshold] = useState("3");
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     api
@@ -147,7 +148,7 @@ function AgentConfigTab() {
         if (cfg.templates) setTemplates({ ...DEFAULT_TEMPLATES, ...cfg.templates });
         if (cfg.escalationThreshold !== undefined) setEscalationThreshold(String(cfg.escalationThreshold));
       })
-      .catch(() => {})
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   }, []);
 
@@ -233,6 +234,10 @@ function AgentConfigTab() {
 
   if (loading)
     return <div className="text-sm text-on-muted py-4">{t('loading', { ns: 'common' })}</div>;
+
+  // No form without the saved values: saving the defaults would turn the agent off.
+  if (loadFailed)
+    return <div className="text-sm text-red-600 py-4">{t('agent.loadError')}</div>;
 
   return (
     <div className="space-y-6">

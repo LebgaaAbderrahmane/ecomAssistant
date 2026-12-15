@@ -78,7 +78,7 @@ Scope: `ecom_agent/` plus the two files on the back side that call it
 
 #### C. Language: Derdja / French / Arabic is not handled
 
-- Every prompt is English. No language detection. `AgentConfig.defaultLanguage`, `Conversation.language`, `Customer.language` are never read.
+- `Conversation.language` and `Customer.language` are never read.
 - `text/patterns.py:3` `NUM_RE` = any digit → "continue draft". "je veux 2 autres produits" is treated as an answer to the pending question.
 - The keyword lists in `text/patterns.py` (`AFFIRM_RE`, `CANCEL_RE`, `BUY_RE`) contain only Latin words, so Arabic script never matches. The `[a-z]{3,}` tokenizer (`text/patterns.py:17` `WORD_RE`) skips Arabic script and cuts accented French words.
 - Three hardcoded fallback strings in three languages, all in `prompts/common.py:11-13`: `DEFAULT_REPLY` ("I understood your request."), `ASK_MORE_INFO` ("Could you provide some more information, please?"), `GREETING` ("Bonjour, comment puis-je vous aider ?").
@@ -221,7 +221,7 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 #### F. Contracts and proto
 
 - Tool names are in sync across `contracts/src/tools.ts`, `generated/tools.json`, and `ecom_agent/tools/__init__.py` (11 each). But Python never reads `tools.json`; descriptions already differ (e.g. `suggestProducts`). `contract.test.ts` only guards the TS side. `back/scripts/export-contract.ts` is run by hand.
-- `ProcessMessageRequest` (`agent.proto`) carries ids, a trigger and the stall limit. No text, media, language, other merchant config, history, trace id or deadline hint. The real contract is "shared DB + ids", which the proto hides. `DECISION_UNAVAILABLE = 3` is undocumented in `docs/grpc-contract.md`. `entities_json`/`data_json` are stringly typed. The contracts version was `0.1.0` until the `idempotency_key` field; it is `0.3.0` now.
+- `ProcessMessageRequest` (`agent.proto`) carries ids, a trigger and the merchant's settings (stall limit, shop name, tone, default language). No text, media, history, trace id or deadline hint. The real contract is "shared DB + ids", which the proto hides. `DECISION_UNAVAILABLE = 3` is undocumented in `docs/grpc-contract.md`. `entities_json`/`data_json` are stringly typed. The contracts version was `0.1.0` until the `idempotency_key` field; it is `0.3.0` now.
 
 #### G. Infra, repo hygiene, docs
 

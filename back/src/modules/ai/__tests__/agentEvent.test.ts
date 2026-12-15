@@ -23,7 +23,7 @@ const makeDeps = (overrides: Partial<AgentEventDeps> = {}) => {
   const requests: ProcessMessageRequest[] = [];
   const deps: AgentEventDeps = {
     findConversation: async () => conversation,
-    findShop: async () => shop,
+    findShopSettings: async () => shop,
     callAgent: async (request) => {
       requests.push(request);
       return { decision: 'DECISION_UNSPECIFIED', text: '' };
@@ -95,7 +95,7 @@ describe('runAgentEvent', () => {
   });
 
   it('agent turned off: still told, so its Session is right when the merchant turns it on', async () => {
-    const { deps, requests } = makeDeps({ findShop: async () => ({ ...shop, isActive: false }) });
+    const { deps, requests } = makeDeps({ findShopSettings: async () => ({ ...shop, isActive: false }) });
 
     await runAgentEvent({ conversationId: 'conv-1', trigger: 'TRIGGER_ORDER_CREATED' }, deps);
 

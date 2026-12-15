@@ -24,7 +24,7 @@ const makeDeps = (overrides: Partial<AgentBridgeDeps> = {}): AgentBridgeDeps => 
   callAgent: async () => ({ decision: 'DECISION_REPLY', text: 'Bonjour, comment puis-je vous aider ?' }),
   deliverReply: async () => {},
   escalate: async () => {},
-  findShop: async () => shop,
+  findShopSettings: async () => shop,
   ...overrides,
 });
 
@@ -126,7 +126,7 @@ describe('runAgentBridge stays silent', () => {
       'blocked customer',
       { findCustomer: async () => ({ id: 'cus-1', name: 'Client', phone: '+21369999991', blocked: true }) },
     ],
-    ['agent turned off', { findShop: async () => ({ ...shop, isActive: false }) }],
+    ['agent turned off', { findShopSettings: async () => ({ ...shop, isActive: false }) }],
   ];
 
   for (const [name, overrides] of silentCases) {
@@ -174,7 +174,7 @@ describe('runAgentBridge request', () => {
   it('sends the customer_message trigger and the merchant settings', async () => {
     const requests: unknown[] = [];
     const deps = makeDeps({
-      findShop: async (merchantId) => {
+      findShopSettings: async (merchantId) => {
         assert.equal(merchantId, 'mer-1');
         return shop;
       },
@@ -202,7 +202,7 @@ describe('runAgentBridge request', () => {
     for (const stored of [0, -2]) {
       const requests: Array<{ settings: { stallLimit?: number } }> = [];
       const deps = makeDeps({
-        findShop: async () => ({ ...shop, stallLimit: stored }),
+        findShopSettings: async () => ({ ...shop, stallLimit: stored }),
         callAgent: async (request) => {
           requests.push(request);
           return { decision: 'DECISION_REPLY', text: 'ok' };

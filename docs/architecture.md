@@ -352,7 +352,7 @@ Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOST
    - Unknown phone: ignore the message. A customer must exist first, from an order.
 5. Save media to disk. Map the WhatsApp type to `text`, `voice` or `image`.
 6. Create the `Message` row (`IN`, `CUSTOMER`) with the WhatsApp id in `whatsappMessageId`, and update `lastMessageAt`. A redelivered webhook (id already stored) is skipped.
-7. For voice, transcribe. For images, caption. Update the row.
+7. For voice, transcribe. For images, caption. Update the row. Skipped when the customer is blocked or the agent is off.
 8. Enqueue a `message` job.
 
 Not handled: groups and messages from the merchant's own number are not filtered out. Video, documents, locations and reactions become a placeholder or empty text.
@@ -402,7 +402,7 @@ Tests: pytest (see 12.5). Evals: Pydantic Evals in `turn_evals/` (dev only, `req
 It has two RPCs.
 - `Health`: no auth. It always says `SERVING`.
 - `ProcessMessage(message_id, conversation_id, merchant_id, customer_id, trigger, settings)`: checks the bearer key. The shop name, tone and default language in `settings` become `TurnInput.shop` (`ShopSettings`). An unknown tone or language uses the default. `stall_limit` is still ignored (#86).
-  - A customer message: it loads the `Message` row with `db.py::get_message`. If the message is not from a customer, or has no text, it replies with a fixed greeting (`server.py::GREETING`). Otherwise it runs `run_turn()`.
+  - A customer message: it loads the `Message` row with `db.py::get_message`. If the message is not from a customer, or has no text, it replies with a fixed greeting (`server.py::GREETINGS`, by the language setting). Otherwise it runs `run_turn()`.
   - `order_created` and `handback` run `run_turn()` with no message and no text. `follow_up` (and a trigger number the stubs do not know) is logged and gets an empty response: `run_turn()` has no rules for it.
 
 How `run_turn()` is called:

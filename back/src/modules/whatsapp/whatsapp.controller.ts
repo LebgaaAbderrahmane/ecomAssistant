@@ -261,7 +261,8 @@ export async function handleWebhook(
 
         console.log(`[WhatsApp] Message saved to conversation ${conversation.id} (type=${messageType})`);
 
-        const readMedia = messageType !== "text" && !!filePath && (await agentMayAnswer(conversation));
+        // A failed check must not lose the message: it is saved, so a second webhook would be skipped.
+        const readMedia = messageType !== "text" && (await agentMayAnswer(conversation).catch(() => true));
 
         // ─── Voice: transcribe via Gemini, update content ──────────────
         if (readMedia && messageType === "voice" && filePath) {
