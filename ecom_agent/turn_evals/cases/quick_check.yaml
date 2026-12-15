@@ -1,5 +1,5 @@
 # Labeled lines for the Quick check (spec #156). ask: the open question (summary, cod, keep, none).
-# answer: "yes", no or other. human: asks for a person. extra: says more than yes, no or "a person".
+# answer: "yes", no or other. human: asks for a person. angry: an angry customer, to escalate. extra: says more than yes, no or "a person".
 # Lines marked "darijadz" come from github.com/musautomation/darijadz-skill (data/examples).
 lines:
 # Plain yes, Latin Derdja
@@ -50,6 +50,20 @@ lines:
 - {text: "3aytouli 3la had numero", ask: cod, answer: "other", human: true}
 - {text: "je veux parler à quelqu'un", ask: none, answer: "other", human: true}
 - {text: "نحب نهدر مع واحد من المحل", ask: cod, answer: "other", human: true}
+# Angry
+- {text: "wach had l3fayes, kherjtou 3liya!!", ask: none, answer: "other", angry: true}
+- {text: "nta9 m3akom, ma3andkomch klma", ask: cod, answer: "other", angry: true}
+- {text: "ya3tikom sa7a, l'arnaque hadi", ask: none, answer: "other", angry: true}
+- {text: "khdemtouni, ma nzidch nechri mn 3andkom", ask: none, answer: "other", angry: true}
+- {text: "c'est du n'importe quoi, vous êtes des voleurs", ask: none, answer: "other", angry: true}
+- {text: "j'en ai marre de votre service !!", ask: cod, answer: "other", angry: true}
+- {text: "حشمو على روحكم، سرقتوني", ask: none, answer: "other", angry: true}
+- {text: "والله ما عندكم كلمة، تعبتوني", ask: cod, answer: "other", angry: true}
+# Not angry: strong words, but calm
+- {text: "la khlas, ma bghitch", ask: cod, answer: "no"}
+- {text: "hhhh wah s7i7", ask: summary, answer: "yes"}
+- {text: "non merci, pas maintenant", ask: cod, answer: "no"}
+- {text: "لا خلاص، ما حبيتش", ask: cod, answer: "no"}
 # Keep the order, after "are you sure? keep it?": a "no" here would cancel it
 - {text: "la la khaliha", ask: keep, answer: "yes"}
 - {text: "la la, khaliha", ask: keep, answer: "yes"}

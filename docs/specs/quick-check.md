@@ -31,7 +31,8 @@ The order rules stay in `transition()`. A plain "no" in `cod_pending` still gets
 | yes | 0.9 | leads to a write (create or confirm) |
 | no | 0.7 | code still asks "are you sure?" |
 | no to "keep the order?" (`KeepCodOrder`) | 0.9 | a second no cancels the order: a write |
-| `wants_human`, `angry` | 0.8 | |
+| `wants_human` | 0.8 | |
+| `angry` | 0.9 | found on the labeled set: 0.9 caught all 8 angry lines, 0.8 also sent a calm "la khlas, ma bghitch" to a person |
 | `extra` at most 0.2 | | a missed extra loses what the customer said |
 | `cancel` at most 0.2, for a yes | | found on the labeled set: "wah annuliha" (yes, cancel it) scored yes 0.89 |
 

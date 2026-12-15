@@ -7,6 +7,8 @@ from turn.core.understood import Language, Understood
 WRITE_ANSWER = 0.9
 SAFE_NO = 0.7
 ESCALATE = 0.8
+# Labeled set: 0.9 caught all 8 angry lines, 0.8 also caught a calm "la khlas, ma bghitch".
+ANGRY = 0.9
 MAX_EXTRA = 0.2
 
 
@@ -36,7 +38,7 @@ def quick_understood(check: QuickCheck, session: Session, text: str) -> Understo
             answer = "yes"
         elif check.no >= no_bar:
             answer = "no"
-    wants_human, angry = check.wants_human >= ESCALATE, check.angry >= ESCALATE
+    wants_human, angry = check.wants_human >= ESCALATE, check.angry >= ANGRY
     if not (answer or wants_human or angry):
         return None
     return Understood(
