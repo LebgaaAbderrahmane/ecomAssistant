@@ -352,7 +352,7 @@ def _message(session: Session, msg: Understood) -> list[Effect]:
         # A side question does not answer it: ask it again after.
         session.open_question = question
     if (
-        isinstance(question, ConfirmSummary) and msg.answer == "yes" and effects
+        isinstance(question, ConfirmSummary) and msg.answer == "yes" and effects and not ops
         and all(isinstance(e, READ_EFFECTS) for e in effects)
         and _cart(session) == before and session.delivery_address == address_before
     ):

@@ -140,6 +140,8 @@ def test_yes_with_a_change_keeps_both(make_deps, shop, store):
     ({"question": "delivery", "delivery_question_place": "Oran"}, "calculateShipping"),
     ({"question": "delivery"}, "calculateShipping"),
     ({"search": "montre"}, "searchProducts"),
+    # The order is read from the conversation context: no tool call.
+    ({"question": "order_status"}, None),
 ])
 def test_yes_with_a_side_question_makes_the_order_and_answers_it(make_deps, shop, store, heard, read):
     fill_draft(make_deps)
@@ -147,11 +149,21 @@ def test_yes_with_a_side_question_makes_the_order_and_answers_it(make_deps, shop
 
     _, sent = say(make_deps, "ih s7i7, w chhal livraison l Oran?", answer="yes", **heard)
 
-    assert [c["name"] for c in shop.calls] == ["createOrder", read, "confirmOrder"]
+    assert [c["name"] for c in shop.calls] == ["createOrder", *([read] if read else []), "confirmOrder"]
     assert "order_confirmed" in sent
     assert '"kind":"summary"' not in sent
     session = store.load("c1")
     assert (session.state, session.open_question) == (State.ORDERED, None)
+
+
+@pytest.mark.parametrize("kind", ["add", "replace"])
+def test_yes_with_a_product_not_shown_yet_makes_no_order_with_the_old_cart(make_deps, shop, store, kind):
+    fill_draft(make_deps)
+    shop.calls.clear()
+
+    say(make_deps, "ih, w zid montre", answer="yes", cart_ops=[op(kind, "montre", 1)])
+
+    assert "createOrder" not in [c["name"] for c in shop.calls]
 
 
 def test_yes_with_a_side_question_and_a_change_shows_the_new_summary(make_deps, shop, store):
