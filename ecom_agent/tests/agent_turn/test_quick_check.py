@@ -156,3 +156,20 @@ def test_the_default_quick_check_is_off_without_a_google_key(make_deps, monkeypa
     run_turn(customer_says("3andkom Nike?"), deps)
 
     assert len(llm1.prompts) == 1
+
+
+def test_a_quick_answer_in_arabic_letters_gets_an_arabic_letter_reply(make_deps, store):
+    _cod_pending(make_deps)
+
+    run_turn(customer_says("لا ما بقيتش حاب"), make_deps(never_called(), phrases("..."), FakeQuickCheck(no=0.75)))
+
+    assert store.load("c1").language == "derdja_arabic"
+
+
+def test_a_quick_answer_in_latin_letters_keeps_french(make_deps, store):
+    _cod_pending(make_deps)
+    run_turn(customer_says("non"), make_deps(understands(answer="no", language="french"), phrases("..."), FakeQuickCheck()))
+
+    run_turn(customer_says("non"), make_deps(never_called(), phrases("..."), FakeQuickCheck(no=0.98)))
+
+    assert store.load("c1").language == "french"

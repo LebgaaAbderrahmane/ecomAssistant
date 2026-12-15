@@ -29,7 +29,7 @@ def main() -> None:
         start = time.monotonic()
         check = quick_check(line["text"], session, model, QUICK_CHECK_SECONDS)
         times.append(time.monotonic() - start)
-        heard = quick_understood(check, session)
+        heard = quick_understood(check, session, line["text"])
         if heard:
             skipped += 1
             if _wrong(heard, line):
