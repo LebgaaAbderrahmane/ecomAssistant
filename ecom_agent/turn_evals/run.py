@@ -35,13 +35,14 @@ def main() -> None:
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--only", default="", help="run only the cases whose name has this text")
     parser.add_argument("--no-judge", action="store_true")
+    parser.add_argument("--fallback", choices=MODELS, help="a second model, used only when the first one fails (like the agent)")
     parser.add_argument("--quick-check", action="store_true", help="run the Quick check (gemini-decision-1) before LLM 1")
     args = parser.parse_args()
     # The evals test what the agent decides, not how fast a free tier answers. Set here, not at import,
     # so the agent's tests keep the real limits.
     budget.TURN_SECONDS = 60.0
     budget.LLM_CALL_SECONDS = 25.0
-    suffix = "-quick" if args.quick_check else ""
+    suffix = ("-quick" if args.quick_check else "") + (f"-fb-{args.fallback}" if args.fallback else "")
     path = HERE / "results" / f"{datetime.now():%Y-%m-%d-%H%M}-{args.model}-{args.cases}{suffix}.md"
     path.parent.mkdir(exist_ok=True)
     # Why a Turn failed (rate limit, timeout...) goes to a log beside the results, not to the screen.
@@ -58,7 +59,7 @@ def main() -> None:
         dataset.add_evaluator(evaluator)
 
     report = dataset.evaluate_sync(
-        make_task(args.model, args.quick_check), name=f"{args.model}-{args.cases}",
+        make_task(args.model, args.quick_check, args.fallback or ""), name=f"{args.model}-{args.cases}",
         max_concurrency=args.concurrency, repeat=args.repeat, progress=True,
         # The judge shares a free tier too: wait and try again on a rate limit.
         retry_evaluators={"stop": stop_after_attempt(4), "wait": wait_fixed(30)},
@@ -79,7 +80,7 @@ def to_markdown(report: EvaluationReport, args: argparse.Namespace) -> str:
     lines = [
         f"# Evals: {args.model}, {args.cases} cases",
         "",
-        f"{datetime.now():%Y-%m-%d %H:%M}, repeat={args.repeat}, only={args.only or '-'}, quick check={'on' if args.quick_check else 'off'}",
+        f"{datetime.now():%Y-%m-%d %H:%M}, repeat={args.repeat}, only={args.only or '-'}, quick check={'on' if args.quick_check else 'off'}, fallback={args.fallback or '-'}",
         "",
         f"**{'PASS' if passed else 'FAIL'}**: false create/confirm/cancel must be 0, and {PASS_RATE:.0%}+ of cases pass.",
         "",

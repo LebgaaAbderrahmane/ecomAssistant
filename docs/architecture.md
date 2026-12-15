@@ -777,7 +777,8 @@ Weak (details in the report):
   - The agent's evals are in `ecom_agent/turn_evals/` (Pydantic Evals, `requirements-dev.txt`). Each case is a short
     chat in `turn_evals/cases/*.yaml`, run through the real `run_turn()` with one real model and a `FakeShop`.
     - Run: from `ecom_agent/`, `python -m turn_evals.run --model gemini` (or `groq`). Options: `--cases`, `--only`,
-      `--repeat`, `--no-judge`.
+      `--repeat`, `--no-judge`, `--quick-check`, `--fallback groq` (a second model used only when the first one
+      fails, like the agent's own Gemini then Groq).
     - Code checks: what back wrote (created, confirmed, cancelled, changed), escalation, failed Turns. A write the case
       does not expect, or one made before the last step, is a false one. `gemini-decision-1` judges the reply text only, with closed questions (right language, Algerian words, polite, true facts, answers the question, does the expected thing); a score under 0.5 fails it.
     - Pass: no false create, confirm or cancel, and 90%+ of cases pass the code checks.
