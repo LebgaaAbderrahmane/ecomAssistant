@@ -5,7 +5,7 @@ import { runAgentBridge, type AgentBridgeDeps, type ShopSettings } from '../agen
 const shop: ShopSettings = {
   shopName: 'Dar Sneakers',
   isActive: true,
-  stallLimit: 5,
+  failedTurnLimit: 5,
   tone: 'formal',
   defaultLanguage: 'french',
 };
@@ -193,16 +193,16 @@ describe('runAgentBridge request', () => {
         merchantId: 'mer-1',
         customerId: 'cus-1',
         trigger: 'TRIGGER_CUSTOMER_MESSAGE',
-        settings: { stallLimit: 5, shopName: 'Dar Sneakers', tone: 'formal', defaultLanguage: 'french' },
+        settings: { failedTurnLimit: 5, shopName: 'Dar Sneakers', tone: 'formal', defaultLanguage: 'french' },
       },
     ]);
   });
 
-  it('leaves the stall limit unset when the merchant has no usable value', async () => {
+  it('leaves the failed turn limit unset when the merchant has no usable value', async () => {
     for (const stored of [0, -2]) {
-      const requests: Array<{ settings: { stallLimit?: number } }> = [];
+      const requests: Array<{ settings: { failedTurnLimit?: number } }> = [];
       const deps = makeDeps({
-        findShopSettings: async () => ({ ...shop, stallLimit: stored }),
+        findShopSettings: async () => ({ ...shop, failedTurnLimit: stored }),
         callAgent: async (request) => {
           requests.push(request);
           return { decision: 'DECISION_REPLY', text: 'ok' };
@@ -211,7 +211,7 @@ describe('runAgentBridge request', () => {
 
       await runAgentBridge('m1', deps);
 
-      assert.equal(requests[0].settings.stallLimit, undefined, `stored value ${stored}`);
+      assert.equal(requests[0].settings.failedTurnLimit, undefined, `stored value ${stored}`);
     }
   });
 });

@@ -59,6 +59,14 @@ def test_the_language_setting_holds_when_every_llm_is_down(make_deps):
     assert out.reply == "Un instant, je reviens vers vous."
 
 
+def test_the_failed_turn_limit_decides_when_a_human_takes_over(make_deps):
+    shop = ShopSettings(failed_turn_limit=2)
+
+    outs = [run_turn(customer_says("salam", shop=shop), make_deps(down(), down())) for _ in range(2)]
+
+    assert [out.escalation for out in outs] == [None, "stuck"]
+
+
 def test_the_language_setting_holds_when_the_quick_check_hands_over(make_deps):
     deps = make_deps(never_called(), never_called(), FakeQuickCheck(wants_human=0.95))
 

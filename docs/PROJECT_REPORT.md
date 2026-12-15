@@ -73,7 +73,6 @@ Scope: `ecom_agent/` plus the two files on the back side that call it
 #### B. The core PRD use case (COD confirmation) is not the core flow
 
 - PRD §7.1 is outbound: order webhook → confirmation message → customer answers. The first message is sent by `back` (Shopify path: `sendOrderNotification`; simulated orders: `orderConfirmation.service.ts` via the `order-confirmation` queue), not by the agent. The agent is inbound-only: `AgentService` has one RPC, `ProcessMessage`. There is no follow-up at T+2h/24h/48h and no use of `AgentConfig.followUpDelays` / `maxFollowUps`. The two confirmation paths also differ: only the simulated path sets the conversation state to `WAITING_CONFIRMATION`.
-- `AgentConfig.escalationThreshold` is sent to the agent as `settings.stall_limit`, but the old graph ignores it. The dashboard hint still says "negative messages". The stalled-Draft hand-over uses a constant, `MAX_STALLED_TURNS = 3` in `drafts.py` (issue 11).
 - The deterministic "buy fast-path" (`nodes/query.py:47-58`, used at `:69`) forces `createOrder` with empty args based on English words only.
 
 #### C. Language: Derdja / French / Arabic is not handled
@@ -85,7 +84,7 @@ Scope: `ecom_agent/` plus the two files on the back side that call it
 
 #### D. Merchant configuration is partly ignored
 
-- The merchant's `greeting` and `cartFollowUp` templates are saved but nothing sends them. Follow-up delays are saved but there are no follow-ups.
+- The merchant's `cartFollowUp` template and follow-up delays are saved, but there are no follow-ups.
 
 #### E. The agent only sees media as text
 
@@ -221,7 +220,7 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 #### F. Contracts and proto
 
 - Tool names are in sync across `contracts/src/tools.ts`, `generated/tools.json`, and `ecom_agent/tools/__init__.py` (11 each). But Python never reads `tools.json`; descriptions already differ (e.g. `suggestProducts`). `contract.test.ts` only guards the TS side. `back/scripts/export-contract.ts` is run by hand.
-- `ProcessMessageRequest` (`agent.proto`) carries ids, a trigger and the merchant's settings (stall limit, shop name, tone, default language). No text, media, history, trace id or deadline hint. The real contract is "shared DB + ids", which the proto hides. `DECISION_UNAVAILABLE = 3` is undocumented in `docs/grpc-contract.md`. `entities_json`/`data_json` are stringly typed. The contracts version was `0.1.0` until the `idempotency_key` field; it is `0.3.0` now.
+- `ProcessMessageRequest` (`agent.proto`) carries ids, a trigger and the merchant's settings (failed turn limit, shop name, tone, default language). No text, media, history, trace id or deadline hint. The real contract is "shared DB + ids", which the proto hides. `DECISION_UNAVAILABLE = 3` is undocumented in `docs/grpc-contract.md`. `entities_json`/`data_json` are stringly typed. The contracts version was `0.1.0` until the `idempotency_key` field; it is `0.3.0` now.
 
 #### G. Infra, repo hygiene, docs
 

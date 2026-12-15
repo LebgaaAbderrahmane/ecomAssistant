@@ -98,6 +98,19 @@ def test_the_merchant_settings_reach_the_turn(shop):
         assert line in llm2.prompts[0]
 
 
+@pytest.mark.parametrize(("limit", "decision"), [(1, Response.DECISION_ESCALATE), (None, Response.DECISION_REPLY)])
+def test_the_failed_turn_limit_reaches_the_turn(shop, limit, decision):
+    message = request()
+    if limit:
+        message.settings.failed_turn_limit = limit
+
+    response = server.AgentService(make_deps(shop, llm1=FakeLLM(RuntimeError("down")))).ProcessMessage(
+        message, FakeContext(),
+    )
+
+    assert response.decision == decision
+
+
 @pytest.mark.parametrize("value", ["", "pirate"])
 def test_a_setting_the_agent_does_not_know_uses_the_default(shop, value):
     llm2 = phrases("ok")

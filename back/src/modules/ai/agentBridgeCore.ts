@@ -10,7 +10,7 @@ interface BridgeCustomer {
 export interface ShopSettings {
   shopName: string;
   isActive: boolean;
-  stallLimit: number;
+  failedTurnLimit: number;
   tone: string;
   defaultLanguage: string;
 }
@@ -37,9 +37,9 @@ export interface AgentBridgeDeps {
   findShopSettings: (merchantId: string) => Promise<ShopSettings>;
 }
 
-const agentSettings = ({ stallLimit, shopName, tone, defaultLanguage }: ShopSettings): AgentSettings => ({
+const agentSettings = ({ failedTurnLimit, shopName, tone, defaultLanguage }: ShopSettings): AgentSettings => ({
   // Unset lets the agent use its own default.
-  ...(stallLimit > 0 ? { stallLimit } : {}),
+  ...(failedTurnLimit > 0 ? { failedTurnLimit } : {}),
   shopName,
   tone,
   defaultLanguage,

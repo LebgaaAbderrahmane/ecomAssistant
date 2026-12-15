@@ -97,11 +97,6 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
     "",
     "J'ai remarqué que vous étiez intéressé par \"{productName}\". Avez-vous des questions ?",
   ].join("\n"),
-  greeting: [
-    "Bienvenue chez {shopName} ! 👋",
-    "",
-    "Comment puis-je vous aider ?",
-  ].join("\n"),
 };
 
 function AgentConfigTab() {
@@ -205,13 +200,11 @@ function AgentConfigTab() {
     { key: "totalAmount", label: t('agent.placeholderTotalAmount'), token: "{totalAmount}" },
     { key: "wilaya", label: t('agent.placeholderWilaya'), token: "{wilaya}" },
     { key: "orderId", label: t('agent.placeholderOrderId'), token: "{orderId}" },
-    { key: "shopName", label: t('agent.placeholderShopName'), token: "{shopName}" },
   ];
 
   const templateKeys = [
     { key: "orderConfirmation", label: t('agent.templateOrderConfirmation') },
     { key: "cartFollowUp", label: t('agent.templateCartFollowUp') },
-    { key: "greeting", label: t('agent.templateGreeting') },
   ];
 
   const insertPlaceholder = (token: string) => {
@@ -228,8 +221,7 @@ function AgentConfigTab() {
       .replace(/\{productName\}/g, "T-shirt Premium")
       .replace(/\{totalAmount\}/g, "4,500")
       .replace(/\{wilaya\}/g, "Alger")
-      .replace(/\{orderId\}/g, "ORD-1234")
-      .replace(/\{shopName\}/g, "Ma Boutique");
+      .replace(/\{orderId\}/g, "ORD-1234");
   };
 
   if (loading)

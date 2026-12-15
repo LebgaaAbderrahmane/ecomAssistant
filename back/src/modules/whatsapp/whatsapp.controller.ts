@@ -12,7 +12,7 @@ import { notificationService } from "./notification.service";
 import { AuthenticatedRequest } from "../../middlwares/auth.middlware";
 import { enqueueMessageJob, enqueueOrderCreatedEvent } from "../../queues/message.queue";
 import { buildOrderMessage } from "./orderMessage";
-import { agentMayAnswer } from "../ai/agent.bridge";
+import { mayMessageCustomer } from "../ai/agent.bridge";
 import { transcribeAudio } from "../ai/media/transcription.service";
 import { captionImage } from "../ai/media/imageCaption.service";
 
@@ -262,7 +262,7 @@ export async function handleWebhook(
         console.log(`[WhatsApp] Message saved to conversation ${conversation.id} (type=${messageType})`);
 
         // A failed check must not lose the message: it is saved, so a second webhook would be skipped.
-        const readMedia = messageType !== "text" && (await agentMayAnswer(conversation).catch(() => true));
+        const readMedia = messageType !== "text" && (await mayMessageCustomer(conversation).catch(() => true));
 
         // ─── Voice: transcribe via Gemini, update content ──────────────
         if (readMedia && messageType === "voice" && filePath) {
@@ -812,6 +812,11 @@ export async function sendOrderNotification(order: {
     console.error(`[WhatsApp] order_created was not queued for order ${platformOrderId}:`, err);
   });
 
+  if (!(await mayMessageCustomer({ merchantId, customerId }))) {
+    console.log(`[WhatsApp] Skipping notification — agent is off or customer is blocked, order ${platformOrderId}`);
+    return;
+  }
+
   // Load merchant templates from AgentConfig
   const agentConfig = await prisma.agentConfig.findUnique({
     where: { merchantId },
@@ -890,6 +895,11 @@ export async function sendDeliveryStatusNotification(order: {
     console.log(
       `[WhatsApp] Skipping delivery status — WhatsApp not connected for merchant ${merchantId}`,
     );
+    return;
+  }
+
+  if (!(await mayMessageCustomer({ merchantId, customerId }))) {
+    console.log(`[WhatsApp] Skipping delivery status — agent is off or customer is blocked, order ${platformOrderId}`);
     return;
   }
 

@@ -16,6 +16,7 @@ class ShopSettings(BaseModel):
     name: str = ""
     tone: Tone = "friendly"
     language: LanguageSetting = "auto"
+    failed_turn_limit: int = 3
 
 
 def reply_language(setting: LanguageSetting, customer: Language) -> Language:

@@ -83,7 +83,7 @@ const defaultDeps: AgentBridgeDeps = {
       shopName,
       // No settings yet means the merchant never activated the agent.
       isActive: agentConfig?.isActive ?? false,
-      stallLimit: agentConfig?.escalationThreshold ?? 0,
+      failedTurnLimit: agentConfig?.escalationThreshold ?? 0,
       tone: agentConfig?.tone ?? 'friendly',
       defaultLanguage: agentConfig?.defaultLanguage ?? 'auto',
     };
@@ -91,7 +91,7 @@ const defaultDeps: AgentBridgeDeps = {
 };
 
 /** False for a blocked customer or an agent that is off. Takeover is not checked here. */
-export const agentMayAnswer = async (conversation: { merchantId: string; customerId: string }): Promise<boolean> =>
+export const mayMessageCustomer = async (conversation: { merchantId: string; customerId: string }): Promise<boolean> =>
   !silentReason(
     await defaultDeps.findCustomer(conversation.customerId),
     await defaultDeps.findShopSettings(conversation.merchantId),

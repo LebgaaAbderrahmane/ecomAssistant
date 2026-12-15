@@ -23,7 +23,7 @@ export type AgentTrigger =
   | 'TRIGGER_HANDBACK';
 
 export interface AgentSettings {
-  stallLimit?: number;
+  failedTurnLimit?: number;
   shopName: string;
   tone: string;
   defaultLanguage: string;

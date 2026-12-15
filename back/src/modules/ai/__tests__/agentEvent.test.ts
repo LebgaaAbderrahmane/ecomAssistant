@@ -6,7 +6,7 @@ import type { ProcessMessageRequest } from '../../../grpc/agent.client';
 const shop: ShopSettings = {
   shopName: 'Dar Sneakers',
   isActive: true,
-  stallLimit: 4,
+  failedTurnLimit: 4,
   tone: 'friendly',
   defaultLanguage: 'auto',
 };
@@ -46,7 +46,7 @@ describe('runAgentEvent', () => {
         merchantId: 'mer-1',
         customerId: 'cus-1',
         trigger: 'TRIGGER_HANDBACK',
-        settings: { stallLimit: 4, shopName: 'Dar Sneakers', tone: 'friendly', defaultLanguage: 'auto' },
+        settings: { failedTurnLimit: 4, shopName: 'Dar Sneakers', tone: 'friendly', defaultLanguage: 'auto' },
       },
     ]);
   });

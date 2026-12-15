@@ -1,6 +1,7 @@
 import prisma from '../../config/db.config';
 import { buildOrderConfirmationText } from './orderConfirmation.templates';
 import { openwaService } from '../whatsapp/whatsapp.service';
+import { mayMessageCustomer } from '../ai/agent.bridge';
 import { waitsForCodConfirmation } from './confirmationRules';
 
 export const sendOrderConfirmation = async (orderId: string) => {
@@ -11,6 +12,11 @@ export const sendOrderConfirmation = async (orderId: string) => {
 
   if (!waitsForCodConfirmation(order.status)) {
     console.log(`[orders] Order ${orderId} is ${order.status}, no COD confirmation needed`);
+    return;
+  }
+
+  if (!(await mayMessageCustomer(order))) {
+    console.log(`[orders] Order ${orderId}: agent is off or customer is blocked, no confirmation sent`);
     return;
   }
 

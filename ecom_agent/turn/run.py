@@ -169,7 +169,7 @@ def _fail(
 ) -> TurnResult:
     """Keeps the last saved Session. Only the failure count moves."""
     saved = deps.store.load(turn.conversation_id).model_copy(update={"failed_turns": before.failed_turns})
-    session, replies, escalation = _run_effects(saved, TurnFailed(), deps, budget, "")
+    session, replies, escalation = _run_effects(saved, TurnFailed(limit=turn.shop.failed_turn_limit), deps, budget, "")
     deps.store.save(session)
     language = reply_language(turn.shop.language, language or session.language)
     if escalation:

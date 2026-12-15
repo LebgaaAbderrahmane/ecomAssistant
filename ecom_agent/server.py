@@ -64,6 +64,8 @@ def _shop_settings(settings: agent_pb2.AgentSettings) -> ShopSettings:
         known["tone"] = settings.tone
     if settings.default_language in get_args(LanguageSetting):
         known["language"] = settings.default_language
+    if settings.failed_turn_limit > 0:
+        known["failed_turn_limit"] = settings.failed_turn_limit
     return ShopSettings(**known)
 
 
