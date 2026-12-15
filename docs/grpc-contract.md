@@ -212,7 +212,10 @@ are missing.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `stall_limit` | optional int32 | Stalled Turns in a row before the agent escalates. From `AgentConfig.escalationThreshold`. Unset when the merchant has no settings or the value is below 1; the agent then uses its default. The agent ignores it today. |
+| `failed_turn_limit` | optional int32 | Failed Turns in a row before the agent escalates. From `AgentConfig.escalationThreshold`. Unset when the merchant has no settings or the value is below 1; the agent then uses 3. |
+| `shop_name` | string | `Merchant.shopName`. |
+| `tone` | string | `friendly` or `formal`. The agent reads any other value as `friendly`. |
+| `default_language` | string | `auto`, `derdja`, `french` or `arabic`. The agent reads any other value as `auto`. |
 
 ### Triggers
 

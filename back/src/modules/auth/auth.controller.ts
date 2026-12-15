@@ -33,6 +33,14 @@ export async function getMe(req: AuthenticatedRequest, res: Response, next: Next
   }
 }
 
+export async function updateMe(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    res.json(await authService.updateShopName(req.merchant!.merchantId, req.body.shopName));
+  } catch (err) {
+    next(err);
+  }
+}
+
 export const signup = async (
   req: Request,
   res: Response,

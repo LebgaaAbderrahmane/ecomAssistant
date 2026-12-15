@@ -25,7 +25,7 @@ export function Activation() {
       await api.post('/agent-config/activate', {})
       navigate('/dashboard')
     } catch {
-      navigate('/dashboard')
+      setError(t('activation.activateError'))
     } finally {
       setActivating(false)
     }

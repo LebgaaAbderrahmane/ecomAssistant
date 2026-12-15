@@ -12,6 +12,7 @@ import { notificationService } from "./notification.service";
 import { AuthenticatedRequest } from "../../middlwares/auth.middlware";
 import { enqueueMessageJob, enqueueOrderCreatedEvent } from "../../queues/message.queue";
 import { buildOrderMessage } from "./orderMessage";
+import { mayMessageCustomer } from "../ai/agent.bridge";
 import { transcribeAudio } from "../ai/media/transcription.service";
 import { captionImage } from "../ai/media/imageCaption.service";
 
@@ -260,8 +261,11 @@ export async function handleWebhook(
 
         console.log(`[WhatsApp] Message saved to conversation ${conversation.id} (type=${messageType})`);
 
+        // A failed check must not lose the message: it is saved, so a second webhook would be skipped.
+        const readMedia = messageType !== "text" && (await mayMessageCustomer(conversation).catch(() => true));
+
         // ─── Voice: transcribe via Gemini, update content ──────────────
-        if (messageType === "voice" && filePath) {
+        if (readMedia && messageType === "voice" && filePath) {
           const fullPath = path.resolve("/app", filePath.slice(1)); // strip leading /
           try {
             const transcript = await transcribeAudio(fullPath, mimeType!);
@@ -283,7 +287,7 @@ export async function handleWebhook(
         }
 
         // ─── Image: caption via Gemini, update content + entities ─────
-        if (messageType === "image" && filePath) {
+        if (readMedia && messageType === "image" && filePath) {
           const fullPath = path.resolve("/app", filePath.slice(1));
           try {
             const result = await captionImage(fullPath, mimeType!);
@@ -808,6 +812,11 @@ export async function sendOrderNotification(order: {
     console.error(`[WhatsApp] order_created was not queued for order ${platformOrderId}:`, err);
   });
 
+  if (!(await mayMessageCustomer({ merchantId, customerId }))) {
+    console.log(`[WhatsApp] Skipping notification — agent is off or customer is blocked, order ${platformOrderId}`);
+    return;
+  }
+
   // Load merchant templates from AgentConfig
   const agentConfig = await prisma.agentConfig.findUnique({
     where: { merchantId },
@@ -886,6 +895,11 @@ export async function sendDeliveryStatusNotification(order: {
     console.log(
       `[WhatsApp] Skipping delivery status — WhatsApp not connected for merchant ${merchantId}`,
     );
+    return;
+  }
+
+  if (!(await mayMessageCustomer({ merchantId, customerId }))) {
+    console.log(`[WhatsApp] Skipping delivery status — agent is off or customer is blocked, order ${platformOrderId}`);
     return;
   }
 

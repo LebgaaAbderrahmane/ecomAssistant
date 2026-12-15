@@ -73,20 +73,18 @@ Scope: `ecom_agent/` plus the two files on the back side that call it
 #### B. The core PRD use case (COD confirmation) is not the core flow
 
 - PRD §7.1 is outbound: order webhook → confirmation message → customer answers. The first message is sent by `back` (Shopify path: `sendOrderNotification`; simulated orders: `orderConfirmation.service.ts` via the `order-confirmation` queue), not by the agent. The agent is inbound-only: `AgentService` has one RPC, `ProcessMessage`. There is no follow-up at T+2h/24h/48h and no use of `AgentConfig.followUpDelays` / `maxFollowUps`. The two confirmation paths also differ: only the simulated path sets the conversation state to `WAITING_CONFIRMATION`.
-- `AgentConfig.escalationThreshold` is sent to the agent as `settings.stall_limit`, but the old graph ignores it. The dashboard hint still says "negative messages". The stalled-Draft hand-over uses a constant, `MAX_STALLED_TURNS = 3` in `drafts.py` (issue 11).
 - The deterministic "buy fast-path" (`nodes/query.py:47-58`, used at `:69`) forces `createOrder` with empty args based on English words only.
 
 #### C. Language: Derdja / French / Arabic is not handled
 
-- Every prompt is English. No language detection. `AgentConfig.defaultLanguage`, `Conversation.language`, `Customer.language` are never read.
+- `Conversation.language` and `Customer.language` are never read.
 - `text/patterns.py:3` `NUM_RE` = any digit → "continue draft". "je veux 2 autres produits" is treated as an answer to the pending question.
 - The keyword lists in `text/patterns.py` (`AFFIRM_RE`, `CANCEL_RE`, `BUY_RE`) contain only Latin words, so Arabic script never matches. The `[a-z]{3,}` tokenizer (`text/patterns.py:17` `WORD_RE`) skips Arabic script and cuts accented French words.
 - Three hardcoded fallback strings in three languages, all in `prompts/common.py:11-13`: `DEFAULT_REPLY` ("I understood your request."), `ASK_MORE_INFO` ("Could you provide some more information, please?"), `GREETING` ("Bonjour, comment puis-je vous aider ?").
 
-#### D. Merchant configuration is ignored
+#### D. Merchant configuration is partly ignored
 
-- `AgentConfig` (tone, defaultLanguage, templates, isActive) never reaches the agent. Every merchant gets the same English assistant with no name and no shop name.
-- No persona / system prompt block. `prompts/reply.py:1-8` (`REPLY_FROM_TOOL`) is the only "who am I" text and it only covers tool results.
+- The merchant's `cartFollowUp` template and follow-up delays are saved, but there are no follow-ups.
 
 #### E. The agent only sees media as text
 
@@ -177,9 +175,7 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 - **Wilaya delivery cost editor is a placeholder.** `Settings.tsx:1181-1194` renders two strings. No back routes touch `WilayaDeliveryCost`. Without hand-seeded rows, `calculateShipping` returns NOT_FOUND and `createOrder` logs "defaulting to 0" (`registry.ts:488`).
 - **Billing is a stub.** `billing.routes.ts:9` registers the Chargily webhook as `GET` (Chargily POSTs); `billing.controller.ts:6-9` only logs; `chargily.client.ts::verifyWebhookSignature` is never called; no `Subscription` model; `config/plans.ts` prices only a checkout; no plan limit is enforced anywhere; no 14-day trial. `front/src/pages/dashboard/Billing.tsx` is empty; the sidebar shows a hardcoded "Growth Plan / Expires on Jul 11, 2026" (`Sidebar.tsx:144-151`).
 - **Forgot-password page missing.** `Login.tsx:85-91` links to `/forgot-password`; no route exists. Back has `POST /auth/forgot-password`.
-- **Onboarding has no server-side state.** `Activation.tsx:45` marks steps done by index; `AgentConfig.tsx:27-29` and `Activation.tsx:26-28` swallow errors and move on. `StoreConnection.tsx:102-103` WooCommerce card just navigates; the connector is commented out (`connections/StoreConnectionFactory.ts:32-36`).
-- **`AgentConfig.isActive` is never checked.** The Activate button sets it (`agent-config.service.ts:32-38`), but no code on the message path reads it. Any merchant with a connected WhatsApp session gets automatic replies, active or not.
-- **`Customer.blocked` is never enforced.** Set by `bulkBlockCustomers`, never checked in the webhook or the bridge.
+- **Onboarding has no server-side state.** `Activation.tsx:45` marks steps done by index; `AgentConfig.tsx:27-29` swallows errors and moves on. `StoreConnection.tsx:102-103` WooCommerce card just navigates; the connector is commented out (`connections/StoreConnectionFactory.ts:32-36`).
 - **Image-to-product search is half built.** `modules/ai/media/imageCaption.service.ts` produces a caption but nothing feeds it into `searchProducts`.
 
 #### B. Backend correctness
@@ -224,7 +220,7 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 #### F. Contracts and proto
 
 - Tool names are in sync across `contracts/src/tools.ts`, `generated/tools.json`, and `ecom_agent/tools/__init__.py` (11 each). But Python never reads `tools.json`; descriptions already differ (e.g. `suggestProducts`). `contract.test.ts` only guards the TS side. `back/scripts/export-contract.ts` is run by hand.
-- `ProcessMessageRequest` (`agent.proto`) carries ids, a trigger and the stall limit. No text, media, language, other merchant config, history, trace id or deadline hint. The real contract is "shared DB + ids", which the proto hides. `DECISION_UNAVAILABLE = 3` is undocumented in `docs/grpc-contract.md`. `entities_json`/`data_json` are stringly typed. The contracts version was `0.1.0` until the `idempotency_key` field; it is `0.3.0` now.
+- `ProcessMessageRequest` (`agent.proto`) carries ids, a trigger and the merchant's settings (failed turn limit, shop name, tone, default language). No text, media, history, trace id or deadline hint. The real contract is "shared DB + ids", which the proto hides. `DECISION_UNAVAILABLE = 3` is undocumented in `docs/grpc-contract.md`. `entities_json`/`data_json` are stringly typed. The contracts version was `0.1.0` until the `idempotency_key` field; it is `0.3.0` now.
 
 #### G. Infra, repo hygiene, docs
 

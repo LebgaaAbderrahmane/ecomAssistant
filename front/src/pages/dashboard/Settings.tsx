@@ -21,6 +21,7 @@ import { Badge } from "../../components/ui/Badge.js";
 import { Card } from "../../components/ui/Card.js";
 import { api } from "../../lib/api.js";
 import { Input } from "../../components/ui/Input.js";
+import { useAuth } from "../../lib/auth.js";
 import { useNotifications } from "../../lib/notifications.js";
 import { useTranslation } from 'react-i18next';
 import { DELIVERY_PROVIDERS, getProviderMeta, DeliveryProviderKey } from '@ecomassistant/shared';
@@ -96,15 +97,14 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
     "",
     "J'ai remarqué que vous étiez intéressé par \"{productName}\". Avez-vous des questions ?",
   ].join("\n"),
-  greeting: [
-    "Bienvenue chez {shopName} ! 👋",
-    "",
-    "Comment puis-je vous aider ?",
-  ].join("\n"),
 };
 
 function AgentConfigTab() {
   const { t } = useTranslation('settings');
+  const { user, updateShopName } = useAuth();
+  // null until the merchant types, so a late profile load still shows.
+  const [typedShopName, setTypedShopName] = useState<string | null>(null);
+  const shopNameTooShort = typedShopName !== null && typedShopName.trim().length < 2;
   const [isActive, setIsActive] = useState(false);
   const [language, setLanguage] = useState("auto");
   const [tone, setTone] = useState("friendly");
@@ -117,6 +117,7 @@ function AgentConfigTab() {
   const [escalationThreshold, setEscalationThreshold] = useState("3");
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     api
@@ -142,13 +143,18 @@ function AgentConfigTab() {
         if (cfg.templates) setTemplates({ ...DEFAULT_TEMPLATES, ...cfg.templates });
         if (cfg.escalationThreshold !== undefined) setEscalationThreshold(String(cfg.escalationThreshold));
       })
-      .catch(() => {})
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   }, []);
 
   const handleSave = async () => {
+    if (shopNameTooShort) return;
     setSaving(true);
     try {
+      if (typedShopName !== null) {
+        await updateShopName(typedShopName);
+        setTypedShopName(null);
+      }
       await api.put("/agent-config", {
         isActive,
         defaultLanguage: language,
@@ -194,13 +200,11 @@ function AgentConfigTab() {
     { key: "totalAmount", label: t('agent.placeholderTotalAmount'), token: "{totalAmount}" },
     { key: "wilaya", label: t('agent.placeholderWilaya'), token: "{wilaya}" },
     { key: "orderId", label: t('agent.placeholderOrderId'), token: "{orderId}" },
-    { key: "shopName", label: t('agent.placeholderShopName'), token: "{shopName}" },
   ];
 
   const templateKeys = [
     { key: "orderConfirmation", label: t('agent.templateOrderConfirmation') },
     { key: "cartFollowUp", label: t('agent.templateCartFollowUp') },
-    { key: "greeting", label: t('agent.templateGreeting') },
   ];
 
   const insertPlaceholder = (token: string) => {
@@ -217,12 +221,15 @@ function AgentConfigTab() {
       .replace(/\{productName\}/g, "T-shirt Premium")
       .replace(/\{totalAmount\}/g, "4,500")
       .replace(/\{wilaya\}/g, "Alger")
-      .replace(/\{orderId\}/g, "ORD-1234")
-      .replace(/\{shopName\}/g, "Ma Boutique");
+      .replace(/\{orderId\}/g, "ORD-1234");
   };
 
   if (loading)
     return <div className="text-sm text-on-muted py-4">{t('loading', { ns: 'common' })}</div>;
+
+  // No form without the saved values: saving the defaults would turn the agent off.
+  if (loadFailed)
+    return <div className="text-sm text-red-600 py-4">{t('agent.loadError')}</div>;
 
   return (
     <div className="space-y-6">
@@ -253,6 +260,17 @@ function AgentConfigTab() {
             />
           </button>
         </div>
+      </Card>
+
+      <Card>
+        <Input
+          label={t('agent.shopName')}
+          value={typedShopName ?? user?.shopName ?? ""}
+          onChange={(e) => setTypedShopName(e.target.value)}
+          maxLength={64}
+          error={shopNameTooShort ? t('agent.shopNameTooShort') : undefined}
+        />
+        <p className="mt-1.5 text-xs text-on-muted">{t('agent.shopNameHint')}</p>
       </Card>
 
       {/* Section 2: Language & Tone */}

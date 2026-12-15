@@ -1,0 +1,49 @@
+# The merchant's settings: shop name, tone and reply language. Same shop as normal.yaml.
+cases:
+- name: tone_formal_french
+  inputs:
+    steps: ["Vous avez des Nike ?"]
+    settings: {name: Dar Sneakers, tone: formal}
+  expected_output:
+    reply: in French, shows the Nike Air Max with its price, polite and professional, no slang, no emoji
+  metadata: {lang: french}
+
+- name: tone_friendly_french
+  inputs:
+    steps: ["Vous avez des Nike ?"]
+    settings: {name: Dar Sneakers, tone: friendly}
+  expected_output:
+    reply: in French, shows the Nike Air Max with its price, warm and simple
+  metadata: {lang: french}
+
+- name: shop_name_at_hello
+  inputs:
+    steps: ["salam"]
+    settings: {name: Dar Sneakers}
+  expected_output:
+    reply: names the shop "Dar Sneakers" and asks which product the customer wants
+  metadata: {lang: derdja_latin}
+
+- name: language_french_for_a_derdja_customer
+  inputs:
+    steps: ["3andkom Nike?", "bch7al la livraison l Oran?"]
+    settings: {language: french}
+  expected_output:
+    reply: every reply is in French, gives the delivery cost to Oran
+  metadata: {lang: french}
+
+- name: language_arabic_for_a_french_customer
+  inputs:
+    steps: ["Vous avez des Nike ?"]
+    settings: {language: arabic}
+  expected_output:
+    reply: in Modern Standard Arabic, shows the Nike Air Max with its price
+  metadata: {lang: arabic}
+
+- name: language_derdja_keeps_the_letters
+  inputs:
+    steps: ["عندكم نايك؟"]
+    settings: {language: derdja}
+  expected_output:
+    reply: in Algerian Arabic written in Arabic letters, shows the Nike Air Max or asks which product
+  metadata: {lang: derdja_arabic}

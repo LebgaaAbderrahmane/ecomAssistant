@@ -1,5 +1,20 @@
 import type { AgentSettings, ProcessMessageRequest, ProcessMessageResponse } from '../../grpc/agent.client';
 
+interface BridgeCustomer {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  blocked: boolean;
+}
+
+export interface ShopSettings {
+  shopName: string;
+  isActive: boolean;
+  failedTurnLimit: number;
+  tone: string;
+  defaultLanguage: string;
+}
+
 export interface AgentBridgeDeps {
   findMessage: (
     messageId: string
@@ -12,35 +27,41 @@ export interface AgentBridgeDeps {
       takenOverByHuman: boolean;
     };
   } | null>;
-  findCustomer: (
-    customerId: string
-  ) => Promise<{ id: string; name: string | null; phone: string | null } | null>;
+  findCustomer: (customerId: string) => Promise<BridgeCustomer | null>;
   callAgent: (request: ProcessMessageRequest) => Promise<ProcessMessageResponse>;
   deliverReply: (conversationId: string, text: string) => Promise<void>;
   escalate: (
     conversation: { id: string; merchantId: string },
     customer: { id: string; name: string | null; phone: string | null } | null
   ) => Promise<void>;
-  // The merchant's stall limit, or null when the merchant has no settings.
-  findStallLimit: (merchantId: string) => Promise<number | null>;
+  findShopSettings: (merchantId: string) => Promise<ShopSettings>;
 }
 
-const agentSettings = async (
-  merchantId: string,
-  deps: Pick<AgentBridgeDeps, 'findStallLimit'>,
-): Promise<AgentSettings> => {
-  const stallLimit = await deps.findStallLimit(merchantId);
+const agentSettings = ({ failedTurnLimit, shopName, tone, defaultLanguage }: ShopSettings): AgentSettings => ({
   // Unset lets the agent use its own default.
-  return stallLimit && stallLimit > 0 ? { stallLimit } : {};
+  ...(failedTurnLimit > 0 ? { failedTurnLimit } : {}),
+  shopName,
+  tone,
+  defaultLanguage,
+});
+
+/** Why the customer must get no automatic answer, or null when the agent may answer. */
+export const silentReason = (
+  customer: Pick<BridgeCustomer, 'blocked'> | null,
+  shop: Pick<ShopSettings, 'isActive'>,
+): string | null => {
+  if (customer?.blocked) return 'customer is blocked';
+  if (!shop.isActive) return 'agent is turned off';
+  return null;
 };
 
 /**
  * gRPC message destination: load the inbound message
  * and forward it to the Python agent's AgentService.ProcessMessage. The agent's
  * reply is persisted + sent by the backend; DECISION_ESCALATE / unavailability
- * hand the conversation to a human. A human-owned conversation is never given
- * an auto-reply. If the agent call fails the error is rethrown so the job
- * fails and BullMQ retries it.
+ * hand the conversation to a human. A human-owned conversation, a blocked
+ * customer and a shop whose agent is off never get an auto-reply. If the agent
+ * call fails the error is rethrown so the job fails and BullMQ retries it.
  */
 export const runAgentBridge = async (
   messageId: string,
@@ -57,6 +78,12 @@ export const runAgentBridge = async (
     return;
   }
   const customer = await deps.findCustomer(conversation.customerId);
+  const shop = await deps.findShopSettings(conversation.merchantId);
+  const silent = silentReason(customer, shop);
+  if (silent) {
+    console.log(`[message] ${messageId} -> ${silent}, skipping agent`);
+    return;
+  }
 
   console.log(`[message] ${messageId} -> agent`);
   const response = await deps.callAgent({
@@ -65,7 +92,7 @@ export const runAgentBridge = async (
     merchantId: conversation.merchantId,
     customerId: conversation.customerId,
     trigger: 'TRIGGER_CUSTOMER_MESSAGE',
-    settings: await agentSettings(conversation.merchantId, deps),
+    settings: agentSettings(shop),
   });
 
   if (response.decision === 'DECISION_REPLY' && response.text.trim()) {
@@ -85,7 +112,7 @@ export interface AgentEvent {
   trigger: 'TRIGGER_ORDER_CREATED' | 'TRIGGER_HANDBACK';
 }
 
-export interface AgentEventDeps extends Pick<AgentBridgeDeps, 'callAgent' | 'findStallLimit'> {
+export interface AgentEventDeps extends Pick<AgentBridgeDeps, 'callAgent' | 'findShopSettings'> {
   findConversation: (conversationId: string) => Promise<{
     id: string;
     merchantId: string;
@@ -98,6 +125,8 @@ export interface AgentEventDeps extends Pick<AgentBridgeDeps, 'callAgent' | 'fin
 /**
  * Tell the agent that something happened, so it can update its Session. back sends
  * nothing to the customer for these calls and never escalates from the answer.
+ * Sent even when the agent is off or the customer is blocked: no LLM runs, and the
+ * Session must know the order when the agent answers again.
  */
 export const runAgentEvent = async (event: AgentEvent, deps: AgentEventDeps): Promise<void> => {
   const { conversationId, trigger } = event;
@@ -121,7 +150,7 @@ export const runAgentEvent = async (event: AgentEvent, deps: AgentEventDeps): Pr
     merchantId: conversation.merchantId,
     customerId: conversation.customerId,
     trigger,
-    settings: await agentSettings(conversation.merchantId, deps),
+    settings: agentSettings(await deps.findShopSettings(conversation.merchantId)),
   });
   console.log(`[agent-event] ${trigger} ${conversationId} -> agent told`);
 };

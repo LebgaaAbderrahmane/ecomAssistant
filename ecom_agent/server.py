@@ -2,6 +2,7 @@ import hmac
 import logging
 import os
 from concurrent import futures
+from typing import get_args
 
 import grpc
 import psycopg
@@ -10,6 +11,7 @@ import config  # noqa: F401  loads ecom_agent/.env and the log format
 from db import get_message
 from grpc_gen.agent.v1 import agent_pb2, agent_pb2_grpc
 from turn.ai.models import default_models
+from turn.core.shop_settings import LanguageSetting, ShopSettings, Tone
 from turn.infra.back import BackTools
 from turn.infra.session_store import PostgresSessionStore
 from turn.run import Trigger, TriggerFailed, TurnDeps, TurnInput, run_turn
@@ -20,7 +22,12 @@ log = logging.getLogger("ecom_agent.server")
 AGENT_GRPC_ADDR = os.environ.get("AGENT_GRPC_ADDR", "0.0.0.0:50052")
 INTERNAL_API_KEY = os.environ.get("INTERNAL_API_KEY", "dev-internal-key")
 # The answer to a message that is not from a customer, or has no text.
-GREETING = "Bonjour, comment puis-je vous aider ?"
+GREETINGS: dict[LanguageSetting, str] = {
+    "auto": "Bonjour, comment puis-je vous aider ?",
+    "french": "Bonjour, comment puis-je vous aider ?",
+    "derdja": "Salam, wach nqder n3awnek?",
+    "arabic": "مرحبا، كيف يمكنني مساعدتك؟",
+}
 
 # Unspecified comes from a caller older than the trigger field.
 _MESSAGE_TRIGGERS = (
@@ -48,6 +55,18 @@ def _trigger_name(trigger: int) -> str:
     # A newer back may send a number these stubs do not know, and Name() would raise on it.
     value = agent_pb2.ProcessMessageRequest.Trigger.DESCRIPTOR.values_by_number.get(trigger)
     return value.name if value else str(trigger)
+
+
+def _shop_settings(settings: agent_pb2.AgentSettings) -> ShopSettings:
+    # An unknown value must not fail the message: it uses the default.
+    known = {"name": settings.shop_name}
+    if settings.tone in get_args(Tone):
+        known["tone"] = settings.tone
+    if settings.default_language in get_args(LanguageSetting):
+        known["language"] = settings.default_language
+    if settings.failed_turn_limit > 0:
+        known["failed_turn_limit"] = settings.failed_turn_limit
+    return ShopSettings(**known)
 
 
 def _busy(request, context) -> agent_pb2.ProcessMessageResponse:
@@ -115,7 +134,7 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
         if role != "customer" or not text:
             return agent_pb2.ProcessMessageResponse(
                 decision=agent_pb2.ProcessMessageResponse.DECISION_REPLY,
-                text=GREETING,
+                text=GREETINGS[_shop_settings(request.settings).language],
             )
 
         try:
@@ -144,6 +163,7 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
             customer_id=request.customer_id,
             text=text,
             trigger=trigger,
+            shop=_shop_settings(request.settings),
         )
         # No run_once here: run_turn takes the Turn lock itself.
         try:

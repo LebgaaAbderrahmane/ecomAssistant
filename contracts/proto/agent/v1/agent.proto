@@ -41,8 +41,14 @@ message ProcessMessageRequest {
 
 // The merchant's settings that the agent reads.
 message AgentSettings {
-  // Stalled Turns in a row before the agent escalates. Unset means the agent's default.
-  optional int32 stall_limit = 1;
+  // Failed Turns in a row before the agent escalates. Unset means the agent's default.
+  optional int32 failed_turn_limit = 1;
+  // Empty when unknown.
+  string shop_name = 2;
+  // "friendly" or "formal". The agent reads any other value as "friendly".
+  string tone = 3;
+  // "auto", "derdja", "french" or "arabic". The agent reads any other value as "auto".
+  string default_language = 4;
 }
 
 message ProcessMessageResponse {

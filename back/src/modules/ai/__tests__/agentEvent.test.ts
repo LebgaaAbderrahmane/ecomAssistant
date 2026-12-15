@@ -1,7 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { runAgentEvent, type AgentEventDeps } from '../agentBridgeCore';
+import { runAgentEvent, type AgentEventDeps, type ShopSettings } from '../agentBridgeCore';
 import type { ProcessMessageRequest } from '../../../grpc/agent.client';
+
+const shop: ShopSettings = {
+  shopName: 'Dar Sneakers',
+  isActive: true,
+  failedTurnLimit: 4,
+  tone: 'friendly',
+  defaultLanguage: 'auto',
+};
 
 const conversation = {
   id: 'conv-1',
@@ -15,7 +23,7 @@ const makeDeps = (overrides: Partial<AgentEventDeps> = {}) => {
   const requests: ProcessMessageRequest[] = [];
   const deps: AgentEventDeps = {
     findConversation: async () => conversation,
-    findStallLimit: async () => 4,
+    findShopSettings: async () => shop,
     callAgent: async (request) => {
       requests.push(request);
       return { decision: 'DECISION_UNSPECIFIED', text: '' };
@@ -38,7 +46,7 @@ describe('runAgentEvent', () => {
         merchantId: 'mer-1',
         customerId: 'cus-1',
         trigger: 'TRIGGER_HANDBACK',
-        settings: { stallLimit: 4 },
+        settings: { failedTurnLimit: 4, shopName: 'Dar Sneakers', tone: 'friendly', defaultLanguage: 'auto' },
       },
     ]);
   });
@@ -84,6 +92,14 @@ describe('runAgentEvent', () => {
 
       assert.equal(requests.length, 0, trigger);
     }
+  });
+
+  it('agent turned off: still told, so its Session is right when the merchant turns it on', async () => {
+    const { deps, requests } = makeDeps({ findShopSettings: async () => ({ ...shop, isActive: false }) });
+
+    await runAgentEvent({ conversationId: 'conv-1', trigger: 'TRIGGER_ORDER_CREATED' }, deps);
+
+    assert.equal(requests.length, 1);
   });
 
   it('agent down: error rethrown so the job fails and BullMQ retries', async () => {

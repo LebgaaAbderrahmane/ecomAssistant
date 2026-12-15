@@ -1,6 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { runAgentBridge, type AgentBridgeDeps } from '../agentBridgeCore';
+import { runAgentBridge, type AgentBridgeDeps, type ShopSettings } from '../agentBridgeCore';
+
+const shop: ShopSettings = {
+  shopName: 'Dar Sneakers',
+  isActive: true,
+  failedTurnLimit: 5,
+  tone: 'formal',
+  defaultLanguage: 'french',
+};
 
 const makeDeps = (overrides: Partial<AgentBridgeDeps> = {}): AgentBridgeDeps => ({
   findMessage: async () => ({
@@ -12,11 +20,11 @@ const makeDeps = (overrides: Partial<AgentBridgeDeps> = {}): AgentBridgeDeps => 
       takenOverByHuman: false,
     },
   }),
-  findCustomer: async () => ({ id: 'cus-1', name: 'Client', phone: '+21369999991' }),
+  findCustomer: async () => ({ id: 'cus-1', name: 'Client', phone: '+21369999991', blocked: false }),
   callAgent: async () => ({ decision: 'DECISION_REPLY', text: 'Bonjour, comment puis-je vous aider ?' }),
   deliverReply: async () => {},
   escalate: async () => {},
-  findStallLimit: async () => null,
+  findShopSettings: async () => shop,
   ...overrides,
 });
 
@@ -112,11 +120,64 @@ describe('runAgentBridge error paths', () => {
   });
 });
 
+describe('runAgentBridge stays silent', () => {
+  const silentCases: Array<[string, Partial<AgentBridgeDeps>]> = [
+    [
+      'blocked customer',
+      { findCustomer: async () => ({ id: 'cus-1', name: 'Client', phone: '+21369999991', blocked: true }) },
+    ],
+    ['agent turned off', { findShopSettings: async () => ({ ...shop, isActive: false }) }],
+  ];
+
+  for (const [name, overrides] of silentCases) {
+    it(`${name}: no agent call, no reply, no escalation`, async () => {
+      const calls: string[] = [];
+      const deps = makeDeps({
+        callAgent: async () => {
+          calls.push('agent');
+          return { decision: 'DECISION_REPLY', text: 'auto reply' };
+        },
+        deliverReply: async () => {
+          calls.push('reply');
+        },
+        escalate: async () => {
+          calls.push('escalate');
+        },
+        ...overrides,
+      });
+
+      await runAgentBridge('m1', deps);
+
+      assert.deepEqual(calls, []);
+    });
+  }
+
+  it('unblocked customer: the next message gets a reply', async () => {
+    let blocked = true;
+    const delivered: string[] = [];
+    const deps = makeDeps({
+      findCustomer: async () => ({ id: 'cus-1', name: 'Client', phone: null, blocked }),
+      deliverReply: async (_conversationId, text) => {
+        delivered.push(text);
+      },
+    });
+
+    await runAgentBridge('m1', deps);
+    blocked = false;
+    await runAgentBridge('m2', deps);
+
+    assert.equal(delivered.length, 1);
+  });
+});
+
 describe('runAgentBridge request', () => {
-  it('sends the customer_message trigger and the merchant stall limit', async () => {
+  it('sends the customer_message trigger and the merchant settings', async () => {
     const requests: unknown[] = [];
     const deps = makeDeps({
-      findStallLimit: async (merchantId) => (merchantId === 'mer-1' ? 5 : null),
+      findShopSettings: async (merchantId) => {
+        assert.equal(merchantId, 'mer-1');
+        return shop;
+      },
       callAgent: async (request) => {
         requests.push(request);
         return { decision: 'DECISION_REPLY', text: 'ok' };
@@ -132,16 +193,16 @@ describe('runAgentBridge request', () => {
         merchantId: 'mer-1',
         customerId: 'cus-1',
         trigger: 'TRIGGER_CUSTOMER_MESSAGE',
-        settings: { stallLimit: 5 },
+        settings: { failedTurnLimit: 5, shopName: 'Dar Sneakers', tone: 'formal', defaultLanguage: 'french' },
       },
     ]);
   });
 
-  it('leaves the stall limit unset when the merchant has no usable value', async () => {
-    for (const stored of [null, 0, -2]) {
-      const requests: Array<{ settings?: unknown }> = [];
+  it('leaves the failed turn limit unset when the merchant has no usable value', async () => {
+    for (const stored of [0, -2]) {
+      const requests: Array<{ settings: { failedTurnLimit?: number } }> = [];
       const deps = makeDeps({
-        findStallLimit: async () => stored,
+        findShopSettings: async () => ({ ...shop, failedTurnLimit: stored }),
         callAgent: async (request) => {
           requests.push(request);
           return { decision: 'DECISION_REPLY', text: 'ok' };
@@ -150,7 +211,7 @@ describe('runAgentBridge request', () => {
 
       await runAgentBridge('m1', deps);
 
-      assert.deepEqual(requests[0].settings, {}, `stored value ${stored}`);
+      assert.equal(requests[0].settings.failedTurnLimit, undefined, `stored value ${stored}`);
     }
   });
 });

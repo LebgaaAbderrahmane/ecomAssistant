@@ -15,7 +15,6 @@ from turn.core.session import (
 )
 from turn.core.understood import CartOp, Understood
 
-MAX_FAILED_TURNS = 3
 
 
 @dataclass(frozen=True)
@@ -161,6 +160,8 @@ class CancelResult:
 class TurnFailed:
     """Sent with the Session from before the Turn."""
 
+    limit: int = 3
+
 
 Event = (
     Understood | OrderCreated | HandbackReceived | OrderRead | ShippingFound | SearchResult | OrderMade
@@ -195,8 +196,8 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
         case OrderRead(request=ReadOrder(purpose="handback"), order=order):
             orders.sync(session, order, handback=True)
             return session, []
-        case TurnFailed():
-            return _failed(session)
+        case TurnFailed(limit=limit):
+            return _failed(session, limit)
         case Understood():
             session.failed_turns = 0
             # Only the next message answers "for which wilaya?". The prompt reads it as a delivery question.
@@ -214,9 +215,9 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
             assert_never(session.state)
 
 
-def _failed(session: Session) -> tuple[Session, list[Effect]]:
+def _failed(session: Session, limit: int) -> tuple[Session, list[Effect]]:
     session.failed_turns += 1
-    if session.failed_turns >= MAX_FAILED_TURNS:
+    if session.failed_turns >= limit:
         session.failed_turns = 0
         return session, [Escalate(reason="stuck")]
     return session, [Say(reply=OneMoment())]

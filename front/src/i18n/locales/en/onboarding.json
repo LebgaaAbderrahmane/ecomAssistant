@@ -58,6 +58,7 @@
     "title": "Activation",
     "description": "Check the items below before activating your agent",
     "activateButton": "Activate my agent",
+    "activateError": "Your agent could not be activated. Please try again.",
     "hint": "You can change these settings later from settings"
   }
 }

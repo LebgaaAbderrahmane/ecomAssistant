@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+const shopName = z
+  .string({ required_error: "Shop name is required" })
+  .trim()
+  .min(2, "Shop name must be at least 2 characters")
+  .max(64, "Shop name must be at most 64 characters");
 
 export const signupSchema = z.object({
   email: z
@@ -11,11 +16,10 @@ export const signupSchema = z.object({
     .min(8, "Password must be at least 8 characters")
     .regex(/[0-9]/, "Password must contain at least one number"),
 
-  shopName: z
-    .string({ required_error: "Shop name is required" })
-    .min(2, "Shop name must be at least 2 characters")
-    .max(64, "Shop name must be at most 64 characters"),
+  shopName,
 });
+
+export const updateShopNameSchema = z.object({ shopName });
 
 export const verifyEmailSchema = z.object({
   email: z
