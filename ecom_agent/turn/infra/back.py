@@ -1,6 +1,7 @@
 import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
 from grpc_gen.tools.v1 import tool_pb2
@@ -88,18 +89,15 @@ class BackTools:
             raise ToolFailed(f"conversation context: {exc}") from exc
         return _back_order(order) if order else None
 
-    def recent_messages(self, text: str, *, timeout: float) -> list[ChatLine]:
-        """The last RECENT_MESSAGES before the message being read (its text), oldest first."""
+    def recent_messages(self, sent_at: datetime, *, timeout: float) -> list[ChatLine]:
+        """The last RECENT_MESSAGES sent before sent_at (the message being read), oldest first."""
         try:
-            messages = self._get_context(timeout=timeout, limit=RECENT_MESSAGES + 1).messages
+            # Newer messages of a burst can follow the one being read: they are for the next Turns.
+            messages = self._get_context(timeout=timeout, limit=RECENT_MESSAGES * 3).messages
         except tool_grpc.ToolCallError as exc:
             raise ToolFailed(f"conversation context: {exc}") from exc
-        # back's list ends with the message being read, or with newer ones the next Turns read.
-        for i in range(len(messages) - 1, -1, -1):
-            if messages[i].sender == "customer" and messages[i].text.strip() == text.strip():
-                messages = messages[:i]
-                break
-        return [ChatLine(sender=m.sender, text=m.text) for m in messages[-RECENT_MESSAGES:]]
+        before = [m for m in messages if m.created_at and _utc(m.created_at) < _utc(sent_at)]
+        return [ChatLine(sender=m.sender, text=m.text) for m in before[-RECENT_MESSAGES:]]
 
     def create_order(self, draft_id: str, item: CartItem, address: DeliveryAddress, *, timeout: float) -> str:
         """A repeated draft_id returns the order made the first time."""
@@ -161,6 +159,11 @@ class BackTools:
         if not isinstance(data, dict):
             raise ToolFailed(f"{name}: the answer is not a JSON object")
         return data
+
+
+def _utc(moment: datetime) -> datetime:
+    # back's database keeps UTC times with no zone.
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def _product(raw: dict) -> Product:

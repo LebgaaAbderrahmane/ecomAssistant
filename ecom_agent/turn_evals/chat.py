@@ -2,6 +2,7 @@
 import threading
 import time
 import uuid
+from datetime import UTC, datetime
 from collections import deque
 from collections.abc import Callable
 
@@ -168,15 +169,17 @@ def _run_chat(chat: Chat, model_name: str, quick_check: bool, fallback: str = ""
         before = store.load(conversation_id).failed_turns
         written = len(shop.done)
         start = time.monotonic()
+        sent_at = datetime.now(UTC)
         if text:
             # Like back: the message is saved before the agent reads it.
-            shop.chat.append(BackendMessage(sender="customer", text=text))
+            shop.chat.append(BackendMessage(sender="customer", text=text, created_at=sent_at))
         out = run_turn(TurnInput(
             conversation_id=conversation_id, message_id="" if text == "" else uuid.uuid4().hex,
             merchant_id="shop1", customer_id="cust1", text=text, trigger=trigger, shop=chat.settings,
+            sent_at=sent_at if text else None,
         ), deps)
         if out.reply:
-            shop.chat.append(BackendMessage(sender="ai", text=out.reply))
+            shop.chat.append(BackendMessage(sender="ai", text=out.reply, created_at=datetime.now(UTC)))
         failed_turns += store.load(conversation_id).failed_turns > before
         escalated = escalated or out.escalation is not None
         turns.append(Turn(customer=step, agent=out.reply, wrote=shop.done[written:], seconds=time.monotonic() - start))

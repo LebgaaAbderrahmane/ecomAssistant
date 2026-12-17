@@ -25,7 +25,7 @@ How the system works is in [architecture.md](architecture.md).
 - [x] **Agent evals.** Short test chats with a fake shop (`ecom_agent/turn_evals/`), scored by code checks and an LLM judge, plus a runner against the real `back` (#137).
 - [x] **Confirm an order from the customer's reply.** The customer says "oui" and the agent confirms the current order. It never asks for an id. (Tested in French. Other languages are in the language item below.)
 - [x] **Keep the agent's working notes after a restart.** The agent's own state (an order in progress, the fields already collected) is saved in Postgres (`agent.sessions`), one row per conversation.
-- [x] **See the recent chat.** LLM 1 reads the last 10 chat messages (customer, agent and merchant) before the new one, so "the one before" or "same address" can point at an old message. The agent reads `back`'s current order when it needs it (`GetConversationContext`).
+- [x] **See the recent chat.** The agent understands "the one before" or "same address": LLM 1 reads the last 10 chat messages.
 - [x] **Side questions keep the order open.** The customer asks the price, the delivery cost, the stock or the order status while an order is open. The agent answers with read-only tools and the order stays as it was. A second product after an order starts a new order, and "khlas, ma bghitch" closes the order request. (#131)
 - [x] **Take the chat back from the merchant.** After a handback the agent reads the current order from `back`, sets its memory from it (made, changed, cancelled or none) and sends no message. (#135)
 

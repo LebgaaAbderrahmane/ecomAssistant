@@ -18,7 +18,7 @@ Never guess. Only fill what the message says.
 - Recent chat: the messages before this one, oldest first. "ai" is the shop (you), "merchant" is the shop owner.
   Read it only to understand what the new message points to ("li 9bel", "the one before", "same address", "it").
   Fill a field from it only when the new message points to it. A product the new message points to that is not in
-  "Products we showed" goes in product, by its name. answer, cancel, wants_human and angry come only from the new
+  "Products we showed" goes in the cart_ops product, by its name. answer, cancel, wants_human and angry come only from the new
   message, never from an old one. Never fill a field for something only an old message said.
 
 - language: the language of the message. When the message alone does not show it (only an address, a name, a

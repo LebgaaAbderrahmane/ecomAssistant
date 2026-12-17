@@ -16,7 +16,7 @@ This ADR replaces `docs/specs/agent-turn.md` (deleted on 2026-12-17; it is in gi
 - `transition(session, action) -> (session, effects)` is a pure function: no DB, no LLM, no gRPC. It holds the order rules and is tested with plain unit tests.
 - One yes to the Summary creates the order: code calls `createOrder`, then `confirmOrder`.
 - The model layer is Pydantic AI, behind `understand()` and `phrase()`, so models can change before production.
-- LLM 1 sees the last 10 chat messages (customer, agent and merchant), only to understand what the new message points to. Yes, no, cancel, angry and "a person" come only from the new message. Code still owns the state, so an old message can't make a write by itself. Agreed on 26 Nov 2026, lost in #124 and #138, added back on 17 Dec 2026. No tool loads older messages.
+- LLM 1 sees the last 10 chat messages (customer, agent and merchant), only to understand what the new message points to. Yes, no, cancel, angry and "a person" come only from the new message. Code still owns the state, so an old message can't make a write by itself. No tool loads older messages.
 
 ## Code structure
 

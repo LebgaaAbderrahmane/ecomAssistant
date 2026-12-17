@@ -4,6 +4,7 @@ import uuid
 from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Literal, assert_never
 
@@ -66,6 +67,8 @@ class TurnInput:
     text: str
     trigger: Trigger = Trigger.CUSTOMER_MESSAGE
     shop: ShopSettings = ShopSettings()
+    # When back saved the message. None: LLM 1 gets no recent chat.
+    sent_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -156,8 +159,10 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
 
 def _recent_messages(turn: TurnInput, deps: TurnDeps, budget: TurnBudget) -> list[ChatLine]:
     """They only help LLM 1, so the Turn goes on without them."""
+    if turn.sent_at is None:
+        return []
     try:
-        return deps.tools.recent_messages(turn.text, timeout=min(RECENT_CHAT_SECONDS, budget.seconds_left()))
+        return deps.tools.recent_messages(turn.sent_at, timeout=min(RECENT_CHAT_SECONDS, budget.seconds_left()))
     except (ToolFailed, BudgetSpent):
         logger.warning("no recent chat for conversation=%s", turn.conversation_id, exc_info=True)
         return []
