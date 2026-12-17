@@ -8,8 +8,13 @@ describe('ordersWhere', () => {
     assert.equal(ordersWhere({ merchantId: 'm2', noAnswer: true }).merchantId, 'm2');
   });
 
-  it('keeps only marked orders for the No answer filter', () => {
-    assert.deepEqual(ordersWhere({ merchantId: 'm1', noAnswer: true }), { merchantId: 'm1', noAnswerAt: { not: null } });
+  it('keeps only marked orders that still wait for the No answer filter', () => {
+    assert.deepEqual(ordersWhere({ merchantId: 'm1', noAnswer: true }), {
+      merchantId: 'm1',
+      AND: [{ noAnswerAt: { not: null } }, { status: 'PENDING' }],
+    });
+    const both = ordersWhere({ merchantId: 'm1', status: 'CONFIRMED', noAnswer: true });
+    assert.deepEqual(both.status, { in: ['CONFIRMED'] });
     assert.deepEqual(ordersWhere({ merchantId: 'm1', noAnswer: false }), { merchantId: 'm1' });
   });
 });

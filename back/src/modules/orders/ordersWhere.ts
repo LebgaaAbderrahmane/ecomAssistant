@@ -2,5 +2,6 @@
 export const ordersWhere = (params: { merchantId: string; status?: string; noAnswer?: boolean }) => ({
   merchantId: params.merchantId,
   ...(params.status && { status: { in: params.status.split(',') } }),
-  ...(params.noAnswer && { noAnswerAt: { not: null } }),
+  // Only a still-waiting order is "No answer"; AND keeps a status filter intact.
+  ...(params.noAnswer && { AND: [{ noAnswerAt: { not: null } }, { status: 'PENDING' }] }),
 });

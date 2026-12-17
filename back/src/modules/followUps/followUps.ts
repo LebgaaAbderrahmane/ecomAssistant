@@ -105,11 +105,13 @@ export const runFollowUp = async (job: FollowUpJob, deps: RunDeps): Promise<stri
   try {
     await deps.markSent(conversation.id, new Date(job.plannedAt), job.step);
   } catch (err) {
-    // Not thrown: a retry would send the same Follow-up again. A lost count only costs the "No answer" mark.
+    // Not thrown: a retry would send the same Follow-up again. A lost count only means one more send on a late retry.
     console.error(`[follow-up] sent but not counted for conversation ${conversation.id}:`, err);
   }
   if (job.step + 1 >= job.steps) {
     try {
+      // A message can arrive while the reply is delivered.
+      if (await customerAnswered(conversation.id, job, deps)) return 'sent';
       await deps.markNoAnswer(conversation.id);
     } catch (err) {
       console.error(`[follow-up] could not mark No answer for conversation ${conversation.id}:`, err);

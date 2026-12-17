@@ -407,7 +407,7 @@ export function Orders() {
                       <Badge variant={statusVariant[order.status] || 'neutral'}>
                         {statusLabels[order.status] || order.status}
                       </Badge>
-                      {order.noAnswerAt && <Badge variant="warning" className="ml-1">{t('filters.noAnswer')}</Badge>}
+                      {order.noAnswerAt && order.status === 'PENDING' && <Badge variant="warning" className="ml-1">{t('filters.noAnswer')}</Badge>}
                     </td>
                     <td className="px-4 py-3 text-sm text-on-muted">
                       {new Date(order.createdAt).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
@@ -457,7 +457,7 @@ export function Orders() {
                       <Badge variant={statusVariant[order.status] || 'neutral'}>
                         {statusLabels[order.status] || order.status}
                       </Badge>
-                      {order.noAnswerAt && <Badge variant="warning">{t('filters.noAnswer')}</Badge>}
+                      {order.noAnswerAt && order.status === 'PENDING' && <Badge variant="warning">{t('filters.noAnswer')}</Badge>}
                     </div>
                   </div>
                   <p className="text-sm text-on-secondary truncate">{order.productName} x{order.quantity}</p>

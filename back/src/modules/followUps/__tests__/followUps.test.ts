@@ -276,6 +276,18 @@ describe('No answer mark', () => {
     assert.equal(world.noAnswer, false);
   });
 
+  it('is not set when the customer answers during the last delivery', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    const deliver = run.deliverReply;
+    run.deliverReply = async (id, text) => {
+      world.customerAt = new Date(asked.getTime() + 49 * HOUR);
+      return deliver(id, text);
+    };
+    assert.equal(await runFollowUp(world.queue[2].job, run), 'sent');
+    assert.equal(world.noAnswer, false);
+  });
+
   it('counts against the plan length, not the current settings', async () => {
     const { world, plan, run } = makeWorld();
     await planFollowUps(conv, plan);
