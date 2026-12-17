@@ -8,6 +8,7 @@ export const getOrdersSchema = z.object({
   search: z.string().optional(),
   dateRange: z.enum(['today', 'week', 'month', 'year']).optional(),
   storeConnectionId: z.string().optional(),
+  noAnswer: z.enum(['true', 'false']).optional(),
 });
 
 export type GetOrdersQuery = z.infer<typeof getOrdersSchema>;

@@ -8,7 +8,7 @@ import { ingestOrder } from './orders.service';
 export const listOrders = async (req: AuthenticatedRequest, res: Response) => {
   const merchantId = req.merchant!.merchantId;
 
-  const { cursor, limit, status, search, dateRange, storeConnectionId } = req.query as unknown as GetOrdersQuery;
+  const { cursor, limit, status, search, dateRange, storeConnectionId, noAnswer } = req.query as unknown as GetOrdersQuery;
 
   const result = await getOrders({
     merchantId,
@@ -18,6 +18,7 @@ export const listOrders = async (req: AuthenticatedRequest, res: Response) => {
     search,
     dateRange,
     storeConnectionId,
+    noAnswer: noAnswer === 'true',
   });
 
   return res.status(200).json(result);
@@ -70,9 +71,9 @@ export const patchBulkTracking = async (req: AuthenticatedRequest, res: Response
 
 export const getOrderIds = async (req: AuthenticatedRequest, res: Response) => {
   const merchantId = req.merchant!.merchantId;
-  const { status, search, dateRange } = req.query as { status?: string; search?: string; dateRange?: string };
+  const { status, search, dateRange, noAnswer } = req.query as { status?: string; search?: string; dateRange?: string; noAnswer?: string };
 
-  const ids = await listOrderIds(merchantId, status, search, dateRange);
+  const ids = await listOrderIds(merchantId, status, search, dateRange, noAnswer === 'true');
   res.json({ ids });
   try {
     const order = req.body;

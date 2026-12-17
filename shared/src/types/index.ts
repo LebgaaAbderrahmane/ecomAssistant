@@ -88,6 +88,8 @@ export interface Order {
   status: OrderStatus
   trackingNumber: string | null
   deliveryProvider: DeliveryProvider | null
+  // Set when the last Follow-up got no answer.
+  noAnswerAt: Date | null
   createdAt: Date
   updatedAt: Date
 }

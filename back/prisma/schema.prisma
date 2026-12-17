@@ -156,6 +156,8 @@ model Order {
   status           OrderStatus @default(PENDING)
   trackingNumber   String?
   deliveryProvider String?
+  // Set when the last Follow-up got no answer. Cleared when the customer writes again.
+  noAnswerAt       DateTime?
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
   merchant     Merchant      @relation(fields: [merchantId], references: [id], onDelete: Cascade)
@@ -166,6 +168,7 @@ model Order {
   @@unique([merchantId, platformOrderId])
   @@index([merchantId])
   @@index([customerId])
+  @@index([merchantId, noAnswerAt])
 }
 
 model Conversation {

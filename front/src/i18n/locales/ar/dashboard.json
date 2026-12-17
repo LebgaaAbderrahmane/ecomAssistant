@@ -5,7 +5,8 @@
     "ordersThisMonth": "طلبات هذا الشهر",
     "confirmationRate": "نسبة التأكيد",
     "avgDelay": "متوسط التأخير",
-    "pendingFollowUps": "المتابعات المنتظرة"
+    "pendingFollowUps": "المتابعات المنتظرة",
+    "noAnswer": "بدون رد"
   },
   "chart": {
     "title": "ال confirmations مقابل الإلغاءات",

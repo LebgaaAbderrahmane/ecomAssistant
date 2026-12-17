@@ -1,4 +1,7 @@
 import { ShoppingCart, CheckCircle, Clock, Bell, ArrowUp, AlertTriangle, MessageSquare } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { api } from '../../lib/api.js'
 import { Badge } from '../../components/ui/Badge.js'
 import { useTranslation } from 'react-i18next'
 
@@ -29,12 +32,20 @@ const escalations = [
 
 export function DashboardHome() {
   const { t } = useTranslation('dashboard')
+  const [noAnswerCount, setNoAnswerCount] = useState<number | null>(null)
+
+  useEffect(() => {
+    // limit=1: only the total is needed. The server scopes it to the merchant.
+    api.get<{ pagination: { total: number } }>('/orders?noAnswer=true&limit=1')
+      .then((res) => setNoAnswerCount(res.pagination.total))
+      .catch(() => setNoAnswerCount(null))
+  }, [])
 
   const kpis = [
     { label: t('kpi.ordersThisMonth'), value: '47', delta: '+12% vs mois dernier', deltaType: 'positive', icon: ShoppingCart },
     { label: t('kpi.confirmationRate'), value: '72%', delta: '+5% vs mois dernier', deltaType: 'positive', icon: CheckCircle },
     { label: t('kpi.avgDelay'), value: '4h 23m', delta: '-45m vs mois dernier', deltaType: 'positive', icon: Clock },
-    { label: t('kpi.pendingFollowUps'), value: '8', delta: '3 nécessitent attention', deltaType: 'warning', icon: Bell },
+    { label: t('kpi.noAnswer'), value: noAnswerCount === null ? '-' : String(noAnswerCount), delta: '', deltaType: 'none', icon: Bell, to: '/dashboard/orders?noAnswer=true' },
   ]
 
   return (
@@ -43,8 +54,10 @@ export function DashboardHome() {
       <p className="mt-1 text-sm text-on-muted">{t('subtitle')}</p>
 
       <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {kpis.map((kpi) => (
-          <div key={kpi.label} className="relative rounded-lg border border-on bg-surface p-4 sm:p-5">
+        {kpis.map((kpi) => {
+          const cardClass = 'relative rounded-lg border border-on bg-surface p-4 sm:p-5'
+          const card = (
+            <>
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-50 absolute top-4 right-4">
               <kpi.icon className="h-[18px] w-[18px] text-brand-600" />
             </div>
@@ -57,8 +70,14 @@ export function DashboardHome() {
               {kpi.deltaType === 'warning' && <AlertTriangle className="h-3 w-3" />}
               <span className="truncate">{kpi.delta}</span>
             </div>
-          </div>
-        ))}
+            </>
+          )
+          return kpi.to ? (
+            <Link key={kpi.label} to={kpi.to} className={`${cardClass} hover:bg-surface-secondary`}>{card}</Link>
+          ) : (
+            <div key={kpi.label} className={cardClass}>{card}</div>
+          )
+        })}
       </div>
 
       <div className="mt-6 grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4">

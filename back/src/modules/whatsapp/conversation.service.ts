@@ -1,4 +1,5 @@
 import prisma from "../../config/db.config";
+import { clearNoAnswer } from "../orders/noAnswer";
 import type { ConversationStatus, Prisma } from "@prisma/client";
 
 export const conversationService = {
@@ -72,6 +73,7 @@ export const conversationService = {
         data: { lastMessageAt: now },
       }),
     ]);
+    if (message.direction === "IN") await clearNoAnswer(conversationId);
     return message;
   },
 

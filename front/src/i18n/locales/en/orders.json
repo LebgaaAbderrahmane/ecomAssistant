@@ -10,7 +10,8 @@
   },
   "filters": {
     "status": "Status",
-    "allStatuses": "All statuses"
+    "allStatuses": "All statuses",
+    "noAnswer": "No answer"
   },
   "columns": {
     "client": "Customer",

@@ -11,6 +11,8 @@ export interface FollowUpJob {
   plannedAt: number;
   // Which wait time this job is. It stops a retry from sending the same Follow-up twice.
   step: number;
+  // How many Follow-ups the plan holds. The last one marks the order "No answer".
+  steps: number;
 }
 
 export interface PlanDeps {
@@ -30,7 +32,10 @@ export const planFollowUps = async (
   const plannedAt = deps.now();
   await deps.savePlan(conversation.id, plannedAt);
   for (const [step, h] of hours.entries()) {
-    await deps.schedule({ conversationId: conversation.id, plannedAt: plannedAt.getTime(), step }, h * 3_600_000);
+    await deps.schedule(
+      { conversationId: conversation.id, plannedAt: plannedAt.getTime(), step, steps: hours.length },
+      h * 3_600_000,
+    );
   }
 };
 
@@ -58,6 +63,8 @@ export interface RunDeps {
   deliverReply: (conversationId: string, text: string) => Promise<boolean>;
   /** Sets the sent count to step + 1, for the current plan only. */
   markSent: (conversationId: string, plannedAt: Date, step: number) => Promise<void>;
+  /** Marks the current order "No answer", only if it still waits for COD confirmation. */
+  markNoAnswer: (conversationId: string) => Promise<void>;
 }
 
 const customerAnswered = async (conversationId: string, job: FollowUpJob, deps: RunDeps): Promise<boolean> => {
@@ -100,6 +107,13 @@ export const runFollowUp = async (job: FollowUpJob, deps: RunDeps): Promise<stri
   } catch (err) {
     // Not thrown: a retry would send the same Follow-up again. A lost count only costs the "No answer" mark.
     console.error(`[follow-up] sent but not counted for conversation ${conversation.id}:`, err);
+  }
+  if (job.step + 1 >= job.steps) {
+    try {
+      await deps.markNoAnswer(conversation.id);
+    } catch (err) {
+      console.error(`[follow-up] could not mark No answer for conversation ${conversation.id}:`, err);
+    }
   }
   return 'sent';
 };

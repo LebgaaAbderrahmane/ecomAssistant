@@ -30,6 +30,12 @@ const runDeps: RunDeps = {
       data: { followUpsSent: step + 1 },
     });
   },
+  markNoAnswer: async (conversationId) => {
+    await prisma.order.updateMany({
+      where: { conversation: { is: { id: conversationId } }, status: 'PENDING' },
+      data: { noAnswerAt: new Date() },
+    });
+  },
 };
 
 export const handleFollowUp = (job: FollowUpJob): Promise<string> => runFollowUp(job, runDeps);

@@ -5,7 +5,8 @@
     "ordersThisMonth": "Commandes ce mois",
     "confirmationRate": "Taux de confirmation",
     "avgDelay": "Délai moyen",
-    "pendingFollowUps": "Relances en attente"
+    "pendingFollowUps": "Relances en attente",
+    "noAnswer": "Sans réponse"
   },
   "chart": {
     "title": "Confirmations vs Annulations",
