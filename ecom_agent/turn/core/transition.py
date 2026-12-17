@@ -7,7 +7,7 @@ from turn.core.reply import (
     AnswerCodFirst, AnythingElse, AskCodConfirm, AskCommune, AskDeliveryPlace, AskKeepOrder, AskNewOrder, AskWhatToChange, CannotChangeProduct,
     DeliveryCost, DeliveryUnknown, DraftClosed, Goodbye, HowCanIHelp, NoOrder, NotUnderstood, OrderChanged, OrderStatusInfo,
     ProductUnavailable, TooLateToChange, UnknownCommune, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
-    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply, Summary,
+    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply, StillThere, Summary,
 )
 from turn.core.session import (
     AnythingElseQuestion, CartItem, ConfirmCodOrder, ConfirmSummary, DeliveryAddress, KeepCodOrder, NewOrderQuestion,
@@ -101,6 +101,11 @@ class HandbackReceived:
 
 
 @dataclass(frozen=True)
+class FollowUpDue:
+    """The customer stopped answering. Nothing changes in the Session."""
+
+
+@dataclass(frozen=True)
 class OrderRead:
     request: ReadOrder
     order: orders.BackOrder | None
@@ -164,8 +169,8 @@ class TurnFailed:
 
 
 Event = (
-    Understood | OrderCreated | HandbackReceived | OrderRead | ShippingFound | SearchResult | OrderMade
-    | CommuneRejected | ProductGone | OrderLocked | ConfirmResult | ModifyResult | CancelResult | TurnFailed
+    Understood | OrderCreated | HandbackReceived | FollowUpDue | OrderRead | ShippingFound | SearchResult
+    | OrderMade | CommuneRejected | ProductGone | OrderLocked | ConfirmResult | ModifyResult | CancelResult | TurnFailed
 )
 
 
@@ -196,6 +201,8 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
         case OrderRead(request=ReadOrder(purpose="handback"), order=order):
             orders.sync(session, order, handback=True)
             return session, []
+        case FollowUpDue():
+            return session, _follow_up(session)
         case TurnFailed(limit=limit):
             return _failed(session, limit)
         case Understood():
@@ -213,6 +220,19 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
             return session, _order_event(session, event)
         case _:
             assert_never(session.state)
+
+
+def _follow_up(session: Session) -> list[Effect]:
+    """Only a question the customer still owes an answer to comes again: not after a no, not for browsing."""
+    match session.open_question:
+        case ConfirmCodOrder():
+            question = AskCodConfirm()
+        case _ if session.draft and session.state != State.ORDERED:
+            # A copy: a PickProduct question resets shown_products, and a Follow-up changes nothing.
+            question = _next_question(session.model_copy(deep=True))
+        case _:
+            return []
+    return [Say(reply=StillThere()), Say(reply=question)]
 
 
 def _failed(session: Session, limit: int) -> tuple[Session, list[Effect]]:

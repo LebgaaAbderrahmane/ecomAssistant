@@ -94,6 +94,13 @@ def handback(conversation_id: str = "c1") -> TurnInput:
     )
 
 
+def follow_up(conversation_id: str = "c1", shop: ShopSettings = ShopSettings()) -> TurnInput:
+    return TurnInput(
+        conversation_id=conversation_id, message_id="", merchant_id="shop1", customer_id="cust1", text="",
+        trigger=Trigger.FOLLOW_UP, shop=shop,
+    )
+
+
 class FakeQuickCheck:
     """A FunctionModel that answers like the decision model: the output fields, and the yes/no/other odds in provider_details."""
 

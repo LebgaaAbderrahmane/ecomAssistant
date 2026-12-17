@@ -247,3 +247,49 @@ cases:
   expected_output:
     reply: greets and says how it can help (order a product, ask a price, the delivery or an order), does not ask which product
   metadata: {lang: derdja_latin}
+
+# Follow-up: the customer stopped answering, the agent repeats the waiting question, then the customer answers
+- name: follow_up_cod_then_yes
+  inputs:
+    steps: ["@order_created", "@follow_up", "wah nconfirmi"]
+  expected_output:
+    results: [confirmed]
+    reply: the reminder asks again if the customer confirms the order, then the order is confirmed
+  metadata: {lang: derdja_latin}
+
+- name: follow_up_cod_french
+  inputs:
+    steps: ["@order_created", "@follow_up"]
+    settings: {language: french}
+  expected_output:
+    reply: in French, asks if the customer is still there and asks again if they confirm the order
+  metadata: {lang: french}
+
+- name: follow_up_summary_then_yes
+  inputs:
+    steps: ["nheb 2 Nike", "Oran, Es Senia", "cité 200 logements", "@follow_up", "wah"]
+  expected_output:
+    results: [created, confirmed]
+    reply: the reminder shows the order summary again, then the order is made
+  metadata: {lang: derdja_latin}
+
+- name: follow_up_mid_draft_asks_what_is_missing
+  inputs:
+    steps: ["nheb Nike", "@follow_up"]
+  expected_output:
+    reply: the reminder asks the customer for the wilaya
+  metadata: {lang: derdja_latin}
+
+- name: follow_up_browsing_sends_nothing
+  inputs:
+    steps: ["bch7al Nike?", "@follow_up"]
+  expected_output:
+    reply: the price answer, and no reminder after it
+  metadata: {lang: derdja_latin}
+
+- name: follow_up_after_a_no_sends_nothing
+  inputs:
+    steps: ["@order_created", "la", "@follow_up"]
+  expected_output:
+    reply: after the customer said no once, the agent sends no reminder
+  metadata: {lang: derdja_latin}
