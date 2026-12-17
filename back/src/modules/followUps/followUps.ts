@@ -34,6 +34,10 @@ export const planFollowUps = async (
   }
 };
 
+/** Turning Follow-ups off drops every plan, so turning them on again does not wake the old jobs. */
+export const stopFollowUps = (merchantId: string, deps: { clearPlans: (merchantId: string) => Promise<void> }): Promise<void> =>
+  deps.clearPlans(merchantId);
+
 export interface RunDeps {
   findConversation: (conversationId: string) => Promise<{
     id: string;

@@ -48,6 +48,7 @@
     "followUp1": "1er suivi (heures)",
     "followUp2": "2e suivi (heures)",
     "followUp3": "3e suivi (heures)",
+    "delaysInvalid": "Chaque délai doit être un nombre entier de 1 à 168 heures.",
     "continue": "Continuer"
   },
   "activation": {

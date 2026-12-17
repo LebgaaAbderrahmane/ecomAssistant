@@ -48,6 +48,7 @@
     "followUp1": "1st follow-up (hours)",
     "followUp2": "2nd follow-up (hours)",
     "followUp3": "3rd follow-up (hours)",
+    "delaysInvalid": "Each wait must be a whole number from 1 to 168 hours.",
     "continue": "Continue"
   },
   "activation": {

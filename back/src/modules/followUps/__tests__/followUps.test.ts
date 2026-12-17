@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { planFollowUps, runFollowUp, type FollowUpJob, type PlanDeps, type RunDeps } from '../followUps';
+import { planFollowUps, runFollowUp, stopFollowUps, type FollowUpJob, type PlanDeps, type RunDeps } from '../followUps';
 import type { ProcessMessageRequest, ProcessMessageResponse } from '../../../grpc/agent.client';
 
 const HOUR = 3_600_000;
@@ -98,6 +98,16 @@ describe('Follow-up settings', () => {
     world.enabled = false;
     assert.equal(await runFollowUp(world.queue[0].job, run), 'follow-ups are off');
     assert.equal(world.requests.length, 0);
+    assert.deepEqual(world.delivered, []);
+  });
+
+  it('turning off then on again does not wake the old jobs', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.enabled = false;
+    await stopFollowUps('m1', { clearPlans: async () => void (world.plannedAt = null) });
+    world.enabled = true;
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'plan was replaced');
     assert.deepEqual(world.delivered, []);
   });
 

@@ -24,6 +24,13 @@ const planDeps: PlanDeps = {
   schedule: enqueueFollowUp,
 };
 
+export const clearFollowUpPlans = async (merchantId: string): Promise<void> => {
+  await prisma.conversation.updateMany({
+    where: { merchantId, followUpPlannedAt: { not: null } },
+    data: { followUpPlannedAt: null },
+  });
+};
+
 /** Never throws: a failed plan must not fail the reply job (BullMQ would send the reply twice). */
 export const planFollowUpsFor = async (conversation: { id: string; merchantId: string }): Promise<void> => {
   try {

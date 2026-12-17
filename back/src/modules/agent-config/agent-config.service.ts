@@ -1,4 +1,6 @@
 import prisma from "../../config/db.config";
+import { stopFollowUps } from "../followUps/followUps";
+import { clearFollowUpPlans } from "../followUps/followUps.plan";
 
 export const agentConfigService = {
   get: async (merchantId: string) => {
@@ -18,7 +20,7 @@ export const agentConfigService = {
       isActive?: boolean;
     },
   ) => {
-    return prisma.agentConfig.upsert({
+    const config = await prisma.agentConfig.upsert({
       where: { merchantId },
       create: {
         merchantId,
@@ -27,6 +29,8 @@ export const agentConfigService = {
       },
       update: data,
     });
+    if (data.followUpsEnabled === false) await stopFollowUps(merchantId, { clearPlans: clearFollowUpPlans });
+    return config;
   },
 
   activate: async (merchantId: string) => {

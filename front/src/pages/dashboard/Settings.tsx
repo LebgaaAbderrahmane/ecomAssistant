@@ -141,7 +141,7 @@ function AgentConfigTab() {
       .finally(() => setLoading(false));
   }, []);
 
-  const delaysInvalid = delays.some((d) => !Number.isInteger(Number(d)) || Number(d) < 1 || Number(d) > 168);
+  const delaysInvalid = followUpsEnabled && delays.some((d) => !Number.isInteger(Number(d)) || Number(d) < 1 || Number(d) > 168);
 
   const handleSave = async () => {
     if (shopNameTooShort || delaysInvalid) return;
@@ -155,7 +155,8 @@ function AgentConfigTab() {
         isActive,
         defaultLanguage: language,
         tone,
-        followUpDelays: delays.map((d) => Number(d)),
+        // Stored times may be bad while the switch is off; the server would refuse them.
+        ...(followUpsEnabled && { followUpDelays: delays.map((d) => Number(d)) }),
         followUpsEnabled,
         templates,
         escalationThreshold: parseInt(escalationThreshold, 10),
