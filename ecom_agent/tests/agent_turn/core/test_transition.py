@@ -1,9 +1,9 @@
 import pytest
 
-from turn.core.reply import AskProduct, NoMatch, OneMoment, ProductList
-from turn.core.session import Product, Session, State
+from turn.core.reply import AskProduct, AskWhich, AskWilaya, HowCanIHelp, NoMatch, NotUnderstood, OneMoment, ProductList
+from turn.core.session import CartItem, Draft, PickProduct, Product, Session, State
 from turn.core.transition import Escalate, Say, SearchProducts, SearchResult, TurnFailed, transition
-from turn.core.understood import Understood
+from turn.core.understood import CartOp, Understood
 
 NIKE = Product(id="p1", name="Nike Air Max", price=12000, currency="DZD", stock_status="in_stock")
 WATCH = Product(id="p2", name="Montre", price=3500, currency="DZD", stock_status="in_stock")
@@ -116,3 +116,33 @@ def test_an_understood_message_resets_the_failed_count():
     session, _ = transition(Session(conversation_id="c1", failed_turns=2), heard(search="Nike"))
 
     assert session.failed_turns == 0
+
+
+# A message LLM 1 found nothing in ("salam", "hmm", a question we cannot answer)
+
+def test_nothing_understood_with_no_order_open_says_what_the_agent_can_do():
+    for event in (heard(), heard(question="other")):
+        session, effects = transition(Session(conversation_id="c1"), event)
+
+        assert effects == [Say(reply=HowCanIHelp())]
+        assert session.state == State.BROWSING
+
+
+def test_nothing_understood_with_an_order_open_says_so_and_asks_the_same_question_again():
+    draft = Draft(id="d1", cart=[CartItem(product=NIKE, quantity=1)])
+    before = Session(conversation_id="c1", state=State.COLLECTING, shown_products=[NIKE], draft=draft)
+
+    session, effects = transition(before, heard())
+
+    assert effects == [Say(reply=NotUnderstood()), Say(reply=AskWilaya())]
+    assert session.draft == draft
+
+
+def test_nothing_understood_keeps_the_open_question():
+    pick = PickProduct(op=CartOp(op="add", product=None, position=None, quantity=None), products=[NIKE, WATCH])
+    before = Session(conversation_id="c1", shown_products=[NIKE, WATCH], open_question=pick)
+
+    session, effects = transition(before, heard())
+
+    assert effects == [Say(reply=NotUnderstood()), Say(reply=AskWhich(products=[NIKE, WATCH]))]
+    assert session.open_question == pick

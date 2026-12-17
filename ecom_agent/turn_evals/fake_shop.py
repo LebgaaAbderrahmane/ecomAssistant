@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 from grpc_gen.tools.v1 import tool_pb2
-from models.backend import BackendContext, BackendOrder
+from models.backend import BackendContext, BackendMessage, BackendOrder
 from tools.grpc import ToolCallError, get_identity
 
 _R = tool_pb2.ExecuteToolResponse
@@ -75,6 +75,10 @@ class FakeShop:
         self.calls: list[dict] = []
         # What each GetConversationContext call got: the identity it ran for and its deadline.
         self.context_calls: list[dict] = []
+        # The same, for the reads of the recent chat.
+        self.chat_calls: list[dict] = []
+        # Every message of the chat, oldest first, like back's Message table.
+        self.chat: list[BackendMessage] = []
         # What back really wrote, in order: created, confirmed, cancelled, changed.
         self.done: list[str] = []
         self._next_order = 1
@@ -96,15 +100,18 @@ class FakeShop:
         answer = getattr(self, f"_{tool_name}", None)
         return answer(entities, idempotency_key) if answer else _not_found(f"Unknown tool {tool_name}")
 
-    def fake_get_context(self, timeout: float | None = None) -> BackendContext:
-        """Like back's GetConversationContext: the conversation's current order, or none."""
-        self.context_calls.append({"identity": get_identity(), "timeout": timeout})
+    def fake_get_context(self, timeout: float | None = None, limit: int = 1) -> BackendContext:
+        """Like back's GetConversationContext: the last `limit` messages and the current order, or none."""
+        # The agent asks for 1 message when it reads the order, more when it reads the chat.
+        calls = self.context_calls if limit <= 1 else self.chat_calls
+        calls.append({"identity": get_identity(), "timeout": timeout})
         if "getConversationContext" in self.down:
             raise ToolCallError("UNAVAILABLE: back is down")
+        messages = self.chat[-limit:]
         o = self.orders.get(str(self.current_order_id))
         if o is None:
-            return BackendContext()
-        return BackendContext(current_order=BackendOrder(
+            return BackendContext(messages=messages)
+        return BackendContext(messages=messages, current_order=BackendOrder(
             order_id=o["orderId"], status=o["status"], product_id=o["productId"], product_name=o["productName"],
             quantity=o["quantity"], total_amount=o["totalAmount"], delivery_cost=o["deliveryCost"],
             wilaya=o["wilaya"], commune=o["commune"], address=o["address"] or "",

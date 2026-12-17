@@ -12,7 +12,7 @@ from turn.infra.back import BackTools, ToolFailed
 def tools_with(order: BackendOrder | None = None, error: Exception | None = None) -> tuple[BackTools, list]:
     seen: list = []
 
-    def get_context(timeout=None):
+    def get_context(timeout=None, limit=1):
         seen.append(timeout)
         if error:
             raise error

@@ -6,18 +6,21 @@ from decimal import Decimal, InvalidOperation
 from grpc_gen.tools.v1 import tool_pb2
 from models.backend import BackendContext, BackendOrder
 from tools import grpc as tool_grpc
+from turn.core.chat import ChatLine
 from turn.core.orders import BackOrder
 from turn.core.session import CartItem, DeliveryAddress, Product
 
 # call_tool(name, args, timeout=seconds, idempotency_key=key or None) -> back's JSON answer.
 CallTool = Callable[..., str]
-# get_context(timeout=seconds) -> BackendContext. Raises ToolCallError.
+# get_context(timeout=seconds, limit=messages) -> BackendContext. Raises ToolCallError.
 GetContext = Callable[..., BackendContext]
 
+# LLM 1 sees this many messages before the one it reads.
+RECENT_MESSAGES = 10
 
-def _fetch_context(timeout: float) -> BackendContext:
-    # Only the current order is read.
-    return tool_grpc.fetch_conversation_context(limit=1, timeout=timeout)
+
+def _fetch_context(timeout: float, limit: int = 1) -> BackendContext:
+    return tool_grpc.fetch_conversation_context(limit=limit, timeout=timeout)
 
 
 class ToolFailed(Exception):
@@ -84,6 +87,19 @@ class BackTools:
         except tool_grpc.ToolCallError as exc:
             raise ToolFailed(f"conversation context: {exc}") from exc
         return _back_order(order) if order else None
+
+    def recent_messages(self, text: str, *, timeout: float) -> list[ChatLine]:
+        """The last RECENT_MESSAGES before the message being read (its text), oldest first."""
+        try:
+            messages = self._get_context(timeout=timeout, limit=RECENT_MESSAGES + 1).messages
+        except tool_grpc.ToolCallError as exc:
+            raise ToolFailed(f"conversation context: {exc}") from exc
+        # back's list ends with the message being read, or with newer ones the next Turns read.
+        for i in range(len(messages) - 1, -1, -1):
+            if messages[i].sender == "customer" and messages[i].text.strip() == text.strip():
+                messages = messages[:i]
+                break
+        return [ChatLine(sender=m.sender, text=m.text) for m in messages[-RECENT_MESSAGES:]]
 
     def create_order(self, draft_id: str, item: CartItem, address: DeliveryAddress, *, timeout: float) -> str:
         """A repeated draft_id returns the order made the first time."""

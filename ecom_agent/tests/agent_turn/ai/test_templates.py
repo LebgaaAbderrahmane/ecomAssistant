@@ -6,7 +6,7 @@ import pytest
 from turn.ai.prompts.phrase import phrase_prompt
 from turn.ai.prompts.templates import human_will_reply, template_reply, template_text
 from turn.core.reply import (
-    AnswerCodFirst, AskDeliveryPlace, AskNewOrder, DeliveryCost, DeliveryUnknown, DraftClosed, NoOrder, OrderStatusInfo,
+    AnswerCodFirst, AskDeliveryPlace, HowCanIHelp, NotUnderstood, AskNewOrder, DeliveryCost, DeliveryUnknown, DraftClosed, NoOrder, OrderStatusInfo,
     AnythingElse, AskCodConfirm, AskWhatToChange, CannotChangeProduct, Goodbye, OrderChanged, ProductUnavailable,
     Summary, TooLateToChange,
     UnknownCommune, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
@@ -56,6 +56,8 @@ ONE_OF_EACH = {
     OrderStatusInfo: OrderStatusInfo(status="SHIPPED", product_name="Nike Air Max", quantity=2, tracking_number="TRK1"),
     NoOrder: NoOrder(),
     DraftClosed: DraftClosed(),
+    HowCanIHelp: HowCanIHelp(),
+    NotUnderstood: NotUnderstood(),
     AskNewOrder: AskNewOrder(new_product="montre", current_product="Nike Air Max"),
 }
 

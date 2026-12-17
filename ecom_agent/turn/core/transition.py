@@ -5,7 +5,7 @@ from typing import Literal, assert_never
 from turn.core import address, cart, orders
 from turn.core.reply import (
     AnswerCodFirst, AnythingElse, AskCodConfirm, AskCommune, AskDeliveryPlace, AskKeepOrder, AskNewOrder, AskWhatToChange, CannotChangeProduct,
-    DeliveryCost, DeliveryUnknown, DraftClosed, Goodbye, NoOrder, OrderChanged, OrderStatusInfo,
+    DeliveryCost, DeliveryUnknown, DraftClosed, Goodbye, HowCanIHelp, NoOrder, NotUnderstood, OrderChanged, OrderStatusInfo,
     ProductUnavailable, TooLateToChange, UnknownCommune, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
     NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply, Summary,
 )
@@ -333,8 +333,22 @@ def _close_draft(session: Session) -> list[Effect]:
     return [Say(reply=DraftClosed())]
 
 
+def _heard_nothing(msg: Understood) -> bool:
+    """"other" is a question code has no answer for."""
+    return (
+        msg.answer is None and not msg.cancel and msg.search is None and msg.question in (None, "other")
+        and msg.delivery_question_place is None and not msg.cart_ops
+        and not (msg.wilaya or msg.commune or msg.street)
+    )
+
+
 def _message(session: Session, msg: Understood) -> list[Effect]:
     session.language = msg.language
+    if _heard_nothing(msg):
+        if session.draft or session.open_question:
+            # Nothing changes: the open question stays and comes again.
+            return [Say(reply=NotUnderstood()), Say(reply=_next_question(session))]
+        return [Say(reply=HowCanIHelp())]
     if msg.cancel and session.draft:
         return _close_draft(session)
     before, address_before = _cart(session), session.delivery_address.model_copy()

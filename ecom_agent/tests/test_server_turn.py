@@ -254,7 +254,7 @@ def test_a_handback_reaches_run_turn_and_sends_nothing(shop):
 
 
 def test_a_handback_whose_read_fails_answers_unavailable_so_back_sends_it_again(shop):
-    def broken(timeout=None):
+    def broken(timeout=None, limit=1):
         raise ToolCallError("UNAVAILABLE: back is down")
 
     deps = make_deps(shop)

@@ -1,7 +1,7 @@
 import pytest
 
 from turn.core.reply import (
-    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, OfferReplace, ProductList, QuantityTooHigh,
+    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, NotUnderstood, OfferReplace, ProductList, QuantityTooHigh,
 )
 from turn.core.session import CartItem, Draft, PickProduct, Product, ReplaceItem, Session, State
 from turn.core.transition import Say, SearchProducts, SearchResult, transition as _transition
@@ -241,7 +241,6 @@ def test_removing_the_cart_item_while_offering_another_swaps_them():
     [
         ("yes", [("Montre Casio", 1)], AskWilaya()),
         ("no", [("Nike Air Max", 2)], AskWilaya()),
-        (None, [("Nike Air Max", 2)], AskWilaya()),
     ],
 )
 def test_the_answer_to_replace(answer, cart, reply):
@@ -252,6 +251,16 @@ def test_the_answer_to_replace(answer, cart, reply):
     assert cart_of(session) == cart
     assert session.open_question is None
     assert effects[-1] == Say(reply=reply)
+
+
+def test_a_message_with_nothing_in_it_asks_the_replace_offer_again():
+    asked, _ = transition(collecting((NIKE, 2)), heard(cart_ops=[op("add", position=2, quantity=1)]))
+
+    session, effects = transition(asked, heard())
+
+    assert cart_of(session) == [("Nike Air Max", 2)]
+    assert session.open_question == asked.open_question
+    assert effects == [Say(reply=NotUnderstood()), Say(reply=OfferReplace(current=NIKE, new=WATCH))]
 
 
 def test_a_new_draft_takes_the_given_id_and_keeps_it():

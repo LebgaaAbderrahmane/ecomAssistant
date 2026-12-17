@@ -16,6 +16,7 @@ from turn.ai.quick_check import QUICK_CHECK_SECONDS, quick_check
 from turn.ai.prompts.templates import human_will_reply, template_text
 from turn.ai.understand import understand
 from turn.core.address import ignore_street_numbers
+from turn.core.chat import ChatLine
 from turn.core.quick_check import quick_understood
 from turn.core.reply import Reply
 from turn.core.session import Session
@@ -35,6 +36,8 @@ logger = logging.getLogger(__name__)
 # Q&A needs at most 2 reads (#124). A yes to the Summary needs 2 writes: createOrder, confirmOrder.
 MAX_READS = 2
 MAX_WRITES = 2
+# A read from back's own database: it must leave the Turn time for LLM 1 and LLM 2.
+RECENT_CHAT_SECONDS = 2.0
 
 
 class TooManySteps(RuntimeError):
@@ -138,7 +141,8 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
             quick = _quick_understood(turn, session, deps, budget)
             if quick:
                 return quick
-            heard = understand(turn.text, session, budgeted(deps.understand_models or default_models(), budget))
+            recent = _recent_messages(turn, deps, budget)
+            heard = understand(turn.text, session, recent, budgeted(deps.understand_models or default_models(), budget))
             return ignore_street_numbers(heard, turn.text)
         case Trigger.ORDER_CREATED:
             return OrderCreated()
@@ -148,6 +152,15 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
             raise NotImplementedError(f"no rules for trigger {turn.trigger} yet")
         case _:
             assert_never(turn.trigger)
+
+
+def _recent_messages(turn: TurnInput, deps: TurnDeps, budget: TurnBudget) -> list[ChatLine]:
+    """They only help LLM 1, so the Turn goes on without them."""
+    try:
+        return deps.tools.recent_messages(turn.text, timeout=min(RECENT_CHAT_SECONDS, budget.seconds_left()))
+    except (ToolFailed, BudgetSpent):
+        logger.warning("no recent chat for conversation=%s", turn.conversation_id, exc_info=True)
+        return []
 
 
 def _quick_understood(turn: TurnInput, session: Session, deps: TurnDeps, budget: TurnBudget) -> Understood | None:

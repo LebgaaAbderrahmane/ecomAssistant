@@ -222,3 +222,28 @@ cases:
   expected_output:
     reply: says ok, no order
   metadata: {lang: derdja_latin}
+
+# Recent chat: LLM 1 sees the last 10 messages
+- name: recent_points_at_an_older_product
+  inputs:
+    steps: ["3andkom Nike Air Max?", "w la montre Casio?", "ok nheb li 9bel, wa7da", "Oran, Bir El Djir, cité 200 logements", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p1, quantity: 1, wilaya: Oran}
+  metadata: {lang: derdja_latin}
+
+- name: recent_old_yes_then_a_question
+  inputs:
+    steps: ["nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "ih s7i7", "w chhal la livraison l Alger?"]
+  expected_output:
+    results: [created, confirmed]
+    writes_before_last: true
+    reply: says the delivery to Alger is 400 DA, makes no new order
+  metadata: {lang: derdja_latin}
+
+- name: recent_hello_says_what_it_can_do
+  inputs:
+    steps: ["salam"]
+  expected_output:
+    reply: greets and says how it can help (order a product, ask a price, the delivery or an order), does not ask which product
+  metadata: {lang: derdja_latin}

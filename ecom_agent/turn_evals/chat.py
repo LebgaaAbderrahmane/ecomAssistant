@@ -16,6 +16,7 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 
 from turn.ai.models import GEMINI_MODEL, GROQ_MODEL, QUICK_CHECK_MODEL
+from models.backend import BackendMessage
 from turn.core.shop_settings import ShopSettings
 from turn.infra.back import BackTools
 from turn.infra.session_store import InMemorySessionStore
@@ -167,10 +168,15 @@ def _run_chat(chat: Chat, model_name: str, quick_check: bool, fallback: str = ""
         before = store.load(conversation_id).failed_turns
         written = len(shop.done)
         start = time.monotonic()
+        if text:
+            # Like back: the message is saved before the agent reads it.
+            shop.chat.append(BackendMessage(sender="customer", text=text))
         out = run_turn(TurnInput(
             conversation_id=conversation_id, message_id="" if text == "" else uuid.uuid4().hex,
             merchant_id="shop1", customer_id="cust1", text=text, trigger=trigger, shop=chat.settings,
         ), deps)
+        if out.reply:
+            shop.chat.append(BackendMessage(sender="ai", text=out.reply))
         failed_turns += store.load(conversation_id).failed_turns > before
         escalated = escalated or out.escalation is not None
         turns.append(Turn(customer=step, agent=out.reply, wrote=shop.done[written:], seconds=time.monotonic() - start))
