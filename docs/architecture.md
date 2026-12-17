@@ -638,9 +638,8 @@ Three of the four drivers do not verify the webhook signature.
 2. The plan saves the question time in `Conversation.followUpPlannedAt` and sets `followUpsSent` to 0. It adds one delayed `follow-up` job per wait time, each counted from the question time. The wait times are `AgentConfig.followUpDelays` in hours (default 2, 24, 48). The job id has the question time, so a new question makes new jobs and the old ones are stale.
 3. When a job is due, it does nothing if the plan was replaced, the chat is taken over or escalated, the customer is blocked, the agent is off, or the customer wrote after the question. Removing jobs is not needed.
 4. Otherwise it calls the agent with `trigger = follow_up`. An empty answer, or any decision but a reply, sends nothing. An agent or gRPC error fails the job (it retries) and the customer gets no message.
-5. A reply goes out through `deliverAssistantReply`, then `followUpsSent` goes up by one (only if the plan is still the current one). A Follow-up reply does not plan again, because it does not pass through the agent bridge.
-
-`deliverAssistantReply` logs and swallows a WhatsApp send error, so a Follow-up that failed on the WhatsApp side still counts. A database error there fails the job and it does not count.
+5. A reply goes out through `deliverAssistantReply`. It returns true only when WhatsApp took the messages. Then `followUpsSent` is set to `step + 1` (only if the plan is still current). A job whose step is already counted does nothing, so a retry cannot send the same Follow-up twice. If delivery returns false, nothing is counted and the job does not retry. A Follow-up reply does not plan again, because it does not pass through the agent bridge.
+6. The customer is checked again after the agent answers, because a message can arrive during the call. A chat handback clears `followUpPlannedAt`, so an old plan does not resume.
 
 ---
 

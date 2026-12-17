@@ -47,7 +47,7 @@ describe('deliverAssistantReply', () => {
     const send = t.mock.fn(async (_s: string, _p: string, _t: string[]) => []);
     const deps = makeDeps({ sendMessagesSequentially: send });
 
-    await deliverAssistantReply('conv-1', 'Bonjour seul', deps);
+    assert.equal(await deliverAssistantReply('conv-1', 'Bonjour seul', deps), true);
 
     assert.equal(send.mock.callCount(), 1);
     assert.deepEqual(send.mock.calls[0].arguments[2], ['Bonjour seul']);
@@ -125,7 +125,7 @@ describe('deliverAssistantReply', () => {
       sendMessagesSequentially: send,
     });
 
-    await deliverAssistantReply('conv-1', 'Bonjour', deps); // must not throw
+    assert.equal(await deliverAssistantReply('conv-1', 'Bonjour', deps), false); // must not throw
 
     assert.equal(created, 1);
     assert.equal(send.mock.callCount(), 1);

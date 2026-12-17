@@ -11,7 +11,8 @@ export const handBackDeps = (
     // The takeover check sits in the write itself, so two requests cannot both release the chat.
     const { count } = await prisma.conversation.updateMany({
       where: { id: conversationId, merchantId, takenOverByHuman: true },
-      data: { ...alsoSet, takenOverByHuman: false },
+      // An old Follow-up plan must not resume after the handback.
+      data: { ...alsoSet, takenOverByHuman: false, followUpPlannedAt: null },
     });
     return count === 1;
   },

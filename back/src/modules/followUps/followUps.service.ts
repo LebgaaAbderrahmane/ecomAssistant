@@ -8,7 +8,7 @@ const runDeps: RunDeps = {
   findConversation: (id) =>
     prisma.conversation.findUnique({
       where: { id },
-      select: { id: true, merchantId: true, customerId: true, takenOverByHuman: true, followUpPlannedAt: true },
+      select: { id: true, merchantId: true, customerId: true, takenOverByHuman: true, followUpPlannedAt: true, followUpsSent: true },
     }),
   mayMessage: mayMessageCustomer,
   lastCustomerMessageAt: async (conversationId) => {
@@ -20,12 +20,12 @@ const runDeps: RunDeps = {
     return last?.createdAt ?? null;
   },
   ...agentDeps,
-  deliverReply: (conversationId, text) => deliverAssistantReply(conversationId, text),
-  markSent: async (conversationId, plannedAt) => {
+  deliverReply: deliverAssistantReply,
+  markSent: async (conversationId, plannedAt, step) => {
     // Only the current plan counts: a replaced plan changes nothing.
     await prisma.conversation.updateMany({
       where: { id: conversationId, followUpPlannedAt: plannedAt },
-      data: { followUpsSent: { increment: 1 } },
+      data: { followUpsSent: step + 1 },
     });
   },
 };

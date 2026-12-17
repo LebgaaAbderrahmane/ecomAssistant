@@ -12,10 +12,10 @@ export const followUpQueue = new Queue('follow-up', {
   },
 });
 
-export const enqueueFollowUp = async (job: FollowUpJob, step: number, delayMs: number) => {
+export const enqueueFollowUp = async (job: FollowUpJob, delayMs: number) => {
   // Same plan and step added twice is ignored. A new plan has a new question time, so a new id.
   await followUpQueue.add('send-follow-up', job, {
-    jobId: `${job.conversationId}-${job.plannedAt}-${step}`,
+    jobId: `${job.conversationId}-${job.plannedAt}-${job.step}`,
     delay: delayMs,
   });
 };

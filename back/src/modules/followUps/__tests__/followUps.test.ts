@@ -18,7 +18,9 @@ const makeWorld = (hours = [2, 24, 48]) => {
     allowed: true,
     customerAt: null as Date | null,
     answer: { decision: 'DECISION_REPLY', text: 'Still there?' } as ProcessMessageResponse | Error,
-    deliverFails: false,
+    deliverOk: true,
+    markFails: false,
+    answerArrivesDuringCall: null as Date | null,
     queue: [] as { job: FollowUpJob; step: number; delayMs: number }[],
     requests: [] as ProcessMessageRequest[],
     delivered: [] as string[],
@@ -30,8 +32,8 @@ const makeWorld = (hours = [2, 24, 48]) => {
       world.plannedAt = at;
       world.sent = 0;
     },
-    schedule: async (job, step, delayMs) => {
-      world.queue.push({ job, step, delayMs });
+    schedule: async (job, delayMs) => {
+      world.queue.push({ job, step: job.step, delayMs });
     },
   };
   const run: RunDeps = {
@@ -41,21 +43,25 @@ const makeWorld = (hours = [2, 24, 48]) => {
       customerId: 'u1',
       takenOverByHuman: world.takenOver,
       followUpPlannedAt: world.plannedAt,
+      followUpsSent: world.sent,
     }),
     mayMessage: async () => world.allowed,
     lastCustomerMessageAt: async () => world.customerAt,
     findShopSettings: async () => shop,
     callAgent: async (request) => {
       world.requests.push(request);
+      if (world.answerArrivesDuringCall) world.customerAt = world.answerArrivesDuringCall;
       if (world.answer instanceof Error) throw world.answer;
       return world.answer;
     },
     deliverReply: async (_id, text) => {
-      if (world.deliverFails) throw new Error('send failed');
+      if (!world.deliverOk) return false;
       world.delivered.push(text);
+      return true;
     },
-    markSent: async (_id, at) => {
-      if (at.getTime() === world.plannedAt?.getTime()) world.sent += 1;
+    markSent: async (_id, at, step) => {
+      if (world.markFails) throw new Error('db down');
+      if (at.getTime() === world.plannedAt?.getTime()) world.sent = step + 1;
     },
   };
   return { world, plan, run };
@@ -147,11 +153,47 @@ describe('runFollowUp', () => {
     assert.deepEqual(world.delivered, []);
   });
 
-  it('does not count a failed send', async () => {
+  it('does not count a failed send, and does not throw', async () => {
     const { world, plan, run } = makeWorld();
     await planFollowUps(conv, plan);
-    world.deliverFails = true;
-    await assert.rejects(runFollowUp(world.queue[0].job, run), /send failed/);
+    world.deliverOk = false;
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'not delivered');
     assert.equal(world.sent, 0);
+  });
+
+  it('a retry after a failed count does not send the same Follow-up twice', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    assert.equal(await runFollowUp(world.queue[1].job, run), 'sent');
+    world.sent = 2; // the count did save
+    assert.equal(await runFollowUp(world.queue[1].job, run), 'already sent');
+    assert.equal(world.delivered.length, 1);
+  });
+
+  it('a retry still sends when the count did not save', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.markFails = true;
+    await assert.rejects(runFollowUp(world.queue[0].job, run), /db down/);
+    world.markFails = false;
+    assert.equal(world.sent, 0);
+  });
+
+  it('does not send when the customer wrote while the agent was answering', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.answerArrivesDuringCall = new Date(asked.getTime() + HOUR);
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'customer answered');
+    assert.deepEqual(world.delivered, []);
+    assert.equal(world.sent, 0);
+  });
+
+  it('a Follow-up reply does not plan again', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    const jobs = world.queue.length;
+    await runFollowUp(world.queue[0].job, run);
+    assert.equal(world.queue.length, jobs);
+    assert.equal(world.plannedAt?.getTime(), asked.getTime());
   });
 });

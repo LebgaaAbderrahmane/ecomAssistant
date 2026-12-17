@@ -9,13 +9,15 @@ export interface FollowUpJob {
   conversationId: string;
   // The question time in ms. It names the plan, so a job of an older plan can tell it was replaced.
   plannedAt: number;
+  // Which wait time this job is. It stops a retry from sending the same Follow-up twice.
+  step: number;
 }
 
 export interface PlanDeps {
   now: () => Date;
   findDelayHours: (merchantId: string) => Promise<number[]>;
   savePlan: (conversationId: string, plannedAt: Date) => Promise<void>;
-  schedule: (job: FollowUpJob, step: number, delayMs: number) => Promise<void>;
+  schedule: (job: FollowUpJob, delayMs: number) => Promise<void>;
 }
 
 /** Call after every agent reply. A new plan replaces the old one. The agent says nothing when no question waits. */
@@ -26,9 +28,8 @@ export const planFollowUps = async (
   const plannedAt = deps.now();
   const hours = await deps.findDelayHours(conversation.merchantId);
   await deps.savePlan(conversation.id, plannedAt);
-  const job = { conversationId: conversation.id, plannedAt: plannedAt.getTime() };
   for (const [step, h] of hours.entries()) {
-    await deps.schedule(job, step, h * 3_600_000);
+    await deps.schedule({ conversationId: conversation.id, plannedAt: plannedAt.getTime(), step }, h * 3_600_000);
   }
 };
 
@@ -39,29 +40,38 @@ export interface RunDeps {
     customerId: string;
     takenOverByHuman: boolean;
     followUpPlannedAt: Date | null;
+    followUpsSent: number;
   } | null>;
   /** False for a blocked customer or an agent that is off. */
   mayMessage: (conversation: { merchantId: string; customerId: string }) => Promise<boolean>;
   lastCustomerMessageAt: (conversationId: string) => Promise<Date | null>;
   findShopSettings: (merchantId: string) => Promise<ShopSettings>;
   callAgent: (request: ProcessMessageRequest) => Promise<ProcessMessageResponse>;
-  deliverReply: (conversationId: string, text: string) => Promise<void>;
-  markSent: (conversationId: string, plannedAt: Date) => Promise<void>;
+  /** True only when the customer got the message. */
+  deliverReply: (conversationId: string, text: string) => Promise<boolean>;
+  /** Sets the sent count to step + 1, for the current plan only. */
+  markSent: (conversationId: string, plannedAt: Date, step: number) => Promise<void>;
 }
+
+const customerAnswered = async (conversationId: string, job: FollowUpJob, deps: RunDeps): Promise<boolean> => {
+  const last = await deps.lastCustomerMessageAt(conversationId);
+  return !!last && last.getTime() > job.plannedAt;
+};
 
 /**
  * A due Follow-up. It checks the plan is still the current one, then asks the agent.
  * An agent error is thrown (the job retries) and never reaches the customer.
- * It counts the Follow-up as sent only after the delivery worked.
+ * It counts the Follow-up as sent only after the delivery worked. A failed delivery is not thrown:
+ * a retry would ask the agent again.
  */
 export const runFollowUp = async (job: FollowUpJob, deps: RunDeps): Promise<string> => {
   const conversation = await deps.findConversation(job.conversationId);
   if (!conversation) return 'conversation not found';
   if (conversation.followUpPlannedAt?.getTime() !== job.plannedAt) return 'plan was replaced';
+  if (conversation.followUpsSent > job.step) return 'already sent';
   if (conversation.takenOverByHuman) return 'human owns conversation';
   if (!(await deps.mayMessage(conversation))) return 'customer is blocked or agent is off';
-  const lastCustomer = await deps.lastCustomerMessageAt(conversation.id);
-  if (lastCustomer && lastCustomer.getTime() > job.plannedAt) return 'customer answered';
+  if (await customerAnswered(conversation.id, job, deps)) return 'customer answered';
 
   const response = await deps.callAgent({
     messageId: '',
@@ -74,7 +84,9 @@ export const runFollowUp = async (job: FollowUpJob, deps: RunDeps): Promise<stri
   // Any other decision (nothing to ask, or an agent that gave up) sends nothing and never escalates.
   if (response.decision !== 'DECISION_REPLY' || !response.text.trim()) return 'nothing to send';
 
-  await deps.deliverReply(conversation.id, response.text);
-  await deps.markSent(conversation.id, new Date(job.plannedAt));
+  // A message can arrive while the agent thinks.
+  if (await customerAnswered(conversation.id, job, deps)) return 'customer answered';
+  if (!(await deps.deliverReply(conversation.id, response.text))) return 'not delivered';
+  await deps.markSent(conversation.id, new Date(job.plannedAt), job.step);
   return 'sent';
 };
