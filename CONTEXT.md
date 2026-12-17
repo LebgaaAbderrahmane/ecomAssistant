@@ -74,10 +74,6 @@ The question the agent asked and waits an answer for, one at most. The customer'
 One run of the agent for one customer message. It ends with a reply or an Escalation.
 _Avoid_: request, job
 
-**Stalled Turn**:
-A Turn where the customer gave the Draft nothing new. A Turn that adds anything resets the count.
-_Avoid_: failed attempt
-
 **Quick check**:
 A fast first look at a customer message that answers only closed questions (yes or no, wants a human). When it is sure and the message says nothing more, the Turn skips the reading step.
 _Avoid_: classifier, router
