@@ -29,7 +29,7 @@ communicate over an **internal gRPC boundary** authenticated with a shared
     └─────────────────┘                   └───────────────────┘
              │
     ┌────────▼────────┐
-    │   openwa        │   WhatsApp WebSocket (whatsapp-web.js)
+    │   openwa        │   WhatsApp Web connection (Baileys)
     └─────────────────┘
              │
        WhatsApp Cloud
@@ -42,13 +42,13 @@ communicate over an **internal gRPC boundary** authenticated with a shared
 | `back` | TypeScript (Express) | 3000, 5555 | `back` | API + message router + ToolService gRPC server |
 | `front` | React + Vite | 5173 | — | Merchant dashboard |
 | `ecom_agent` | Python (Pydantic AI) | — | `agent` | AI conversation agent + AgentService gRPC server |
-| `postgres` | PostgreSQL 16 | — | `postgres` | Primary data store |
-| `redis` | Redis 7 | — | `redis` | Session + message queue |
-| `openwa` | Node.js | 3000 (REST + WS) | `openwa` | WhatsApp bridge (whatsapp-web.js) |
+| `postgres` | PostgreSQL 16 | 5432 | `postgres` | Primary data store |
+| `redis` | Redis 7 | 6379 | `redis` | Message queues, token blacklist, OTP codes |
+| `openwa` | Node.js (NestJS) | 2785 | `openwa` | WhatsApp bridge (Baileys engine) |
 
-**Ports note**: the gRPC ports (back `:50051`, agent `:50052`) are **internal only** — never
-published to the host. Only the back HTTP and front dashboard ports are reachable
-from outside Docker.
+**Ports note**: the gRPC ports (back `:50051`, agent `:50052`) are **internal only** and never
+published to the host. Compose publishes 3000, 5555, 5173, 5432, 6379 and 2785 for local
+work. Do not publish them on a server.
 
 ### Ownership
 
@@ -58,14 +58,14 @@ from outside Docker.
 | `front` | React frontend | Merchant dashboard, auth UI |
 | `ecom_agent` | AI / Python backend | The agent (`turn/`), LLM calls, ToolService client |
 | `postgres` | Platform / infra | Database, seeded on first run |
-| `redis` | Platform / infra | Session cache, message queue |
+| `redis` | Platform / infra | Message queues, token blacklist, OTP codes |
 | `openwa` | Platform / infra | WhatsApp WebSocket, message relay |
 
 ### Message flow
 
 ```
 WhatsApp → openwa REST webhook
-         → back (message router, MESSAGE_HANDLER=grpc)
+         → back (message router, BullMQ worker)
          → AgentService.ProcessMessage → ecom_agent (run_turn)
            → ToolService.ExecuteTool → back (DB read/write)
            ← AgentService.ProcessMessage response (DECISION_REPLY)
@@ -76,8 +76,9 @@ WhatsApp → openwa REST webhook
 
 Both services read the same proto definitions from `contracts/proto/`. Full
 protocol reference: [docs/grpc-contract.md](docs/grpc-contract.md).
-Phase ordering and rollback strategy: [docs/architecture-roadmap.md](docs/architecture-roadmap.md).
-Rework program (phases, specs, ADRs): [docs/REWORK_PLAN.md](docs/REWORK_PLAN.md).
+How the system works today: [docs/architecture.md](docs/architecture.md) (short version:
+[docs/architecture-essentials.md](docs/architecture-essentials.md)).
+The agent design: [docs/adr/0007-code-owned-agent-turn.md](docs/adr/0007-code-owned-agent-turn.md).
 
 | Service | Auth | Notes |
 |---|---|---|
@@ -105,6 +106,9 @@ pnpm dev
 # back:   http://localhost:3000
 # front:  http://localhost:5173
 ```
+
+`pnpm dev` does not run the agent. For the full message loop, run the agent in
+Docker too (`docker compose up -d --build agent`).
 
 #### E2E gRPC matrix
 
@@ -183,7 +187,8 @@ docker compose up -d   # Full stack in containers
 ```
 
 All six services (postgres, redis, back, front, agent, openwa) run in Docker.
-Source code is mounted as a volume, so hot reload still works.
+`back` and `front` mount the source code, so hot reload works. The `agent` image
+has no mount: rebuild it after a change with `docker compose up -d --build agent`.
 
 ### Mode C: Individual packages
 
@@ -237,7 +242,7 @@ back/
 │   ├── config/
 │   │   └── index.ts      # Env-based config loader
 │   ├── grpc/             # gRPC boundary (agent client, tool server, proxy)
-│   ├── modules/ai/       # Intent parsing, tool registry, agent bridge
+│   ├── modules/ai/       # Agent bridge, tool registry, voice and image handling
 │   ├── modules/whatsapp/ # OpenWA webhook, reply delivery
 │   └── routes/           # API route definitions
 ├── prisma/
@@ -251,7 +256,7 @@ back/
 front/
 ├── src/
 │   ├── main.tsx          # React entry point
-│   ├── App.tsx           # Root component (placeholder)
+│   ├── App.tsx           # Routes
 │   ├── index.css         # Tailwind imports
 │   └── vite-env.d.ts     # Vite type declarations
 ├── Dockerfile
@@ -275,7 +280,7 @@ contracts/
 │   └── tools/v1/tool.proto     # ToolService (Health, ExecuteTool)
 └── src/generated/              # Generated tool schemas (tools.json)
 
-OpenWA/                  # WhatsApp bridge (whatsapp-web.js) container
+OpenWA/                  # WhatsApp bridge (Baileys engine), vendored
 shared/
 └── src/
     ├── types/           # Domain types (shared between front & back)
@@ -292,18 +297,9 @@ truth for the gRPC boundary (protos + generated tool schemas), consumed by both
 
 ## Database models
 
-The Prisma schema defines 9 models matching the PRD domain:
-
-| Model | Purpose |
-|-------|---------|
-| `Merchant` | Account (email, password hash) |
-| `StoreConnection` | Shopify/WooCommerce link (OAuth tokens, sync status) |
-| `AgentConfig` | Per-merchant agent settings (language, tone, follow-ups) |
-| `Product` | Synced catalog items with variants |
-| `Order` | Customer orders with COD details, status, tracking |
-| `Conversation` | WhatsApp conversation tied to an order |
-| `Message` | Individual messages within a conversation |
-| `WilayaDeliveryCost` | Delivery pricing per wilaya per merchant |
+The Prisma schema is `back/prisma/schema.prisma` (15 models). What each model is for:
+[docs/architecture.md](docs/architecture.md) section 4.8. The agent keeps its own
+tables (`sessions`, `turn_results`) in the Postgres schema `agent`.
 
 ---
 
@@ -320,7 +316,6 @@ The Prisma schema defines 9 models matching the PRD domain:
 | `NODE_ENV` | No | `development` | Environment |
 | `JWT_SECRET` | Yes | — | Secret key for auth tokens |
 | `INTERNAL_API_KEY` | Yes | — | Shared secret for gRPC (back ↔ agent) |
-| `MESSAGE_HANDLER` | No | `grpc` | `grpc` routes messages to the Python agent; `legacy` keeps the old TS pipeline |
 | `LOG_LEVEL` | No | `info` | pino log verbosity (binary/observability) |
 
 Since the TypeScript/agent split, gRPC, WhatsApp, and LLM variables (e.g.
