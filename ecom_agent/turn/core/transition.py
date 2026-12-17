@@ -227,7 +227,9 @@ def _follow_up(session: Session) -> list[Effect]:
     match session.open_question:
         case ConfirmCodOrder():
             question = AskCodConfirm()
-        case _ if session.draft and session.state != State.ORDERED:
+        case KeepCodOrder():
+            return []
+        case _ if session.draft and session.state in (State.COLLECTING, State.SUMMARY_SENT):
             # A copy: a PickProduct question resets shown_products, and a Follow-up changes nothing.
             question = _next_question(session.model_copy(deep=True))
         case _:

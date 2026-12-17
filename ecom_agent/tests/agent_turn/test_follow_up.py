@@ -1,12 +1,16 @@
 """trigger = follow_up: the customer stopped answering. The agent repeats the question that waits, or sends nothing."""
 import pytest
 
-from turn.core.session import ConfirmCodOrder, State
+from turn.core.session import ConfirmCodOrder, KeepCodOrder, State
 from turn.core.shop_settings import ShopSettings
 from turn.run import run_turn
 
 from .helpers import customer_says, down, follow_up, order_created, phrases, understands
 from .test_chat_order import fill_draft, op, ordered, say
+from .test_recent_messages import chat, reads
+
+
+REMINDER = "Mazal m3ana? T'confirmi la commande?"
 
 
 def remind(make_deps, shop=ShopSettings(), llm2=None):
@@ -28,9 +32,9 @@ def test_a_cod_order_that_waits_gets_the_question_again(make_deps, shop, store):
     run_turn(order_created(), make_deps(understands(), phrases("...")))
     before = store.load("c1")
 
-    out, llm2 = remind(make_deps, llm2=phrases("Mazal m3ana? T'confirmi la commande?"))
+    out, llm2 = remind(make_deps, llm2=phrases(REMINDER))
 
-    assert out.reply == "Mazal m3ana? T'confirmi la commande?"
+    assert out.reply == REMINDER
     assert '"kind":"still_there"' in llm2.prompts[0] and '"kind":"ask_cod_confirm"' in llm2.prompts[0]
     assert shop.calls == []
     assert store.load("c1") == before
@@ -45,8 +49,11 @@ def test_the_summary_that_waits_comes_again(make_deps, shop, store):
     assert out.reply == "..."
     assert '"kind":"still_there"' in llm2.prompts[0] and '"kind":"summary"' in llm2.prompts[0]
     assert store.load("c1") == before
-    # The answer to the reminder works like any answer.
-    say(make_deps, "wah", answer="yes")
+    # The answer to the reminder works like any answer, and LLM 1 reads the reminder in the chat.
+    chat(shop, ("ai", REMINDER), ("customer", "wah"))
+    llm1 = understands(answer="yes")
+    run_turn(reads(shop, "wah"), make_deps(llm1, phrases("Saha!")))
+    assert REMINDER in llm1.prompts[0]
     assert [c["name"] for c in shop.calls[-2:]] == ["createOrder", "confirmOrder"]
 
 
@@ -79,6 +86,13 @@ def test_a_customer_who_said_no_once_gets_no_reminder(make_deps, store):
     run_turn(order_created(), make_deps(understands(), phrases("...")))
     say(make_deps, "la", answer="no")
     assert store.load("c1").state == State.COD_PENDING
+
+    no_reply(make_deps, store)
+
+
+def test_a_keep_question_never_comes_again_even_with_a_draft(make_deps, store):
+    fill_draft(make_deps)
+    store.save(store.load("c1").model_copy(update={"state": State.COD_PENDING, "open_question": KeepCodOrder()}))
 
     no_reply(make_deps, store)
 
@@ -125,7 +139,10 @@ def test_wah_after_a_reminder_confirms_the_order(make_deps, shop, store):
     run_turn(order_created(), make_deps(understands(), phrases("...")))
     remind(make_deps)
 
-    run_turn(customer_says("wah"), make_deps(understands(answer="yes"), phrases("Saha!")))
+    chat(shop, ("ai", REMINDER), ("customer", "wah"))
+    llm1 = understands(answer="yes")
+    run_turn(reads(shop, "wah"), make_deps(llm1, phrases("Saha!")))
 
+    assert REMINDER in llm1.prompts[0]
     assert [c["name"] for c in shop.calls] == ["confirmOrder"]
     assert store.load("c1").state == State.ORDERED
