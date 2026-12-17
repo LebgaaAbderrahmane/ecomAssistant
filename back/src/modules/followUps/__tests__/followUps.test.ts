@@ -11,6 +11,8 @@ const shop = { shopName: 'Dar', isActive: true, failedTurnLimit: 4, tone: 'frien
 // One in-memory world shared by the planner and the runner, with a fake clock, queue, agent and send.
 const makeWorld = (hours = [2, 24, 48]) => {
   const world = {
+    enabled: true,
+    hours,
     clock: asked,
     plannedAt: null as Date | null,
     sent: 0,
@@ -27,7 +29,7 @@ const makeWorld = (hours = [2, 24, 48]) => {
   };
   const plan: PlanDeps = {
     now: () => world.clock,
-    findDelayHours: async () => hours,
+    findSettings: async () => ({ enabled: world.enabled, delayHours: world.hours }),
     savePlan: async (_id, at) => {
       world.plannedAt = at;
       world.sent = 0;
@@ -46,6 +48,7 @@ const makeWorld = (hours = [2, 24, 48]) => {
       followUpsSent: world.sent,
     }),
     mayMessage: async () => world.allowed,
+    followUpsEnabled: async () => world.enabled,
     lastCustomerMessageAt: async () => world.customerAt,
     findShopSettings: async () => shop,
     callAgent: async (request) => {
@@ -77,6 +80,34 @@ describe('planFollowUps', () => {
     assert.deepEqual(world.queue.map((q) => q.step), [0, 1, 2]);
     assert.equal(world.queue[0].job.plannedAt, asked.getTime());
     assert.equal(world.plannedAt?.getTime(), asked.getTime());
+  });
+});
+
+describe('Follow-up settings', () => {
+  it('plans nothing when Follow-ups are off', async () => {
+    const { world, plan } = makeWorld();
+    world.enabled = false;
+    await planFollowUps(conv, plan);
+    assert.deepEqual(world.queue, []);
+    assert.equal(world.plannedAt, null);
+  });
+
+  it('a due job sends nothing after Follow-ups are turned off', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.enabled = false;
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'follow-ups are off');
+    assert.equal(world.requests.length, 0);
+    assert.deepEqual(world.delivered, []);
+  });
+
+  it('new wait times apply to the next plan only', async () => {
+    const { world, plan } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.hours = [5];
+    world.clock = new Date(asked.getTime() + HOUR);
+    await planFollowUps(conv, plan);
+    assert.deepEqual(world.queue.map((q) => q.delayMs), [2 * HOUR, 24 * HOUR, 48 * HOUR, 5 * HOUR]);
   });
 });
 

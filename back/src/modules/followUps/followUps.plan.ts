@@ -5,12 +5,15 @@ import { DEFAULT_DELAY_HOURS, planFollowUps, type PlanDeps } from './followUps';
 
 const planDeps: PlanDeps = {
   now: () => new Date(),
-  findDelayHours: async (merchantId) => {
-    const config = await prisma.agentConfig.findUnique({ where: { merchantId }, select: { followUpDelays: true } });
+  findSettings: async (merchantId) => {
+    const config = await prisma.agentConfig.findUnique({
+      where: { merchantId },
+      select: { followUpDelays: true, followUpsEnabled: true },
+    });
     const hours = Array.isArray(config?.followUpDelays)
       ? config.followUpDelays.filter((h): h is number => typeof h === 'number' && h > 0)
       : [];
-    return hours.length > 0 ? hours : DEFAULT_DELAY_HOURS;
+    return { enabled: config?.followUpsEnabled ?? true, delayHours: hours.length > 0 ? hours : DEFAULT_DELAY_HOURS };
   },
   savePlan: async (conversationId, plannedAt) => {
     await prisma.conversation.update({

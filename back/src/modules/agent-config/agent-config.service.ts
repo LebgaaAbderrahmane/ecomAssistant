@@ -11,7 +11,7 @@ export const agentConfigService = {
       defaultLanguage?: string;
       tone?: string;
       followUpDelays?: number[];
-      maxFollowUps?: number;
+      followUpsEnabled?: boolean;
       deliveryProvider?: string;
       templates?: Record<string, string>;
       escalationThreshold?: number;

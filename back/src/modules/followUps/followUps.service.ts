@@ -11,6 +11,8 @@ const runDeps: RunDeps = {
       select: { id: true, merchantId: true, customerId: true, takenOverByHuman: true, followUpPlannedAt: true, followUpsSent: true },
     }),
   mayMessage: mayMessageCustomer,
+  followUpsEnabled: async (merchantId) =>
+    (await prisma.agentConfig.findUnique({ where: { merchantId }, select: { followUpsEnabled: true } }))?.followUpsEnabled ?? true,
   lastCustomerMessageAt: async (conversationId) => {
     const last = await prisma.message.findFirst({
       where: { conversationId, direction: 'IN' },
