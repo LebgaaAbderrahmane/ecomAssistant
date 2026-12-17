@@ -2,6 +2,7 @@ import prisma from '../../config/db.config';
 import { buildOrderConfirmationText } from './orderConfirmation.templates';
 import { openwaService } from '../whatsapp/whatsapp.service';
 import { mayMessageCustomer } from '../ai/agent.bridge';
+import { planFollowUpsFor } from '../followUps/followUps.plan';
 import { waitsForCodConfirmation } from './confirmationRules';
 
 export const sendOrderConfirmation = async (orderId: string) => {
@@ -89,4 +90,6 @@ export const sendOrderConfirmation = async (orderId: string) => {
   } catch (err) {
     console.error(`[orders] Failed to send confirmation via WhatsApp for order ${orderId}:`, err);
   }
+
+  await planFollowUpsFor(conversation);
 };

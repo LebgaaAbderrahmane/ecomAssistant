@@ -1,5 +1,6 @@
 import prisma from '../../config/db.config';
 import { deliverAssistantReply } from '../whatsapp/reply.service';
+import { planFollowUpsFor } from '../followUps/followUps.plan';
 import {
   agentProcessMessage,
   closeAgentClient,
@@ -69,7 +70,14 @@ const defaultDeps: AgentBridgeDeps = {
       closeAgentClient(client);
     }
   },
-  deliverReply: (conversationId, text) => deliverAssistantReply(conversationId, text),
+  deliverReply: async (conversationId, text) => {
+    await deliverAssistantReply(conversationId, text);
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { id: true, merchantId: true },
+    });
+    if (conversation) await planFollowUpsFor(conversation);
+  },
   escalate: escalateConversation,
   findShopSettings: async (merchantId) => {
     const { shopName, agentConfig } = await prisma.merchant.findUniqueOrThrow({
@@ -96,6 +104,9 @@ export const mayMessageCustomer = async (conversation: { merchantId: string; cus
     await defaultDeps.findCustomer(conversation.customerId),
     await defaultDeps.findShopSettings(conversation.merchantId),
   );
+
+/** What the Follow-up runner needs to ask the agent. */
+export const agentDeps = { callAgent: defaultDeps.callAgent, findShopSettings: defaultDeps.findShopSettings };
 
 export const handleMessageViaAgent = (messageId: string): Promise<void> =>
   runAgentBridge(messageId, defaultDeps);
