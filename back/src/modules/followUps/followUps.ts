@@ -1,0 +1,80 @@
+// Plan and send Follow-ups: reminders after the agent asked the customer a question.
+// No Prisma or queue in this file: the caller passes those steps, so it can be tested with fakes.
+import type { ProcessMessageRequest, ProcessMessageResponse } from '../../grpc/agent.client';
+import { agentSettings, type ShopSettings } from '../ai/agentBridgeCore';
+
+export const DEFAULT_DELAY_HOURS = [2, 24, 48];
+
+export interface FollowUpJob {
+  conversationId: string;
+  // The question time in ms. It names the plan, so a job of an older plan can tell it was replaced.
+  plannedAt: number;
+}
+
+export interface PlanDeps {
+  now: () => Date;
+  findDelayHours: (merchantId: string) => Promise<number[]>;
+  savePlan: (conversationId: string, plannedAt: Date) => Promise<void>;
+  schedule: (job: FollowUpJob, step: number, delayMs: number) => Promise<void>;
+}
+
+/** Call after every agent reply. A new plan replaces the old one. The agent says nothing when no question waits. */
+export const planFollowUps = async (
+  conversation: { id: string; merchantId: string },
+  deps: PlanDeps,
+): Promise<void> => {
+  const plannedAt = deps.now();
+  const hours = await deps.findDelayHours(conversation.merchantId);
+  await deps.savePlan(conversation.id, plannedAt);
+  const job = { conversationId: conversation.id, plannedAt: plannedAt.getTime() };
+  for (const [step, h] of hours.entries()) {
+    await deps.schedule(job, step, h * 3_600_000);
+  }
+};
+
+export interface RunDeps {
+  findConversation: (conversationId: string) => Promise<{
+    id: string;
+    merchantId: string;
+    customerId: string;
+    takenOverByHuman: boolean;
+    followUpPlannedAt: Date | null;
+  } | null>;
+  /** False for a blocked customer or an agent that is off. */
+  mayMessage: (conversation: { merchantId: string; customerId: string }) => Promise<boolean>;
+  lastCustomerMessageAt: (conversationId: string) => Promise<Date | null>;
+  findShopSettings: (merchantId: string) => Promise<ShopSettings>;
+  callAgent: (request: ProcessMessageRequest) => Promise<ProcessMessageResponse>;
+  deliverReply: (conversationId: string, text: string) => Promise<void>;
+  markSent: (conversationId: string, plannedAt: Date) => Promise<void>;
+}
+
+/**
+ * A due Follow-up. It checks the plan is still the current one, then asks the agent.
+ * An agent error is thrown (the job retries) and never reaches the customer.
+ * It counts the Follow-up as sent only after the delivery worked.
+ */
+export const runFollowUp = async (job: FollowUpJob, deps: RunDeps): Promise<string> => {
+  const conversation = await deps.findConversation(job.conversationId);
+  if (!conversation) return 'conversation not found';
+  if (conversation.followUpPlannedAt?.getTime() !== job.plannedAt) return 'plan was replaced';
+  if (conversation.takenOverByHuman) return 'human owns conversation';
+  if (!(await deps.mayMessage(conversation))) return 'customer is blocked or agent is off';
+  const lastCustomer = await deps.lastCustomerMessageAt(conversation.id);
+  if (lastCustomer && lastCustomer.getTime() > job.plannedAt) return 'customer answered';
+
+  const response = await deps.callAgent({
+    messageId: '',
+    conversationId: conversation.id,
+    merchantId: conversation.merchantId,
+    customerId: conversation.customerId,
+    trigger: 'TRIGGER_FOLLOW_UP',
+    settings: agentSettings(await deps.findShopSettings(conversation.merchantId)),
+  });
+  // Any other decision (nothing to ask, or an agent that gave up) sends nothing and never escalates.
+  if (response.decision !== 'DECISION_REPLY' || !response.text.trim()) return 'nothing to send';
+
+  await deps.deliverReply(conversation.id, response.text);
+  await deps.markSent(conversation.id, new Date(job.plannedAt));
+  return 'sent';
+};

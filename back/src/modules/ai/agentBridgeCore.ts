@@ -37,7 +37,7 @@ export interface AgentBridgeDeps {
   findShopSettings: (merchantId: string) => Promise<ShopSettings>;
 }
 
-const agentSettings = ({ failedTurnLimit, shopName, tone, defaultLanguage }: ShopSettings): AgentSettings => ({
+export const agentSettings = ({ failedTurnLimit, shopName, tone, defaultLanguage }: ShopSettings): AgentSettings => ({
   // Unset lets the agent use its own default.
   ...(failedTurnLimit > 0 ? { failedTurnLimit } : {}),
   shopName,

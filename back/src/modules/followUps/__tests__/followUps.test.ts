@@ -1,0 +1,157 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { planFollowUps, runFollowUp, type FollowUpJob, type PlanDeps, type RunDeps } from '../followUps';
+import type { ProcessMessageRequest, ProcessMessageResponse } from '../../../grpc/agent.client';
+
+const HOUR = 3_600_000;
+const asked = new Date('2026-01-01T10:00:00Z');
+
+const shop = { shopName: 'Dar', isActive: true, failedTurnLimit: 4, tone: 'friendly', defaultLanguage: 'auto' };
+
+// One in-memory world shared by the planner and the runner, with a fake clock, queue, agent and send.
+const makeWorld = (hours = [2, 24, 48]) => {
+  const world = {
+    clock: asked,
+    plannedAt: null as Date | null,
+    sent: 0,
+    takenOver: false,
+    allowed: true,
+    customerAt: null as Date | null,
+    answer: { decision: 'DECISION_REPLY', text: 'Still there?' } as ProcessMessageResponse | Error,
+    deliverFails: false,
+    queue: [] as { job: FollowUpJob; step: number; delayMs: number }[],
+    requests: [] as ProcessMessageRequest[],
+    delivered: [] as string[],
+  };
+  const plan: PlanDeps = {
+    now: () => world.clock,
+    findDelayHours: async () => hours,
+    savePlan: async (_id, at) => {
+      world.plannedAt = at;
+      world.sent = 0;
+    },
+    schedule: async (job, step, delayMs) => {
+      world.queue.push({ job, step, delayMs });
+    },
+  };
+  const run: RunDeps = {
+    findConversation: async () => ({
+      id: 'c1',
+      merchantId: 'm1',
+      customerId: 'u1',
+      takenOverByHuman: world.takenOver,
+      followUpPlannedAt: world.plannedAt,
+    }),
+    mayMessage: async () => world.allowed,
+    lastCustomerMessageAt: async () => world.customerAt,
+    findShopSettings: async () => shop,
+    callAgent: async (request) => {
+      world.requests.push(request);
+      if (world.answer instanceof Error) throw world.answer;
+      return world.answer;
+    },
+    deliverReply: async (_id, text) => {
+      if (world.deliverFails) throw new Error('send failed');
+      world.delivered.push(text);
+    },
+    markSent: async (_id, at) => {
+      if (at.getTime() === world.plannedAt?.getTime()) world.sent += 1;
+    },
+  };
+  return { world, plan, run };
+};
+
+const conv = { id: 'c1', merchantId: 'm1' };
+
+describe('planFollowUps', () => {
+  it('plans one delayed job per wait time, counted from the question time', async () => {
+    const { world, plan } = makeWorld();
+    await planFollowUps(conv, plan);
+    assert.deepEqual(world.queue.map((q) => q.delayMs), [2 * HOUR, 24 * HOUR, 48 * HOUR]);
+    assert.deepEqual(world.queue.map((q) => q.step), [0, 1, 2]);
+    assert.equal(world.queue[0].job.plannedAt, asked.getTime());
+    assert.equal(world.plannedAt?.getTime(), asked.getTime());
+  });
+});
+
+describe('runFollowUp', () => {
+  it('sends the agent answer and counts it', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'sent');
+    assert.deepEqual(world.delivered, ['Still there?']);
+    assert.equal(world.sent, 1);
+    assert.equal(world.requests[0].trigger, 'TRIGGER_FOLLOW_UP');
+    assert.equal(world.requests[0].messageId, '');
+  });
+
+  it('does nothing when the customer answered after the question', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.customerAt = new Date(asked.getTime() + HOUR);
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'customer answered');
+    assert.equal(world.requests.length, 0);
+    assert.deepEqual(world.delivered, []);
+  });
+
+  it('ignores a customer message from before the question', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.customerAt = new Date(asked.getTime() - HOUR);
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'sent');
+  });
+
+  it('a new question replaces the plan: old jobs do nothing', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.clock = new Date(asked.getTime() + HOUR);
+    await planFollowUps(conv, plan);
+    const [oldJob, newJob] = [world.queue[0].job, world.queue[3].job];
+    assert.equal(await runFollowUp(oldJob, run), 'plan was replaced');
+    assert.equal(await runFollowUp(newJob, run), 'sent');
+    assert.deepEqual(world.delivered, ['Still there?']);
+  });
+
+  it('skips a chat that a human owns', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.takenOver = true;
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'human owns conversation');
+    assert.equal(world.requests.length, 0);
+  });
+
+  it('skips a blocked customer', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.allowed = false;
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'customer is blocked or agent is off');
+    assert.equal(world.requests.length, 0);
+  });
+
+  it('sends nothing for an empty answer or any other decision', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.answer = { decision: 'DECISION_UNSPECIFIED', text: '' };
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'nothing to send');
+    world.answer = { decision: 'DECISION_ESCALATE', text: 'one moment' };
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'nothing to send');
+    assert.deepEqual(world.delivered, []);
+    assert.equal(world.sent, 0);
+  });
+
+  it('throws on an agent error and sends nothing', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.answer = new Error('gRPC unavailable');
+    await assert.rejects(runFollowUp(world.queue[0].job, run), /unavailable/);
+    assert.deepEqual(world.delivered, []);
+  });
+
+  it('does not count a failed send', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.deliverFails = true;
+    await assert.rejects(runFollowUp(world.queue[0].job, run), /send failed/);
+    assert.equal(world.sent, 0);
+  });
+});

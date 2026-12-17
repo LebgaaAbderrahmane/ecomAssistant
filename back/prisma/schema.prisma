@@ -180,7 +180,8 @@ model Conversation {
   status           ConversationStatus  @default(ACTIVE)
   language         String              @default("auto")
   memory           Json?
-  followUpStep     Int                 @default(0)
+  followUpPlannedAt DateTime?
+  followUpsSent    Int                 @default(0)
   takenOverByHuman Boolean             @default(false)
   lastMessageAt    DateTime?
   lastReadMessageAt DateTime?

@@ -4,6 +4,7 @@ import { app } from './app.js'
 import "./workers/email.worker";
 import "./workers/relay.worker";
 import "./workers/order.worker";
+import "./workers/followUp.worker";
 import { startToolServer } from './grpc/tool.server.js';
 
 
