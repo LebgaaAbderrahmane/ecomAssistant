@@ -15,7 +15,7 @@ export interface FollowUpJob {
 
 export interface PlanDeps {
   now: () => Date;
-  findDelayHours: (merchantId: string) => Promise<number[]>;
+  findSettings: (merchantId: string) => Promise<{ enabled: boolean; delayHours: number[] }>;
   savePlan: (conversationId: string, plannedAt: Date) => Promise<void>;
   schedule: (job: FollowUpJob, delayMs: number) => Promise<void>;
 }
@@ -25,13 +25,18 @@ export const planFollowUps = async (
   conversation: { id: string; merchantId: string },
   deps: PlanDeps,
 ): Promise<void> => {
+  const { enabled, delayHours: hours } = await deps.findSettings(conversation.merchantId);
+  if (!enabled) return;
   const plannedAt = deps.now();
-  const hours = await deps.findDelayHours(conversation.merchantId);
   await deps.savePlan(conversation.id, plannedAt);
   for (const [step, h] of hours.entries()) {
     await deps.schedule({ conversationId: conversation.id, plannedAt: plannedAt.getTime(), step }, h * 3_600_000);
   }
 };
+
+/** Turning Follow-ups off drops every plan, so turning them on again does not wake the old jobs. */
+export const stopFollowUps = (merchantId: string, deps: { clearPlans: (merchantId: string) => Promise<void> }): Promise<void> =>
+  deps.clearPlans(merchantId);
 
 export interface RunDeps {
   findConversation: (conversationId: string) => Promise<{
@@ -44,6 +49,8 @@ export interface RunDeps {
   } | null>;
   /** False for a blocked customer or an agent that is off. */
   mayMessage: (conversation: { merchantId: string; customerId: string }) => Promise<boolean>;
+  /** Off stops the jobs that are already planned. */
+  followUpsEnabled: (merchantId: string) => Promise<boolean>;
   lastCustomerMessageAt: (conversationId: string) => Promise<Date | null>;
   findShopSettings: (merchantId: string) => Promise<ShopSettings>;
   callAgent: (request: ProcessMessageRequest) => Promise<ProcessMessageResponse>;
@@ -71,6 +78,7 @@ export const runFollowUp = async (job: FollowUpJob, deps: RunDeps): Promise<stri
   if (conversation.followUpsSent > job.step) return 'already sent';
   if (conversation.takenOverByHuman) return 'human owns conversation';
   if (!(await deps.mayMessage(conversation))) return 'customer is blocked or agent is off';
+  if (!(await deps.followUpsEnabled(conversation.merchantId))) return 'follow-ups are off';
   if (await customerAnswered(conversation.id, job, deps)) return 'customer answered';
 
   const response = await deps.callAgent({

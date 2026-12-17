@@ -79,7 +79,7 @@ model AgentConfig {
   defaultLanguage      String   @default("auto")
   tone                 String   @default("friendly")
   followUpDelays       Json
-  maxFollowUps         Int      @default(3)
+  followUpsEnabled     Boolean  @default(true)
   deliveryProvider     String?
   isActive             Boolean  @default(false)
   templates            Json?

@@ -219,7 +219,7 @@ erDiagram
 |---|---|
 | `Merchant` | The account. Email, password hash, shop name, Google id, verified flag. |
 | `StoreConnection`, `ShopifyConnection` | The link to the shop: source, domain, encrypted token. |
-| `AgentConfig` | Per-merchant settings: language, tone, follow-up delays, templates, `isActive`. |
+| `AgentConfig` | Per-merchant settings: language, tone, follow-up wait times (`followUpDelays`) and on/off switch (`followUpsEnabled`), templates, `isActive`. |
 | `Product` | Synced catalog item. Price, currency, stock status, category, variants, and an `agentEnabled` flag. |
 | `Customer` | A buyer. Unique on `(merchantId, phone)`. Has `waJid`, `language`, `blocked`, wilaya, commune. |
 | `Order` | A COD order. Product snapshot, quantity, totals, delivery cost, wilaya, commune, street address, status, tracking number. |
@@ -635,8 +635,8 @@ Three of the four drivers do not verify the webhook signature.
 `modules/followUps/followUps.ts` holds the rules. `followUps.plan.ts` and `followUps.service.ts` give it Prisma, the queue and the agent.
 
 1. After the agent reply is delivered, and after the COD confirmation text, `back` plans. It does not know if a question waits. The agent knows (section 6).
-2. The plan saves the question time in `Conversation.followUpPlannedAt` and sets `followUpsSent` to 0. It adds one delayed `follow-up` job per wait time, each counted from the question time. The wait times are `AgentConfig.followUpDelays` in hours (default 2, 24, 48). The job id has the question time, so a new question makes new jobs and the old ones are stale.
-3. When a job is due, it does nothing if the plan was replaced, the chat is taken over or escalated, the customer is blocked, the agent is off, or the customer wrote after the question. Removing jobs is not needed.
+2. The plan saves the question time in `Conversation.followUpPlannedAt` and sets `followUpsSent` to 0. It adds one delayed `follow-up` job per wait time, each counted from the question time. The wait times are `AgentConfig.followUpDelays` in hours (default 2, 24, 48). They are read at plan time, so a change applies to new questions only. Rules (shared schema `followUpSettingsSchema`, checked by the front and by `PUT /agent-config`): 1 to 5 wait times, each a whole number from 1 to 168. If `AgentConfig.followUpsEnabled` is false (default true), nothing is planned. The job id has the question time, so a new question makes new jobs and the old ones are stale.
+3. When a job is due, it does nothing if the plan was replaced, the chat is taken over or escalated, the customer is blocked, the agent is off, Follow-ups are off (this stops the jobs already planned), or the customer wrote after the question. Removing jobs is not needed.
 4. Otherwise it calls the agent with `trigger = follow_up`. An empty answer, or any decision but a reply, sends nothing. An agent or gRPC error fails the job (it retries) and the customer gets no message.
 5. A reply goes out through `deliverAssistantReply`. It returns true only when WhatsApp took the messages. Then `followUpsSent` is set to `step + 1` (only if the plan is still current). A job whose step is already counted does nothing, so a retry cannot send the same Follow-up twice. If delivery returns false, nothing is counted and the job does not retry. A Follow-up reply does not plan again, because it does not pass through the agent bridge.
 6. The customer is checked again after the agent answers, because a message can arrive during the call. A chat handback clears `followUpPlannedAt`, so an old plan does not resume.
