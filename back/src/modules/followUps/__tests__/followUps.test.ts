@@ -170,12 +170,12 @@ describe('runFollowUp', () => {
     assert.equal(world.delivered.length, 1);
   });
 
-  it('a retry still sends when the count did not save', async () => {
+  it('a count that fails to save does not fail the job, so it is not sent twice', async () => {
     const { world, plan, run } = makeWorld();
     await planFollowUps(conv, plan);
     world.markFails = true;
-    await assert.rejects(runFollowUp(world.queue[0].job, run), /db down/);
-    world.markFails = false;
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'sent');
+    assert.equal(world.delivered.length, 1);
     assert.equal(world.sent, 0);
   });
 
