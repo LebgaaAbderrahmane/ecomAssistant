@@ -49,6 +49,10 @@ _Avoid_: function, intent
 The order the customer is building in the chat: its Cart and its Delivery address. A Conversation has at most one. A side question never closes it. It closes when the order is created, the customer cancels, or the agent escalates because it is stuck. A change after that is a change to the order, never a new Draft.
 _Avoid_: pending call, flow
 
+**Follow-up**:
+A reminder the agent sends when the customer stops answering while a Draft is open or an order waits for COD confirmation. Any customer message stops the follow-ups.
+_Avoid_: nudge, relance
+
 **Cart**:
 The products in a Draft, each with a quantity. The customer can add, remove, replace a product or change a quantity.
 _Avoid_: basket, items

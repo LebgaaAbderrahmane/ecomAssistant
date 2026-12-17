@@ -66,7 +66,7 @@ class RateLimit:
 _limits = {name: RateLimit(rpm) for name, rpm in REQUESTS_PER_MINUTE.items()}
 
 # A step that starts with "@" is not a customer message: it is back or the merchant doing something.
-TRIGGERS = {"@order_created": Trigger.ORDER_CREATED, "@handback": Trigger.HANDBACK}
+TRIGGERS = {"@order_created": Trigger.ORDER_CREATED, "@handback": Trigger.HANDBACK, "@follow_up": Trigger.FOLLOW_UP}
 
 
 class Shop(BaseModel):
@@ -79,7 +79,7 @@ class Shop(BaseModel):
 
 
 class Chat(BaseModel):
-    """Case input. Steps: customer messages, or @order_created, @handback, @shipped, @merchant_cancelled, @sold_out, @back_up."""
+    """Case input. Steps: customer messages, or @order_created, @handback, @follow_up, @shipped, @merchant_cancelled, @sold_out, @back_up."""
 
     steps: list[str]
     shop: Shop = Shop()

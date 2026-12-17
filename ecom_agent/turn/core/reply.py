@@ -185,10 +185,16 @@ class AskNewOrder(BaseModel):
     current_product: str
 
 
+class StillThere(BaseModel):
+    """The lead of a Follow-up. The waiting question comes after it."""
+
+    kind: Literal["still_there"] = "still_there"
+
+
 Reply = (
     ProductList | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
     | AskWhich | CartChanged | OfferReplace | AskWilaya | AskCommune | AskStreet
     | UnknownCommune | Summary | AskWhatToChange | OrderChanged | TooLateToChange | CannotChangeProduct | AnythingElse
     | Goodbye | ProductUnavailable | QuantityTooHigh | OneMoment | DeliveryCost | AnswerCodFirst | AskDeliveryPlace | DeliveryUnknown | OrderStatusInfo
-    | NoOrder | DraftClosed | AskNewOrder | HowCanIHelp | NotUnderstood
+    | NoOrder | DraftClosed | AskNewOrder | HowCanIHelp | NotUnderstood | StillThere
 )
