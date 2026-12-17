@@ -11,6 +11,8 @@ export interface FollowUpJob {
   plannedAt: number;
   // Which wait time this job is. It stops a retry from sending the same Follow-up twice.
   step: number;
+  // How many Follow-ups the plan holds. The last one marks the order "No answer".
+  steps: number;
 }
 
 export interface PlanDeps {
@@ -30,7 +32,10 @@ export const planFollowUps = async (
   const plannedAt = deps.now();
   await deps.savePlan(conversation.id, plannedAt);
   for (const [step, h] of hours.entries()) {
-    await deps.schedule({ conversationId: conversation.id, plannedAt: plannedAt.getTime(), step }, h * 3_600_000);
+    await deps.schedule(
+      { conversationId: conversation.id, plannedAt: plannedAt.getTime(), step, steps: hours.length },
+      h * 3_600_000,
+    );
   }
 };
 
@@ -58,6 +63,8 @@ export interface RunDeps {
   deliverReply: (conversationId: string, text: string) => Promise<boolean>;
   /** Sets the sent count to step + 1, for the current plan only. */
   markSent: (conversationId: string, plannedAt: Date, step: number) => Promise<void>;
+  /** Marks the current order "No answer", only if it still waits for COD confirmation. */
+  markNoAnswer: (conversationId: string) => Promise<void>;
 }
 
 const customerAnswered = async (conversationId: string, job: FollowUpJob, deps: RunDeps): Promise<boolean> => {
@@ -98,8 +105,17 @@ export const runFollowUp = async (job: FollowUpJob, deps: RunDeps): Promise<stri
   try {
     await deps.markSent(conversation.id, new Date(job.plannedAt), job.step);
   } catch (err) {
-    // Not thrown: a retry would send the same Follow-up again. A lost count only costs the "No answer" mark.
+    // Not thrown: a retry would send the same Follow-up again. A lost count only means one more send on a late retry.
     console.error(`[follow-up] sent but not counted for conversation ${conversation.id}:`, err);
+  }
+  if (job.step + 1 >= job.steps) {
+    try {
+      // A message can arrive while the reply is delivered.
+      if (await customerAnswered(conversation.id, job, deps)) return 'sent';
+      await deps.markNoAnswer(conversation.id);
+    } catch (err) {
+      console.error(`[follow-up] could not mark No answer for conversation ${conversation.id}:`, err);
+    }
   }
   return 'sent';
 };

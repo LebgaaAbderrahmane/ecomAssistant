@@ -5,6 +5,7 @@ import { Order } from '@prisma/client';
 import { enqueueOrderJob } from '../../queues/order.queue';
 import { enqueueOrderCreatedEvent } from '../../queues/message.queue';
 import { handBackDeps } from '../escalations/handBack.deps';
+import { ordersWhere } from './ordersWhere';
 import { holdAgent } from './holdAgent';
 import { announceOrderCreated } from './announceOrder';
 import { FakeOrderInput } from '../../validators/order.validator';
@@ -18,6 +19,7 @@ interface GetOrdersParams {
   search?: string;
   dateRange?: string;
   storeConnectionId?: string;
+  noAnswer?: boolean;
 }
 
 // Cursor shape: { createdAt: ISO string, id: string }
@@ -32,12 +34,9 @@ const decodeCursor = (cursor: string): { createdAt: Date; id: string } => {
 export const getOrders = async (
   params: GetOrdersParams
 ): Promise<PaginatedResult<Order>> => {
-  const { merchantId, cursor, status, search, dateRange } = params;
+  const { merchantId, cursor, status, search, dateRange, noAnswer } = params;
   const limit = Math.min(Number(params.limit) || 20, 100);  
-  const where: any = {
-    merchantId,
-    ...(status && { status: { in: status.split(',') } }),
-  };
+  const where: any = ordersWhere({ merchantId, status, noAnswer });
   if (search) {
     where.OR = [
       { customer: { name: { contains: search, mode: 'insensitive' } } },
@@ -272,11 +271,9 @@ export const listOrderIds = async (
   status?: string,
   search?: string,
   dateRange?: string,
+  noAnswer?: boolean,
 ): Promise<string[]> => {
-  const where: any = {
-    merchantId,
-    ...(status && { status: { in: status.split(',') } }),
-  };
+  const where: any = ordersWhere({ merchantId, status, noAnswer });
   if (search) {
     where.OR = [
       { customer: { name: { contains: search, mode: 'insensitive' } } },

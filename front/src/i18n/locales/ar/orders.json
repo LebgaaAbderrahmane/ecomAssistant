@@ -10,7 +10,8 @@
   },
   "filters": {
     "status": "الحالة",
-    "allStatuses": "جميع الحالات"
+    "allStatuses": "جميع الحالات",
+    "noAnswer": "بدون رد"
   },
   "columns": {
     "client": "العميل",

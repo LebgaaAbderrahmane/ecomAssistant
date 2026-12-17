@@ -22,6 +22,8 @@ const makeWorld = (hours = [2, 24, 48]) => {
     answer: { decision: 'DECISION_REPLY', text: 'Still there?' } as ProcessMessageResponse | Error,
     deliverOk: true,
     markFails: false,
+    orderWaits: true,
+    noAnswer: false,
     answerArrivesDuringCall: null as Date | null,
     queue: [] as { job: FollowUpJob; step: number; delayMs: number }[],
     requests: [] as ProcessMessageRequest[],
@@ -65,6 +67,9 @@ const makeWorld = (hours = [2, 24, 48]) => {
     markSent: async (_id, at, step) => {
       if (world.markFails) throw new Error('db down');
       if (at.getTime() === world.plannedAt?.getTime()) world.sent = step + 1;
+    },
+    markNoAnswer: async () => {
+      if (world.orderWaits) world.noAnswer = true;
     },
   };
   return { world, plan, run };
@@ -236,5 +241,69 @@ describe('runFollowUp', () => {
     await runFollowUp(world.queue[0].job, run);
     assert.equal(world.queue.length, jobs);
     assert.equal(world.plannedAt?.getTime(), asked.getTime());
+  });
+});
+
+describe('No answer mark', () => {
+  it('is set after the last Follow-up is sent', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    assert.equal(await runFollowUp(world.queue[2].job, run), 'sent');
+    assert.equal(world.noAnswer, true);
+  });
+
+  it('is not set after a step that is not the last', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    await runFollowUp(world.queue[0].job, run);
+    await runFollowUp(world.queue[1].job, run);
+    assert.equal(world.noAnswer, false);
+  });
+
+  it('is not set when the last send failed', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.deliverOk = false;
+    assert.equal(await runFollowUp(world.queue[2].job, run), 'not delivered');
+    assert.equal(world.noAnswer, false);
+  });
+
+  it('is not set when the order is no longer waiting for COD confirmation', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.orderWaits = false;
+    await runFollowUp(world.queue[2].job, run);
+    assert.equal(world.noAnswer, false);
+  });
+
+  it('is not set when the customer answers during the last delivery', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    const deliver = run.deliverReply;
+    run.deliverReply = async (id, text) => {
+      world.customerAt = new Date(asked.getTime() + 49 * HOUR);
+      return deliver(id, text);
+    };
+    assert.equal(await runFollowUp(world.queue[2].job, run), 'sent');
+    assert.equal(world.noAnswer, false);
+  });
+
+  it('counts against the plan length, not the current settings', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    world.hours = [5];
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'sent');
+    assert.equal(world.noAnswer, false);
+    assert.equal(await runFollowUp(world.queue[2].job, run), 'sent');
+    assert.equal(world.noAnswer, true);
+  });
+
+  it('a failing mark does not fail the job', async () => {
+    const { world, plan, run } = makeWorld();
+    await planFollowUps(conv, plan);
+    run.markNoAnswer = async () => {
+      throw new Error('db down');
+    };
+    assert.equal(await runFollowUp(world.queue[2].job, run), 'sent');
   });
 });

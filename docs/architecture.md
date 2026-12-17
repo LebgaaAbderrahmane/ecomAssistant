@@ -151,7 +151,7 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 | Prefix | Module | Main routes | Auth |
 |---|---|---|---|
 | `/auth` | `modules/auth` | `signup`, `verify-email`, `login`, `refresh`, `forgot-password`, `reset-password`, `logout`, `logout-all`, `GET /me`, `PATCH /me` (shop name), `google` | mixed |
-| `/orders` | `modules/orders` | `GET /`, `GET /ids`, `PATCH /bulk-status`, `/bulk-hold`, `/bulk-tracking`, `POST /simulate-order` | all except `simulate-order` |
+| `/orders` | `modules/orders` | `GET /` (filters: `status`, `search`, `dateRange`, `noAnswer=true`), `GET /ids`, `PATCH /bulk-status`, `/bulk-hold`, `/bulk-tracking`, `POST /simulate-order` | all except `simulate-order` |
 | `/store-connection` | `modules/storeConnections` | `GET /status`, then `/shopify/*`: OAuth, order and product webhooks, sync, settings | mixed |
 | `/whatsapp` | `modules/whatsapp` | `POST /webhook`, session create, pairing code, reconnect, disconnect, status, `GET /events` (SSE), notifications | all except `webhook` |
 | `/agent-config` | `modules/agent-config` | `GET /`, `PUT /`, `POST /activate` | yes |
@@ -222,7 +222,7 @@ erDiagram
 | `AgentConfig` | Per-merchant settings: language, tone, follow-up wait times (`followUpDelays`) and on/off switch (`followUpsEnabled`), templates, `isActive`. |
 | `Product` | Synced catalog item. Price, currency, stock status, category, variants, and an `agentEnabled` flag. |
 | `Customer` | A buyer. Unique on `(merchantId, phone)`. Has `waJid`, `language`, `blocked`, wilaya, commune. |
-| `Order` | A COD order. Product snapshot, quantity, totals, delivery cost, wilaya, commune, street address, status, tracking number. |
+| `Order` | A COD order. Product snapshot, quantity, totals, delivery cost, wilaya, commune, street address, status, tracking number, `noAnswerAt` (the "No answer" mark, see section 8.6). |
 | `Conversation` | One per `(merchantId, customerId)`. Holds `state`, `currentOrderId`, `currentProductId`, `takenOverByHuman`, `escalatedAt`, `memory`. |
 | `Message` | One WhatsApp message. Direction `IN` or `OUT`, sender `CUSTOMER`, `AI` or `MERCHANT`, text, media fields, `whatsappMessageId`. |
 | `WilayaDeliveryCost` | Delivery price per wilaya per merchant. |
@@ -640,6 +640,7 @@ Three of the four drivers do not verify the webhook signature.
 4. Otherwise it calls the agent with `trigger = follow_up`. An empty answer, or any decision but a reply, sends nothing. An agent or gRPC error fails the job (it retries) and the customer gets no message.
 5. A reply goes out through `deliverAssistantReply`. It returns true only when WhatsApp took the messages. Then `followUpsSent` is set to `step + 1` (only if the plan is still current). A job whose step is already counted does nothing, so a retry cannot send the same Follow-up twice. If delivery returns false, nothing is counted and the job does not retry. A Follow-up reply does not plan again, because it does not pass through the agent bridge.
 6. The customer is checked again after the agent answers, because a message can arrive during the call. A chat handback clears `followUpPlannedAt`, so an old plan does not resume.
+7. **No answer.** Each job carries `steps`, the number of Follow-ups in its own plan (so a later change of the wait times does not move the mark). After the last one is sent (`step + 1 >= steps`), `markNoAnswer` sets `Order.noAnswerAt` on the conversation's current order, but only if it is still `PENDING`. It is a mark, not an order status, and the order is not cancelled. A failed send, or a step that is not the last, sets nothing. When the customer writes again (`conversationService.addMessage` for an inbound message, and the simulated message), `orders/noAnswer.ts::clearNoAnswer` clears the mark. The Orders page has a "No answer" filter (`GET /orders?noAnswer=true`, read from the URL `?noAnswer=true`) and a tag on each marked order. The home page shows the count (`GET /orders?noAnswer=true&limit=1`, `pagination.total`) and links to that list. Both are scoped to the merchant (`orders/ordersWhere.ts`).
 
 ---
 
@@ -660,7 +661,7 @@ There is no UI library and no state library. State is React context.
 | `/onboarding/agent` | agent settings | |
 | `/onboarding/activate` | activation | |
 | `/dashboard` | home | Uses fake data |
-| `/dashboard/orders` | orders table | Filters, bulk status, hold agent, ship |
+| `/dashboard/orders` | orders table | Filters (also "No answer", `?noAnswer=true`), bulk status, hold agent, ship |
 | `/dashboard/customers` | customers | Bulk block |
 | `/dashboard/catalog` | products | Toggle agent per product |
 | `/dashboard/escalations` | escalations | Links to `wa.me` to reply from a phone |
