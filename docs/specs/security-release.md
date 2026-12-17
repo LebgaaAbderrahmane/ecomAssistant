@@ -1,7 +1,7 @@
 # Spec: security and release gate
 
 - **Status:** proposed
-- **Related:** `docs/REWORK_PLAN.md` Phase 1, `docs/PROJECT_REPORT.md`, issues #37–#42, #49, #50
+- **Related:** `docs/PROJECT_REPORT.md`, issues #37–#42, #49, #50
 - **Rule:** no public deployment, no UI launch, and no new merchant onboarding until every P0 here is closed.
 
 ## 1. Why this comes first

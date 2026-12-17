@@ -1,7 +1,7 @@
 # Spec: UI screens
 
 - **Status:** proposed
-- **Related:** `docs/REWORK_PLAN.md` Phase 5, [ui-foundation.md](ui-foundation.md)
+- **Related:** [ui-foundation.md](ui-foundation.md)
 - **Rule:** no screen ships before the foundation is merged. Each screen ships behind a flag and replaces the old route only at parity.
 
 ## 1. Information architecture

@@ -6,7 +6,7 @@ For a short version, read [architecture-essentials.md](architecture-essentials.m
 For what to build next, read [roadmap.md](roadmap.md).
 For the list of bugs and risks, read [PROJECT_REPORT.md](PROJECT_REPORT.md).
 
-File paths are relative to the repo root. Facts were checked against the code on branch `feat/agent`.
+File paths are relative to the repo root. Facts were checked against the code on branch `dev`.
 
 ## Contents
 
@@ -504,7 +504,7 @@ Two services, defined in `contracts/proto/`.
 - **Transport.** Plain text (insecure channels). Safe only because the ports stay on the Compose network.
 - **Codegen.** The Python side uses generated stubs in `ecom_agent/grpc_gen/`, committed to git. The TypeScript side loads the `.proto` files at runtime with `@grpc/proto-loader`, so it has no generated code. See [grpc-ts-loading.md](grpc-ts-loading.md).
 - **Regenerate.** After a `.proto` change run `ecom_agent/scripts/gen_stubs.sh`. Commit the `.proto` and `grpc_gen/` together.
-- **Payloads.** `ProcessMessageRequest` has four ids, a `trigger` and the merchant's `settings`. The agent reads the message text from Postgres itself. `ExecuteTool` sends and returns JSON strings, plus an `idempotency_key` that only `createOrder` uses (the old graph sends the message id, the new agent the Draft id). `GetConversationContext` returns typed fields: the customer, the current order, the current product and the last messages. The agent calls it at the start of every message (`hydrate`).
+- **Payloads.** `ProcessMessageRequest` has four ids, a `trigger` and the merchant's `settings`. The agent reads the message text from Postgres itself. `ExecuteTool` sends and returns JSON strings, plus an `idempotency_key` that only `createOrder` uses (the agent sends the Draft id). `GetConversationContext` returns typed fields: the customer, the current order, the current product and the last messages. The agent calls it only when it needs `back`'s current order (`BackTools.current_order()`: a handback, an order status question, a change to an order it does not know yet).
 - **Decisions.** `DECISION_REPLY` and `DECISION_ESCALATE` are used. `DECISION_UNAVAILABLE` exists, and `back` treats it like escalate, but the agent never sends it.
 - **Deadlines.** `ExecuteTool` 15 s (or the time left in the Turn) and `GetConversationContext` 5 s from the agent. From `back` (`back/src/grpc/agentDeadline.ts`): a customer message 90 s (the 60 s turn lock wait plus the run; it could go down to about 12 s, the 8 s Turn plus a margin), an agent event 10 s. On a deadline the job fails and BullMQ retries it.
 - **Tool list.** `contracts/src/generated/tools.json` is generated from the backend registry by `back/scripts/export-contract.ts`. `back` has a test that fails if it drifts. The Python tool definitions are a hand copy and no test covers them.
@@ -715,11 +715,10 @@ Variables by owner:
 | Shopify | `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `SHOPIFY_SCOPES` | back |
 | Billing | `CHARGILY_*` | back |
 | Email | `EMAIL_PROVIDER_API_KEY`, `EMAIL_FROM` | back |
-| Tracing | `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | agent (tracing is not switched on) |
 
 `back/src/config/index.ts` throws at start if a required variable is missing. These have no fallback: `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CHARGILY_BASE_URL`, `CHARGILY_PUBLIC_KEY`, `CHARGILY_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. The email worker also needs `EMAIL_PROVIDER_API_KEY` and `EMAIL_FROM`, and the Gemini client needs at least one Gemini key. So `back` cannot start without payment, Google, email and Gemini settings, even for local work.
 It has silent fallbacks for `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET` and `INTERNAL_API_KEY`, and `NODE_ENV` defaults to `development`.
-`.env.example` still lists `MESSAGE_HANDLER`, which no code reads.
+`.env.example` still lists `MESSAGE_HANDLER` and `LANGSMITH_*`, which no code reads.
 
 ---
 

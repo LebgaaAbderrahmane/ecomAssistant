@@ -59,7 +59,7 @@ const definition = loadSync(AGENT_PROTO, options);
 const proto = grpc.loadPackageDefinition(definition) as unknown as Ecomassistant.agent.v1;
 ```
 
-`Ecomassistant.agent.v1` is the namespace typed in `contracts/src/grpc/types.ts`.
+The request and response types are written by hand in `back/src/grpc/agent.client.ts`.
 Since we deliberately do not run `proto-loader-gen-types` (no codegen), the
 request/response shapes are tiny hand-written interfaces that mirror the proto
 (`ProcessMessageRequest`, `ProcessMessageResponse`, …). The proto remains the
@@ -69,8 +69,8 @@ contract; these interfaces are a thin static view of it.
 
 | Service | Who serves | Who calls | Loads from |
 | --- | --- | --- | --- |
-| `ecomassistant.agent.v1.AgentService` | Python agent (T4) | backend (T3) | `AGENT_PROTO` |
-| `ecomassistant.tools.v1.ToolService` | backend (T10) | Python agent | `TOOLS_PROTO` |
+| `ecomassistant.agent.v1.AgentService` | Python agent | backend | `AGENT_PROTO` |
+| `ecomassistant.tools.v1.ToolService` | backend | Python agent | `TOOLS_PROTO` |
 
 - Backend → agent client: `new AgentServiceClient(AGENT_GRPC_ADDR)` with the
   metadata interceptor attaching `INTERNAL_API_KEY` to every call.

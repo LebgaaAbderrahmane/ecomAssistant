@@ -1,7 +1,7 @@
 # Spec: backend runtime
 
 - **Status:** proposed
-- **Related:** `docs/REWORK_PLAN.md` Phase 3, issues #44 #46 #48 #50
+- **Related:** issues #44 #46 #48 #50
 - **Scope:** `back/` process model, queues, inbound and outbound message paths, migrations, configuration
 
 ## 1. Problem
