@@ -2,7 +2,7 @@
 
 Read this first. It takes about 10 minutes.
 The full version is [architecture.md](architecture.md).
-The rework program is [REWORK_PLAN.md](REWORK_PLAN.md), with designs in [specs/](specs/).
+The agent design is [ADR 0007](adr/0007-code-owned-agent-turn.md).
 The feature plan is [roadmap.md](roadmap.md).
 
 ## 1. What the product does
@@ -36,8 +36,8 @@ Two more folders are not services.
 5. `back` puts a job in the `message` queue. A worker takes it.
 6. The worker stops here when a human owns the chat, the customer is blocked, or the merchant turned the agent off. Otherwise it calls the agent over gRPC: `AgentService.ProcessMessage`. It sends ids and the merchant's settings.
 7. The agent reads the message row from Postgres and runs one Turn (`turn/run.py::run_turn`).
-8. When the agent needs data, it calls `back` over gRPC: `ToolService.ExecuteTool`.
-9. The agent returns a decision: reply, or escalate to a human.
+8. When the agent needs data or must write an order, it calls `back` over gRPC: `ToolService.ExecuteTool` (at most 2 reads and 2 writes per Turn).
+9. The agent returns a decision: reply, or escalate to a human (with the fixed text "a person will reply soon").
 10. `back` saves the reply and sends it through `openwa`. On escalate, it marks the conversation as taken over and creates a dashboard notification.
 
 ```mermaid
@@ -50,7 +50,7 @@ sequenceDiagram
     O->>B: POST /whatsapp/webhook
     B->>B: save Message, enqueue job
     B->>A: ProcessMessage (ids only)
-    A->>B: ExecuteTool (many times)
+    A->>B: ExecuteTool (0 to 4 calls)
     A-->>B: REPLY or ESCALATE
     B->>O: send reply
     O->>C: WhatsApp reply
@@ -62,9 +62,10 @@ sequenceDiagram
 2. `back` saves the `Order` and links it to the conversation with `currentOrderId`.
 3. `back` sends a confirmation message to the customer.
 4. The customer replies. From here the flow is the same as section 3.
-5. The agent calls `confirmOrder` or `cancelOrder`. `back` changes the order status.
-6. The merchant ships the order from the dashboard (`POST /delivery/ship-order/:orderId`).
-7. The carrier sends a webhook. `back` updates the status and tells the customer.
+5. `back` also sends the agent the `order_created` trigger. The agent's Session moves to `cod_pending` (no LLM, no reply).
+6. A yes makes the agent call `confirmOrder`. A no asks "are you sure?" first, and a second no calls `cancelOrder`. `back` changes the order status.
+7. The merchant ships the order from the dashboard (`POST /delivery/ship-order/:orderId`).
+8. The carrier sends a webhook. `back` updates the status and tells the customer.
 
 ## 4b. When the merchant answers on the phone
 
@@ -134,8 +135,9 @@ Outside Docker, use `127.0.0.1` and not the names `postgres`, `redis`, `back`. O
    It never trusts the ids the agent sends. This keeps merchants apart.
 2. **Every database query is scoped by `merchantId`.**
    If you load or change a row by an `id` that came from a request and you do not also check `merchantId`, you have a bug. (`delivery.service.ts::createParcel` has this bug today.)
-3. **The agent has no business logic.**
-   It decides. `back` acts. New rules about orders, prices or stock go in `back`.
+3. **The agent owns the conversation, `back` owns the data.**
+   The agent's code decides the next step of the chat (`turn/core/transition.py`), and the LLM never picks a tool.
+   `back` checks and writes the data. Rules about prices, stock, delivery cost and what an order may change go in `back`.
 4. **The `.proto` files are the contract.**
    Change a `.proto`, then run `ecom_agent/scripts/gen_stubs.sh`, then commit both together.
 5. **Tools are defined in `back` first.**
@@ -160,5 +162,5 @@ These are real. Read [PROJECT_REPORT.md](PROJECT_REPORT.md) before you deploy an
 | Understand everything | [architecture.md](architecture.md) |
 | Pick a task | [roadmap.md](roadmap.md) |
 | Know the gRPC rules | [grpc-contract.md](grpc-contract.md) |
-| See how the gRPC split was built | [architecture-roadmap.md](architecture-roadmap.md) |
+| Know why the agent works this way | [adr/0007-code-owned-agent-turn.md](adr/0007-code-owned-agent-turn.md) |
 | Know what is broken | [PROJECT_REPORT.md](PROJECT_REPORT.md) |

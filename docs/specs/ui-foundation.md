@@ -1,7 +1,7 @@
 # Spec: UI foundation
 
 - **Status:** proposed
-- **Related:** `docs/REWORK_PLAN.md` Phase 4, [ui-screens.md](ui-screens.md), issue #50
+- **Related:** [ui-screens.md](ui-screens.md), issue #50
 - **Audience:** `front/` contributors
 
 ## 1. Problem

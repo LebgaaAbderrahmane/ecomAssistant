@@ -105,4 +105,4 @@ How the system works is in [architecture.md](architecture.md).
 
 ---
 
-History of the gRPC split: [architecture-roadmap.md](architecture-roadmap.md).
+Big decisions: [adr/](adr/).
