@@ -31,6 +31,13 @@ It delivers to Oran (600 DA) and Alger (400 DA).
 
 The chats are in Derdja (Latin letters with 3/7/9), Derdja in Arabic letters, French, and mixed.
 
+## Recent chat for LLM 1 (2026-12-17, branch `feat/recent-messages-to-llm1`)
+
+- LLM 1 now sees the last 10 messages. New chats: `recent_points_at_an_older_product` ("nheb li 9bel" after two products), `recent_old_yes_then_a_question` (no second order) and `recent_hello_says_what_it_can_do`.
+- Before (dev): "nheb li 9bel" ordered the Montre Casio, not the Nike, in 2/2 runs.
+- After, full normal run, Gemini with Groq as fallback, quick check on, repeat 2: **PASS, 63/64**, 0 false create / confirm / cancel, judge 60/64. The one fail was a Gemini connect timeout ("one moment").
+- French and Arabic customers sometimes get Latin Derdja replies. It is the same on dev (checked on the same day), so it is the open "Speak the customer's language" item, not this change.
+
 ## Agent fixes (2026-12-15, branch `feat/agent-fixes`)
 
 - Yes + question (Fix 1): the bug was in code, not the prompt. A read (delivery cost, search) made the Turn stop before it read the yes. Now the order is made first, then the question is answered. `mixed_summary_yes_and_question` ✅ 3/3.
