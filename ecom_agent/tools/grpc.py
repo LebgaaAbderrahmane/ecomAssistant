@@ -159,7 +159,7 @@ def fetch_conversation_context(limit: int = 20, timeout: float = 5) -> BackendCo
             product_id=p.product_id, name=p.name, price=p.price, currency=p.currency, stock_status=p.stock_status,
         ) if r.HasField("current_product") else None,
         messages=[
-            BackendMessage(sender=_SENDERS[m.sender], text=m.text)
+            BackendMessage(sender=_SENDERS[m.sender], text=m.text, created_at=m.created_at or None)
             for m in r.messages
             if m.sender in _SENDERS and m.text.strip()
         ],

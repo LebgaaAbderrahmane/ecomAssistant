@@ -120,6 +120,18 @@ _TEXT: dict[str, dict[Language, str]] = {
         "french": "Quel produit vous intéresse ?",
         "arabic": "ما المنتج الذي تريده؟",
     },
+    "how_can_i_help": {
+        "derdja_latin": "Kifach n9der n3awnek? T9der tchri produit, wela tsa9si 3la soum, la livraison wela la commande ta3ek.",
+        "derdja_arabic": "كيفاش نقدر نعاونك؟ تقدر تشري منتوج، ولا تسقسي على السومة، الليفريزون ولا الكوموند تاعك.",
+        "french": "Comment puis-je vous aider ? Vous pouvez commander un produit, ou demander un prix, la livraison ou votre commande.",
+        "arabic": "كيف يمكنني مساعدتك؟ يمكنك طلب منتج، أو السؤال عن سعر، أو التوصيل، أو طلبك.",
+    },
+    "not_understood": {
+        "derdja_latin": "Smahli, ma fhemtch.",
+        "derdja_arabic": "سمحلي، ما فهمتش.",
+        "french": "Désolé, je n'ai pas compris.",
+        "arabic": "عذرًا، لم أفهم.",
+    },
     "ask_cod_confirm": {
         "derdja_latin": "T'confirmi la commande ta3ek? Jawbni b \"wah\" wela \"la\".",
         "derdja_arabic": "تأكد الكوموند تاعك؟ جاوبني ب«واه» ولا «لا».",

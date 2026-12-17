@@ -25,7 +25,7 @@ How the system works is in [architecture.md](architecture.md).
 - [x] **Agent evals.** Short test chats with a fake shop (`ecom_agent/turn_evals/`), scored by code checks and an LLM judge, plus a runner against the real `back` (#137).
 - [x] **Confirm an order from the customer's reply.** The customer says "oui" and the agent confirms the current order. It never asks for an id. (Tested in French. Other languages are in the language item below.)
 - [x] **Keep the agent's working notes after a restart.** The agent's own state (an order in progress, the fields already collected) is saved in Postgres (`agent.sessions`), one row per conversation.
-- [x] **Load what the backend knows at the start of each message.** The agent reads the last 20 chat messages, the current order, the current product and the customer from `back` (`GetConversationContext`).
+- [x] **See the recent chat.** The agent understands "the one before" or "same address": LLM 1 reads the last 10 chat messages.
 - [x] **Side questions keep the order open.** The customer asks the price, the delivery cost, the stock or the order status while an order is open. The agent answers with read-only tools and the order stays as it was. A second product after an order starts a new order, and "khlas, ma bghitch" closes the order request. (#131)
 - [x] **Take the chat back from the merchant.** After a handback the agent reads the current order from `back`, sets its memory from it (made, changed, cancelled or none) and sends no message. (#135)
 
@@ -42,7 +42,7 @@ How the system works is in [architecture.md](architecture.md).
 - [ ] **Tell the customer about the human.** When the agent hands over, it says "a person will reply soon".
 - [ ] **Remember customers for a long time.** Keep name, address and language, even after a restart. Partly done: `back` gives the name, language, wilaya and commune at each message. The agent's own notes (for example the address) now survive a restart. It still does not use the saved wilaya and commune (see "Don't ask what we already know").
 - [ ] **Don't ask what we already know.** Use the wilaya and commune that `back` has for the customer, and skip those questions when the customer orders.
-- [ ] **Lookup tools for older data.** `getOrderHistory` for past orders ("same as last time") and `searchChatHistory` for messages older than the last 20. Add them when a test or a real chat shows the need.
+- [ ] **Lookup tools for older data.** `getOrderHistory` for past orders ("same as last time") and `searchChatHistory` for messages older than the last 10. Add them when a test or a real chat shows the need.
 - [ ] **Check the quality of replies.** An LLM-judge evaluator that checks the reply is in the customer's language and says clearly what happened (for example "cancelled").
 - [ ] **Suggest related products after a confirmation.** Offer one or two products that fit the order.
 

@@ -41,7 +41,6 @@ def test_a_wilaya_alone_asks_for_the_commune():
 @pytest.mark.parametrize(
     ("place", "reply"),
     [
-        ({}, AskWilaya()),
         ({"wilaya": "Oran"}, AskCommune(wilaya="Oran")),
         ({"wilaya": "Oran", "commune": "Es Senia"}, AskStreet()),
         (
@@ -52,7 +51,7 @@ def test_a_wilaya_alone_asks_for_the_commune():
             ),
         ),
     ],
-    ids=["nothing", "wilaya", "wilaya-commune", "all"],
+    ids=["wilaya", "wilaya-commune", "all"],
 )
 def test_the_next_missing_piece_is_asked(place, reply):
     _, effects = transition(collecting(), heard(**place))

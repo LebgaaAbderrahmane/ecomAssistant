@@ -1,14 +1,17 @@
 """ProcessMessage: run_turn() answers, and how serve() builds the service."""
 import os
 import threading
+from datetime import UTC, datetime
 
 import grpc
 import psycopg
+
 import pytest
 from pydantic_ai import models
 
 import server
 from grpc_gen.agent.v1 import agent_pb2
+from models.backend import BackendMessage
 from tools.grpc import ToolCallError
 from tests.agent_turn.helpers import FakeLLM, phrases, understands
 from turn.infra.back import BackTools
@@ -254,7 +257,7 @@ def test_a_handback_reaches_run_turn_and_sends_nothing(shop):
 
 
 def test_a_handback_whose_read_fails_answers_unavailable_so_back_sends_it_again(shop):
-    def broken(timeout=None):
+    def broken(timeout=None, limit=1):
         raise ToolCallError("UNAVAILABLE: back is down")
 
     deps = make_deps(shop)
@@ -375,3 +378,20 @@ def test_the_agent_does_not_start_without_an_llm_key(start, monkeypatch):
 
     with pytest.raises(RuntimeError, match="no LLM API key"):
         start()
+
+
+def test_llm1_sees_the_messages_saved_before_this_one(shop, monkeypatch):
+    # back's database keeps UTC times with no zone; the context sends them with one.
+    sent = datetime(2026, 12, 17, 10, 5)
+    row = {"role": "customer", "text": "3andkom Nike?", "conversationId": "c1", "createdAt": sent}
+    monkeypatch.setattr(server, "get_message", lambda message_id: row)
+    shop.chat = [
+        BackendMessage(sender="customer", text="salam", created_at=datetime(2026, 12, 17, 10, 0, tzinfo=UTC)),
+        BackendMessage(sender="customer", text="3andkom Nike?", created_at=sent.replace(tzinfo=UTC)),
+    ]
+    llm1 = understands(search="Nike")
+
+    server.AgentService(make_deps(shop, llm1)).ProcessMessage(request(), FakeContext())
+
+    assert '{"from": "customer", "text": "salam"}' in llm1.prompts[0]
+    assert llm1.prompts[0].count("3andkom Nike?") == 1

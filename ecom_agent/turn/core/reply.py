@@ -21,6 +21,18 @@ class AskProduct(BaseModel):
     kind: Literal["ask_product"] = "ask_product"
 
 
+class HowCanIHelp(BaseModel):
+    """Nothing understood and nothing open: say what the agent can do."""
+
+    kind: Literal["how_can_i_help"] = "how_can_i_help"
+
+
+class NotUnderstood(BaseModel):
+    """Nothing understood while an order or a question is open. The open question comes again after it."""
+
+    kind: Literal["not_understood"] = "not_understood"
+
+
 class AskCodConfirm(BaseModel):
     kind: Literal["ask_cod_confirm"] = "ask_cod_confirm"
 
@@ -178,5 +190,5 @@ Reply = (
     | AskWhich | CartChanged | OfferReplace | AskWilaya | AskCommune | AskStreet
     | UnknownCommune | Summary | AskWhatToChange | OrderChanged | TooLateToChange | CannotChangeProduct | AnythingElse
     | Goodbye | ProductUnavailable | QuantityTooHigh | OneMoment | DeliveryCost | AnswerCodFirst | AskDeliveryPlace | DeliveryUnknown | OrderStatusInfo
-    | NoOrder | DraftClosed | AskNewOrder
+    | NoOrder | DraftClosed | AskNewOrder | HowCanIHelp | NotUnderstood
 )

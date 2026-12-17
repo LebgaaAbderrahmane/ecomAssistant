@@ -1,6 +1,9 @@
+import json
+from collections.abc import Sequence
 from typing import assert_never
 
 from turn.core import address
+from turn.core.chat import ChatLine
 from turn.core.reply import AskCommune, AskStreet, AskWilaya
 from turn.core.session import (
     AnythingElseQuestion, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, NewOrderQuestion, PickProduct, ReplaceItem,
@@ -11,6 +14,12 @@ UNDERSTAND = """\
 You read one WhatsApp message from a customer of an Algerian online shop.
 Fill the JSON object. Every field is always present. Use null, false or [] when the customer did not say it.
 Never guess. Only fill what the message says.
+
+- Recent chat: the messages before this one, oldest first. "ai" is the shop (you), "merchant" is the shop owner.
+  Read it only to understand what the new message points to ("li 9bel", "the one before", "same address", "it").
+  Fill a field from it only when the new message points to it. A product the new message points to that is not in
+  "Products we showed" goes in the cart_ops product, by its name. answer, cancel, wants_human and angry come only from the new
+  message, never from an old one. Never fill a field for something only an old message said.
 
 - language: the language of the message. When the message alone does not show it (only an address, a name, a
   number, or a short word like "ih", "la", "wah", "ok"), use "Customer's language so far".
@@ -89,7 +98,7 @@ A message that asks to cancel is "no", even when it starts with "wah" or "oui".
 A message that asks to keep or confirm it is "yes", even when it starts with "la" ("la la khaliha", "non non je garde")."""
 
 
-def understand_prompt(text: str, session: Session) -> str:
+def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = ()) -> str:
     shown = [f"{i}. {p.name}" for i, p in enumerate(session.shown_products, start=1)]
     if session.order:
         items, title = session.order.cart, "The customer's order (already made, changes still possible)"
@@ -116,6 +125,10 @@ def understand_prompt(text: str, session: Session) -> str:
     missing = _missing_for_delivery(session)
     if missing:
         parts.append(f"Missing for delivery:\n{missing}")
+    if recent:
+        # One JSON object a line, so a customer's text can never look like a merchant line.
+        lines = "\n".join(json.dumps({"from": m.sender, "text": m.text}, ensure_ascii=False) for m in recent)
+        parts.append(f"Recent chat, oldest first:\n{lines}")
     parts.append(f"Customer's language so far: {session.language}")
     parts.append(f"Customer message:\n{text}")
     return "\n\n".join(parts)

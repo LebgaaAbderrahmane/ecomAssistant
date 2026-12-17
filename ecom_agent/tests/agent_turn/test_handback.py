@@ -171,7 +171,7 @@ def test_the_read_uses_the_conversation_and_the_time_left(make_deps, shop):
     assert 0 < call["timeout"] <= 8
 
 
-def broken_context(timeout=None):
+def broken_context(timeout=None, limit=1):
     raise ToolCallError("UNAVAILABLE: back is down")
 
 

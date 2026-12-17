@@ -1,23 +1,27 @@
 import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
 from grpc_gen.tools.v1 import tool_pb2
 from models.backend import BackendContext, BackendOrder
 from tools import grpc as tool_grpc
+from turn.core.chat import ChatLine
 from turn.core.orders import BackOrder
 from turn.core.session import CartItem, DeliveryAddress, Product
 
 # call_tool(name, args, timeout=seconds, idempotency_key=key or None) -> back's JSON answer.
 CallTool = Callable[..., str]
-# get_context(timeout=seconds) -> BackendContext. Raises ToolCallError.
+# get_context(timeout=seconds, limit=messages) -> BackendContext. Raises ToolCallError.
 GetContext = Callable[..., BackendContext]
 
+# LLM 1 sees this many messages before the one it reads.
+RECENT_MESSAGES = 10
 
-def _fetch_context(timeout: float) -> BackendContext:
-    # Only the current order is read.
-    return tool_grpc.fetch_conversation_context(limit=1, timeout=timeout)
+
+def _fetch_context(timeout: float, limit: int = 1) -> BackendContext:
+    return tool_grpc.fetch_conversation_context(limit=limit, timeout=timeout)
 
 
 class ToolFailed(Exception):
@@ -85,6 +89,16 @@ class BackTools:
             raise ToolFailed(f"conversation context: {exc}") from exc
         return _back_order(order) if order else None
 
+    def recent_messages(self, sent_at: datetime, *, timeout: float) -> list[ChatLine]:
+        """The last RECENT_MESSAGES sent before sent_at (the message being read), oldest first."""
+        try:
+            # Newer messages of a burst can follow the one being read: they are for the next Turns.
+            messages = self._get_context(timeout=timeout, limit=RECENT_MESSAGES * 3).messages
+        except tool_grpc.ToolCallError as exc:
+            raise ToolFailed(f"conversation context: {exc}") from exc
+        before = [m for m in messages if m.created_at and _utc(m.created_at) < _utc(sent_at)]
+        return [ChatLine(sender=m.sender, text=m.text) for m in before[-RECENT_MESSAGES:]]
+
     def create_order(self, draft_id: str, item: CartItem, address: DeliveryAddress, *, timeout: float) -> str:
         """A repeated draft_id returns the order made the first time."""
         args = {
@@ -145,6 +159,11 @@ class BackTools:
         if not isinstance(data, dict):
             raise ToolFailed(f"{name}: the answer is not a JSON object")
         return data
+
+
+def _utc(moment: datetime) -> datetime:
+    # back's database keeps UTC times with no zone.
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def _product(raw: dict) -> Product:

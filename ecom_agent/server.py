@@ -2,6 +2,7 @@ import hmac
 import logging
 import os
 from concurrent import futures
+from datetime import datetime
 from typing import get_args
 
 import grpc
@@ -138,12 +139,12 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
             )
 
         try:
-            return self._answer(request, text)
+            return self._answer(request, text, message.get("createdAt"))
         except TurnBusy:
             return _busy(request, context)
 
-    def _answer(self, request, text: str) -> agent_pb2.ProcessMessageResponse:
-        return self._run(request, Trigger.CUSTOMER_MESSAGE, text)
+    def _answer(self, request, text: str, sent_at: datetime | None = None) -> agent_pb2.ProcessMessageResponse:
+        return self._run(request, Trigger.CUSTOMER_MESSAGE, text, sent_at)
 
     def _answer_event(self, request) -> agent_pb2.ProcessMessageResponse:
         # follow_up has no rules in run_turn yet. back sends nothing for an empty answer.
@@ -155,7 +156,9 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
             return agent_pb2.ProcessMessageResponse()
         return self._run(request, trigger, "")
 
-    def _run(self, request, trigger: Trigger, text: str) -> agent_pb2.ProcessMessageResponse:
+    def _run(
+        self, request, trigger: Trigger, text: str, sent_at: datetime | None = None,
+    ) -> agent_pb2.ProcessMessageResponse:
         turn = TurnInput(
             conversation_id=request.conversation_id,
             message_id=request.message_id,
@@ -164,6 +167,7 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
             text=text,
             trigger=trigger,
             shop=_shop_settings(request.settings),
+            sent_at=sent_at,
         )
         # No run_once here: run_turn takes the Turn lock itself.
         try:

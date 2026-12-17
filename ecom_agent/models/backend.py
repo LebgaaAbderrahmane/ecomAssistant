@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -35,6 +36,7 @@ class BackendProduct(BaseModel):
 class BackendMessage(BaseModel):
     sender: Literal["customer", "ai", "merchant"]
     text: str
+    created_at: datetime | None = None
 
 
 class BackendContext(BaseModel):
