@@ -784,7 +784,7 @@ Weak (details in the report):
     - The runner gives a Turn 60 s and an LLM call 25 s (the agent's own limits are 8 s and 3 s), so a slow free tier
       does not count as a failed Turn.
 - `lint` scripts are `echo 'lint ok'`.
-- No CI. No GitHub Actions.
+- CI: `.github/workflows/ci.yml` runs on every PR and push to `dev` and `main`: agent pytest (with Postgres) and the gRPC stub check, the `back` and `front` build and `back` tests, and the `landing` lint and build.
 - Git: `dev` is the default branch and `main` is for releases. Work goes in `feat/<name>` and `fix/<name>` branches and merges to `dev` by pull request.
 
 ---
@@ -801,7 +801,7 @@ Grouped by what they block.
 | Confirmed orders are not shipped | `confirmOrder` only changes status | [roadmap.md](roadmap.md) |
 | Delivery price table cannot be edited | placeholder tab, no routes | [roadmap.md](roadmap.md) |
 | The agent does not stop when `back` cuts the call | the customer message call has a 90 s deadline, but the agent never checks `context.is_active()` and has no graceful shutdown (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
-| Not deployable | dev-mode images, `db push`, no CI, tests run by hand | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
+| Not deployable | dev-mode images, `db push`, CI has no lint, Docker build or migration check | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | The agent cannot match a product photo to the catalog | back only writes a text caption | [roadmap.md](roadmap.md) |
 | Real billing, KPIs, WooCommerce, official WhatsApp API | stubs and placeholders | [roadmap.md](roadmap.md) |
 
