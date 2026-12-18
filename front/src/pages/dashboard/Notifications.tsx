@@ -111,36 +111,33 @@ export function Notifications() {
   };
 
   return (
-    <Page
-      title={t('title')}
-      description={t('subtitle')}
-      actions={
+    <Page title={t('title')} description={t('subtitle')}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-2">
+          <button
+            onClick={() => setUnreadOnly(false)}
+            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+              !unreadOnly
+                ? "bg-brand-600 text-white"
+                : "text-on-muted hover:bg-gray-100"
+            }`}
+          >
+            {t('tabs.all')}
+          </button>
+          <button
+            onClick={() => setUnreadOnly(true)}
+            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+              unreadOnly
+                ? "bg-brand-600 text-white"
+                : "text-on-muted hover:bg-gray-100"
+            }`}
+          >
+            {t('tabs.unread')}
+          </button>
+        </div>
         <Button variant="secondary" size="sm" onClick={markAllAsRead}>
           {t('markAllRead')}
         </Button>
-      }
-    >
-      <div className="flex gap-2">
-        <button
-          onClick={() => setUnreadOnly(false)}
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-            !unreadOnly
-              ? "bg-brand-600 text-white"
-              : "text-on-muted hover:bg-gray-100"
-          }`}
-        >
-          {t('tabs.all')}
-        </button>
-        <button
-          onClick={() => setUnreadOnly(true)}
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-            unreadOnly
-              ? "bg-brand-600 text-white"
-              : "text-on-muted hover:bg-gray-100"
-          }`}
-        >
-          {t('tabs.unread')}
-        </button>
       </div>
 
       <div className="mt-4 rounded-lg border border-on bg-surface">
