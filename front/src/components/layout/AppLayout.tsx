@@ -14,6 +14,7 @@ export function AppLayout() {
   const palette = useCommandPalette()
   const [chrome, setChrome] = useState({ path: '', title: '' })
   const [actionsTarget, setActionsTarget] = useState<HTMLDivElement | null>(null)
+  const [descriptionTarget, setDescriptionTarget] = useState<HTMLDivElement | null>(null)
   const setTitle = useCallback(
     (title: string) => setChrome({ path: location.pathname, title }),
     [location.pathname],
@@ -31,10 +32,11 @@ export function AppLayout() {
       <div className="flex h-dvh overflow-hidden bg-canvas text-ink">
         <Sidebar />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <PageChromeContext.Provider value={{ setTitle, actionsTarget }}>
+          <PageChromeContext.Provider value={{ setTitle, actionsTarget, descriptionTarget }}>
             <AppHeader
               title={pageTitle}
               actionsTarget={setActionsTarget}
+              descriptionTarget={setDescriptionTarget}
               onOpenSearch={() => palette.setOpen(true)}
             />
             <main id="main-content" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

@@ -16,7 +16,7 @@ export function Page({
   children: ReactNode
   className?: string
 }) {
-  const { setTitle, actionsTarget } = usePageChrome()
+  const { setTitle, actionsTarget, descriptionTarget } = usePageChrome()
 
   useLayoutEffect(() => {
     setTitle(title)
@@ -25,6 +25,9 @@ export function Page({
   return (
     <>
       {actions && actionsTarget ? createPortal(actions, actionsTarget) : null}
+      {description && descriptionTarget
+        ? createPortal(<span>{description}</span>, descriptionTarget)
+        : null}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden pe-3 pb-3 sm:pe-6 sm:pb-4">
         <div
           className={cn(
@@ -32,13 +35,8 @@ export function Page({
             className,
           )}
         >
-          <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 lg:p-5">
-            {description && (
-              <div className="mb-4">
-                <p className="text-sm text-ink-muted">{description}</p>
-              </div>
-            )}
-            <div className="space-y-6">{children}</div>
+          <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
+            <div className="space-y-6 p-3 sm:p-4 lg:p-5">{children}</div>
           </div>
         </div>
       </div>

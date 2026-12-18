@@ -10,10 +10,12 @@ import { routeTitles } from './nav.js'
 export function AppHeader({
   title,
   actionsTarget,
+  descriptionTarget,
   onOpenSearch,
 }: {
   title: string
   actionsTarget: (node: HTMLDivElement | null) => void
+  descriptionTarget: (node: HTMLDivElement | null) => void
   onOpenSearch: () => void
 }) {
   const { t } = useTranslation('layout')
@@ -44,7 +46,13 @@ export function AppHeader({
         {collapsed ? <PanelRightOpen aria-hidden /> : <PanelRight aria-hidden />}
       </IconButton>
       <Separator orientation="vertical" className="hidden h-[17px] lg:block" />
-      <h1 className="min-w-0 flex-1 truncate text-lg font-semibold text-ink">{heading}</h1>
+      <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
+        <h1 className="shrink-0 truncate text-lg font-semibold text-ink">{heading}</h1>
+        <div
+          ref={descriptionTarget}
+          className="hidden min-w-0 truncate text-xs font-normal text-ink-muted sm:block"
+        />
+      </div>
 
       <div ref={actionsTarget} className="flex shrink-0 items-center gap-1" />
 
