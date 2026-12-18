@@ -61,6 +61,8 @@ jobs:
       - run: pnpm --filter ./back db:generate
       - name: Type check and build (back, front)
         run: pnpm run build
+      - name: Accessibility and keyboard smoke
+        run: pnpm --filter @ecomassistant/front test:a11y
       - name: Front tests
         run: pnpm --filter @ecomassistant/front test
       - name: Back tests

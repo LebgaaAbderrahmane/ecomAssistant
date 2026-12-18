@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "echo 'lint ok'",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:a11y": "vitest run tests/a11y.test.tsx tests/keyboard.test.tsx"
   },
   "dependencies": {
     "@ecomassistant/shared": "workspace:*",
@@ -47,10 +48,12 @@
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.0",
     "autoprefixer": "^10.4.20",
+    "axe-core": "^4.14.1",
     "jsdom": "^31.3.0",
     "postcss": "^8.4.41",
     "tailwindcss": "^3.4.10",
