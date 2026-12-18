@@ -6,7 +6,8 @@
     "store": "Connexion boutique",
     "whatsapp": "WhatsApp",
     "wilaya": "Wilaya pricing",
-    "delivery": "Livraison"
+    "delivery": "Livraison",
+    "account": "Compte"
   },
   "delivery": {
     "description": "Connectez vos fournisseurs de livraison pour créer des expéditions automatiquement.",

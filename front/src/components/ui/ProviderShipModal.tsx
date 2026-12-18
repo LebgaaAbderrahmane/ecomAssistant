@@ -122,7 +122,7 @@ export function ProviderShipModal({
                 title={t('shipModal.noConnected')}
                 action={
                   <Link
-                    to="/dashboard/settings"
+                    to="/dashboard/settings/delivery"
                     onClick={onClose}
                     className={buttonVariants({ variant: 'secondary', size: 'sm' })}
                   >

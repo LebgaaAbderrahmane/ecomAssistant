@@ -676,7 +676,7 @@ Server state uses TanStack Query (`front/src/api/queries.ts`); accessible primit
 | `/dashboard/customers` | customers | Bulk block |
 | `/dashboard/catalog` | products | Toggle agent per product |
 | `/dashboard/escalations` | escalations | Links to `wa.me` to reply from a phone |
-| `/dashboard/settings` | settings | Inner section sidebar driven by `?tab=`: agent, store, WhatsApp, wilaya pricing, delivery |
+| `/dashboard/settings` | settings | Routed sections `/agent`, `/store`, `/whatsapp`, `/wilaya`, `/delivery`, `/account`; legacy `?tab=` links redirect |
 | `/dashboard/billing` | — | Redirects to `/dashboard` until billing is built |
 | `/design` | design system | Primitives and token reference |
 | `/dashboard/notifications`, `/dashboard/profile` | | |

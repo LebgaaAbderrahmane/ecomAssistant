@@ -145,11 +145,11 @@ function Account({ collapsed }: { collapsed: boolean }) {
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            <DropdownMenuItem onSelect={() => navigate('/dashboard/settings?tab=account')}>
+            <DropdownMenuItem onSelect={() => navigate('/dashboard/settings/account')}>
               <Settings className="size-4" aria-hidden />
               {t('topbar.settings')}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => navigate('/dashboard/profile')}>
+            <DropdownMenuItem onSelect={() => navigate('/dashboard/settings/account')}>
               <User className="size-4" aria-hidden />
               {t('topbar.myProfile')}
             </DropdownMenuItem>

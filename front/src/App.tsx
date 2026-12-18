@@ -47,14 +47,32 @@ const Orders = lazy(() => import("./pages/dashboard/Orders.js").then((m) => ({ d
 const Escalations = lazy(() =>
   import("./pages/dashboard/Escalations.js").then((m) => ({ default: m.Escalations })),
 );
-const Settings = lazy(() =>
-  import("./pages/dashboard/Settings.js").then((m) => ({ default: m.Settings })),
+const SettingsLayout = lazy(() =>
+  import("./pages/dashboard/settings/SettingsLayout.js").then((m) => ({ default: m.SettingsLayout })),
+);
+const SettingsIndexRedirect = lazy(() =>
+  import("./pages/dashboard/settings/SettingsLayout.js").then((m) => ({ default: m.SettingsIndexRedirect })),
+);
+const AgentSettings = lazy(() =>
+  import("./pages/dashboard/settings/AgentSettings.js").then((m) => ({ default: m.AgentSettings })),
+);
+const StoreSettings = lazy(() =>
+  import("./pages/dashboard/settings/StoreSettings.js").then((m) => ({ default: m.StoreSettings })),
+);
+const WhatsAppSettings = lazy(() =>
+  import("./pages/dashboard/settings/WhatsAppSettings.js").then((m) => ({ default: m.WhatsAppSettings })),
+);
+const WilayaSettings = lazy(() =>
+  import("./pages/dashboard/settings/WilayaSettings.js").then((m) => ({ default: m.WilayaSettings })),
+);
+const DeliverySettings = lazy(() =>
+  import("./pages/dashboard/settings/DeliverySettings.js").then((m) => ({ default: m.DeliverySettings })),
+);
+const AccountSettings = lazy(() =>
+  import("./pages/dashboard/settings/AccountSettings.js").then((m) => ({ default: m.AccountSettings })),
 );
 const Notifications = lazy(() =>
   import("./pages/dashboard/Notifications.js").then((m) => ({ default: m.Notifications })),
-);
-const Profile = lazy(() =>
-  import("./pages/dashboard/Profile.js").then((m) => ({ default: m.Profile })),
 );
 const Customers = lazy(() =>
   import("./pages/dashboard/Customers.js").then((m) => ({ default: m.Customers })),
@@ -93,8 +111,16 @@ export function App() {
                           <Route path="customers" element={<Customers />} />
                           <Route path="catalog" element={<Catalog />} />
                           <Route path="escalations" element={<Escalations />} />
-                          <Route path="settings" element={<Settings />} />
-                          <Route path="profile" element={<Profile />} />
+                          <Route path="settings" element={<SettingsLayout />}>
+                            <Route index element={<SettingsIndexRedirect />} />
+                            <Route path="agent" element={<AgentSettings />} />
+                            <Route path="store" element={<StoreSettings />} />
+                            <Route path="whatsapp" element={<WhatsAppSettings />} />
+                            <Route path="wilaya" element={<WilayaSettings />} />
+                            <Route path="delivery" element={<DeliverySettings />} />
+                            <Route path="account" element={<AccountSettings />} />
+                          </Route>
+                          <Route path="profile" element={<Navigate to="/dashboard/settings/account" replace />} />
                           <Route path="billing" element={<Navigate to="/dashboard" replace />} />
                           <Route path="notifications" element={<Notifications />} />
                         </Route>
