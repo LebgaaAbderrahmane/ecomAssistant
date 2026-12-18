@@ -1,5 +1,94 @@
 {
   "title": "الفوترة",
-  "subtitle": "إدارة اشتراكك وطرق الدفع",
-  "section": "الاشتراك والفوترة"
+  "subtitle": "أدر اشتراكك وتابع الاستخدام واطّلع على فواتيرك.",
+  "loadError": "تعذّر تحميل معلومات الفوترة.",
+  "status": {
+    "trialTitle": "تجربة مجانية",
+    "trialDescription": "بقي لديك {{days}} يوم/أيام من التجربة. تنتهي تجربتك في {{date}}.",
+    "activeTitle": "اشتراك نشط",
+    "activeDescription": "أنت على خطة {{plan}}. التجديد القادم في {{date}}.",
+    "pastDueTitle": "دفع متأخر",
+    "pastDueDescription": "تجاوز اشتراكك تاريخ التجديد. اختر خطة لتسوية وضع حسابك.",
+    "expiredTitle": "انتهت التجربة",
+    "expiredDescription": "انتهت تجربتك المجانية. اختر خطة لمواصلة استخدام EcomAssistant.",
+    "canceledTitle": "اشتراك ملغى",
+    "canceledDescription": "تم إلغاء اشتراكك. يمكنك اختيار خطة جديدة في أي وقت."
+  },
+  "pendingTitle": "الدفع قيد الانتظار",
+  "pendingDescription": "عملية دفع خطة {{plan}} بانتظار التأكيد.",
+  "notices": {
+    "checkoutSuccessTitle": "تم استلام الدفع",
+    "checkoutSuccessDescription": "شكراً! سيتم تفعيل اشتراكك بعد تأكيد الدفع.",
+    "checkoutFailedTitle": "لم يكتمل الدفع",
+    "checkoutFailedDescription": "لم تتم عملية الدفع. يمكنك المحاولة مجدداً."
+  },
+  "usage": {
+    "title": "الاستخدام",
+    "period": "الفترة: {{start}} — {{end}}",
+    "orders": "الطلبات",
+    "conversations": "المحادثات",
+    "messages": "الرسائل"
+  },
+  "plans": {
+    "title": "اختر خطة",
+    "description": "غيّر خطتك في أي وقت. الدفع مؤمّن عبر Chargily.",
+    "current": "الخطة الحالية",
+    "choose": "اختر هذه الخطة",
+    "perMonth": "/ شهر",
+    "checkoutError": "تعذّر بدء عملية الدفع.",
+    "recommended": "موصى به",
+    "unlimitedOrders": "طلبات غير محدودة",
+    "unlimitedConversations": "محادثات غير محدودة",
+    "ordersPerMonth": "حتى {{count}} طلب / شهرياً",
+    "conversationsPerMonth": "حتى {{count}} محادثة / شهرياً",
+    "taglines": {
+      "base": "لإطلاق متجرك وأتمتة تأكيد الطلبات.",
+      "max": "للمتاجر النامية التي تدير المزيد من المحادثات.",
+      "entreprise": "لأحجام العمل الكبيرة مع مرافقة مخصصة."
+    },
+    "features": {
+      "aiAgent": "وكيل واتساب ذكي على مدار الساعة",
+      "followUps": "متابعات تلقائية",
+      "deliveryPricing": "تكاليف التوصيل حسب الولاية",
+      "emailSupport": "دعم عبر البريد الإلكتروني",
+      "inbox": "صندوق وارد مشترك وتولّي بشري",
+      "deliveryCarriers": "تكامل مع شركات التوصيل",
+      "prioritySupport": "دعم ذو أولوية",
+      "dedicatedSupport": "دعم مخصص",
+      "customOnboarding": "مرافقة في الإعداد"
+    }
+  },
+  "invoices": {
+    "title": "الفواتير",
+    "empty": "لا توجد فواتير",
+    "emptyDescription": "ستظهر فواتيرك هنا بعد أول عملية دفع.",
+    "number": "الرقم",
+    "date": "التاريخ",
+    "plan": "الخطة",
+    "amount": "المبلغ",
+    "status": "الحالة",
+    "statusPaid": "مدفوعة",
+    "statusFailed": "فاشلة",
+    "statusPending": "قيد الانتظار"
+  },
+  "payment": {
+    "title": "طريقة الدفع",
+    "description": "تتم معالجة المدفوعات عبر Chargily. لا يحفظ EcomAssistant أي بيانات بطاقة."
+  },
+  "sidebar": {
+    "trial": "تجربة · {{days}} يوم",
+    "plan": "خطة {{plan}}",
+    "pastDue": "دفع متأخر",
+    "expired": "انتهت التجربة",
+    "canceled": "اشتراك ملغى"
+  },
+  "notice": {
+    "trialEndingTitle": "تجربتك تنتهي قريباً",
+    "trialEndingDescription": "بقي {{days}} يوم/أيام. اختر خطة لتجنب انقطاع الخدمة.",
+    "pastDueTitle": "دفع متأخر",
+    "pastDueDescription": "حدّث اشتراكك للمتابعة.",
+    "expiredTitle": "انتهت التجربة",
+    "expiredDescription": "اختر خطة لمواصلة استخدام EcomAssistant.",
+    "action": "عرض الفوترة"
+  }
 }

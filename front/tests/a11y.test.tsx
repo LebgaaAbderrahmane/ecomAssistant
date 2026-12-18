@@ -163,6 +163,7 @@ describe('accessibility gate (axe)', () => {
     renderAt('/dashboard', <div>Dashboard content</div>)
     await screen.findByText('Dashboard content')
     expect(screen.getByRole('link', { name: 'Skip to content' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Billing' })).toHaveAttribute('href', '/dashboard/billing')
     expect(screen.getByRole('main')).toBeInTheDocument()
     await expectNoSeriousAxeViolations()
   })

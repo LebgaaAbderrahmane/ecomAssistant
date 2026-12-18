@@ -1,24 +1,146 @@
 import axios from "axios";
+import prisma from "../../config/db.config";
 import { config } from "../../config";
-import { PLANS, type PlanKey } from "../../config/plans";
+import { PLANS, PLAN_KEYS, type PlanKey } from "../../config/plans";
 import { chargilyClient } from "./chargily.client";
+import {
+  addDays,
+  addMonths,
+  effectiveSubscriptionStatus,
+  parseChargilyWebhook,
+  TRIAL_DAYS,
+  type ParsedChargilyEvent,
+} from "./billing.helpers";
 
 const CHECKOUT_LOCALE = "ar";
 
+async function ensureSubscription(merchantId: string) {
+  const existing = await prisma.subscription.findUnique({ where: { merchantId } });
+  if (existing) return existing;
+  const merchant = await prisma.merchant.findUnique({
+    where: { id: merchantId },
+    select: { createdAt: true },
+  });
+  if (!merchant) throw Object.assign(new Error("Merchant not found"), { status: 404 });
+  return prisma.subscription.upsert({
+    where: { merchantId },
+    update: {},
+    create: {
+      merchantId,
+      status: "trialing",
+      trialEndsAt: addDays(merchant.createdAt, TRIAL_DAYS),
+    },
+  });
+}
+
 export const billingService = {
+  ensureSubscription,
+
+  getSummary: async (merchantId: string) => {
+    const now = new Date();
+    let subscription = await ensureSubscription(merchantId);
+    const effectiveStatus = effectiveSubscriptionStatus(subscription, now);
+    if (effectiveStatus !== subscription.status) {
+      subscription = await prisma.subscription.update({
+        where: { merchantId },
+        data: { status: effectiveStatus },
+      });
+    }
+
+    const trialStart = addDays(subscription.trialEndsAt, -TRIAL_DAYS);
+    const periodStart =
+      effectiveStatus === "trialing"
+        ? trialStart
+        : subscription.currentPeriodStart ?? trialStart;
+    const rawPeriodEnd =
+      effectiveStatus === "trialing"
+        ? subscription.trialEndsAt
+        : subscription.currentPeriodEnd ?? now;
+    const periodEnd = rawPeriodEnd < now ? rawPeriodEnd : now;
+    const range = { gte: periodStart, lte: periodEnd };
+    const displayPeriodEnd = rawPeriodEnd;
+
+    const [orders, conversations, messages, invoices] = await Promise.all([
+      prisma.order.count({ where: { merchantId, createdAt: range } }),
+      prisma.conversation.count({ where: { merchantId, createdAt: range } }),
+      prisma.message.count({
+        where: { conversation: { merchantId }, createdAt: range },
+      }),
+      prisma.invoice.findMany({
+        where: { merchantId },
+        orderBy: { issuedAt: "desc" },
+        take: 24,
+      }),
+    ]);
+
+    const planKey = subscription.planKey as PlanKey | null;
+    const planName = planKey && planKey in PLANS ? PLANS[planKey].name : null;
+    const trialDaysLeft =
+      effectiveStatus === "trialing"
+        ? Math.max(0, Math.ceil((subscription.trialEndsAt.getTime() - now.getTime()) / 86_400_000))
+        : 0;
+
+    return {
+      plans: PLAN_KEYS.map((key) => ({
+        key,
+        name: PLANS[key].name,
+        amount: PLANS[key].amount,
+        currency: PLANS[key].currency.toUpperCase(),
+        interval: "monthly",
+        recommended: PLANS[key].recommended,
+        limits: PLANS[key].limits,
+        features: [...PLANS[key].features],
+      })),
+      subscription: {
+        status: effectiveStatus,
+        planKey,
+        planName,
+        pendingPlanKey: subscription.pendingPlanKey,
+        trialEndsAt: subscription.trialEndsAt.toISOString(),
+        trialDaysLeft,
+        currentPeriodStart: subscription.currentPeriodStart?.toISOString() ?? null,
+        currentPeriodEnd: subscription.currentPeriodEnd?.toISOString() ?? null,
+      },
+      usage: {
+        periodStart: periodStart.toISOString(),
+        periodEnd: displayPeriodEnd.toISOString(),
+        orders,
+        conversations,
+        messages,
+      },
+      invoices: invoices.map((invoice) => ({
+        id: invoice.id,
+        number: invoice.number,
+        planKey: invoice.planKey,
+        planName: PLANS[invoice.planKey as PlanKey]?.name ?? invoice.planKey,
+        amount: invoice.amount,
+        currency: invoice.currency,
+        status: invoice.status,
+        issuedAt: invoice.issuedAt.toISOString(),
+        paidAt: invoice.paidAt?.toISOString() ?? null,
+      })),
+    };
+  },
+
   createCheckout: async (merchantId: string, plan: PlanKey) => {
     const planConfig = PLANS[plan];
+    await ensureSubscription(merchantId);
 
     try {
       const checkout = await chargilyClient.createCheckout({
         amount: planConfig.amount,
         currency: planConfig.currency,
-        success_url: `${config.appUrl}/billing/payment/success`,
-        failure_url: `${config.appUrl}/billing/payment/failure`,
+        success_url: `${config.frontendUrl}/dashboard/billing?checkout=success`,
+        failure_url: `${config.frontendUrl}/dashboard/billing?checkout=failed`,
         webhook_endpoint: `${config.appUrl}/billing/webhook`,
         locale: CHECKOUT_LOCALE,
         description: `EcomAssistant ${planConfig.name} plan`,
         metadata: { merchantId, plan },
+      });
+
+      await prisma.subscription.update({
+        where: { merchantId },
+        data: { pendingPlanKey: plan, providerCheckoutId: checkout.id },
       });
 
       return {
@@ -35,18 +157,66 @@ export const billingService = {
             err.response?.data?.message ||
             "Chargily rejected the checkout request";
           const error: Error & { status?: number } = new Error(
-            typeof message === "string" ? message : "Chargily rejected the checkout request"
+            typeof message === "string" ? message : "Chargily rejected the checkout request",
           );
           error.status = status;
           throw error;
         }
       }
 
-      const error: Error & { status?: number } = new Error(
-        "Payment provider unavailable"
-      );
+      const error: Error & { status?: number } = new Error("Payment provider unavailable");
       error.status = 502;
       throw error;
     }
   },
+
+  handleWebhookEvent: async (event: ParsedChargilyEvent) => {
+    const now = new Date();
+    const planConfig = PLANS[event.plan];
+    await ensureSubscription(event.merchantId);
+
+    if (event.kind === "paid") {
+      const subscription = await prisma.subscription.update({
+        where: { merchantId: event.merchantId },
+        data: {
+          status: "active",
+          planKey: event.plan,
+          pendingPlanKey: null,
+          providerCheckoutId: event.checkoutId,
+          currentPeriodStart: now,
+          currentPeriodEnd: addMonths(now, 1),
+        },
+      });
+      const existing = await prisma.invoice.findFirst({
+        where: { providerInvoiceId: event.checkoutId },
+      });
+      if (!existing) {
+        const suffix = event.checkoutId.replace(/[^a-zA-Z0-9]/g, "").slice(-10).toUpperCase();
+        await prisma.invoice.create({
+          data: {
+            merchantId: event.merchantId,
+            subscriptionId: subscription.id,
+            number: `INV-${now.getFullYear()}-${suffix}-${now.getTime().toString(36).toUpperCase().slice(-4)}`,
+            provider: "chargily",
+            providerInvoiceId: event.checkoutId,
+            planKey: event.plan,
+            amount: event.amount ?? planConfig.amount,
+            currency: (event.currency ?? planConfig.currency).toUpperCase(),
+            status: "paid",
+            issuedAt: now,
+            paidAt: now,
+          },
+        });
+      }
+      return { received: true, activated: true, plan: event.plan };
+    }
+
+    await prisma.subscription.update({
+      where: { merchantId: event.merchantId },
+      data: { pendingPlanKey: null, providerCheckoutId: null },
+    });
+    return { received: true, activated: false, plan: event.plan };
+  },
+
+  parseWebhook: parseChargilyWebhook,
 };

@@ -35,6 +35,8 @@ const ALLOWED_IDENTICAL = new Set([
   'API ID',
   'API Token',
   'Commune',
+  'Conversations',
+  'Messages',
   'Date',
   'Derja',
   'Derdja',

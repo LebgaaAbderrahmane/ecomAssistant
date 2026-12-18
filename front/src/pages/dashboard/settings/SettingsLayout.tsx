@@ -18,6 +18,7 @@ const validIds = new Set(tabItems.map((item) => item.id))
 export function SettingsIndexRedirect() {
   const [searchParams] = useSearchParams()
   const tab = searchParams.get('tab')
+  if (tab === 'billing') return <Navigate to="/dashboard/billing" replace />
   const target = tab && validIds.has(tab) ? tab : 'agent'
   return <Navigate to={`/dashboard/settings/${target}`} replace />
 }

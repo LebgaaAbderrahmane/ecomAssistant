@@ -5,6 +5,7 @@ import { SidebarProvider } from '../../lib/sidebar.js'
 import { Sidebar } from './Sidebar.js'
 import { AppHeader } from './AppHeader.js'
 import { CommandPalette, useCommandPalette } from './CommandPalette.js'
+import { BillingNotice } from './BillingNotice.js'
 import { PageChromeContext } from './pageChrome.js'
 import { RouteFallback } from './RouteFallback.js'
 
@@ -40,6 +41,7 @@ export function AppLayout() {
               onOpenSearch={() => palette.setOpen(true)}
             />
             <main id="main-content" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+              <BillingNotice />
               <Suspense fallback={<RouteFallback />}>
                 <Outlet />
               </Suspense>

@@ -41,7 +41,7 @@ File paths are relative to the repo root. Facts were checked against the code on
 
 **Multi-tenant.** One deployment serves many merchants. Every row in the database belongs to a `merchantId`.
 
-**What is built and what is not.** The message loop works end to end. Confirmation messages are sent. Human takeover works as an on/off switch. The Overview uses real summary data (KPIs, charts, needs-attention queue, recent orders). The Inbox covers conversation history, takeover/handback and merchant replies; real billing is not built. See [section 13](#13-known-gaps).
+**What is built and what is not.** The message loop works end to end. Confirmation messages are sent. Human takeover works as an on/off switch. The Overview uses real summary data (KPIs, charts, needs-attention queue, recent orders). The Inbox covers conversation history, takeover/handback and merchant replies; Billing covers trial/subscription state, Chargily checkout and invoice history (plan-limit enforcement is not built). See [section 13](#13-known-gaps).
 
 ---
 
@@ -159,7 +159,7 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 | `/customers` | `modules/customers` | `GET /`, `GET /ids`, `PATCH /bulk-block` | yes |
 | `/escalations` | `modules/escalations` | `GET /`, `POST /:id/resolve`, `POST /resolve-all` | yes |
 | `/messages` | `modules/fakeMessages` | `POST /fake-messages` | none |
-| `/billing` | `modules/billing` | `POST /checkout`, `GET /webhook`, `GET /payment/success`, `GET /payment/failure` | `checkout` only |
+| `/billing` | `modules/billing` | `GET /summary`, `POST /checkout`, `POST /webhook`, `GET /payment/success`, `GET /payment/failure` | `summary` and `checkout` only |
 | `/conversations` | `modules/inbox` | `GET /` (filters: `filter`: `all`, `needs_human`, `escalated`, `mine`; `search`; cursor), `GET /:id/messages`, `POST /:id/messages`, `POST /:id/messages/:messageId/retry`, `POST /:id/takeover`, `POST /:id/handback`, `POST /:id/read`, `POST /:id/unread` | yes |
 | `/delivery` | `modules/delivery` | `status`, `providers`, `config`, `connect`, `disconnect`, `GET/PUT /wilaya-costs`, `ship-order/:orderId`, `parcels`, `tracking/:number`, `POST /webhook/:provider` | all except `webhook` |
 | `/dashboard` | `modules/dashboard` | `GET /summary` | yes |
@@ -241,6 +241,8 @@ erDiagram
 | `WhatsAppSession` | One OpenWA session per merchant: session id, status, phone number. |
 | `DeliveryProviderConfig` | The merchant's carrier and credentials. One per merchant. |
 | `Notification` | Dashboard notifications (escalations, disconnects). |
+| `Subscription`, `Invoice` | Per-merchant trial/subscription status, current plan and period, pending Chargily checkout, and paid invoice history. |
+| `Subscription`, `Invoice` | Per-merchant trial/subscription status, current plan and period, pending Chargily checkout, and paid invoice history. |
 | `Commune` | Reference list of communes. |
 | `SuggestedIntent` | Unused. |
 
@@ -328,8 +330,13 @@ Rules the layer enforces:
 
 ### 4.12 Billing
 
-`modules/billing` has one working route, `POST /checkout`, which creates a Chargily checkout for a plan. `config/plans.ts` lists three plans (Base 10 000, Max 30 000, Entreprise 100 000 DZD).
-There is no subscription model, no trial, no plan limits, and the webhook handler only logs. It is registered as `GET`, but Chargily sends `POST`.
+`modules/billing` owns the billing page data. `config/plans.ts` is the source of truth for the three plans (Base 10 000, Max 30 000, Entreprise 100 000 DZD) shown in the UI; no plan price is hardcoded in the frontend.
+
+- `GET /billing/summary` (authenticated, tenant-scoped) lazily creates a `Subscription` row with a 14-day trial from the merchant's `createdAt`, derives `trialing` → `expired` or `active` → `past_due` from dates, and returns the plans, subscription state, usage counts (orders, conversations, messages in the current billing period) and invoices.
+- `POST /billing/checkout` creates a Chargily checkout for a plan with `metadata: { merchantId, plan }`, stores the pending plan/checkout on the subscription, and returns the checkout URL. Success/failure URLs return to `/dashboard/billing?checkout=success|failed`.
+- `POST /billing/webhook` verifies the Chargily HMAC over `req.rawBody`, parses `checkout.paid` / failed events, activates the subscription for one month on payment and records an `Invoice` (unique by Chargily checkout id); failed events clear the pending checkout. The route is exempt from CSRF.
+- The sidebar secondary nav always contains Billing after onboarding, the account area shows the real trial/plan/overdue status once loaded, and the shell shows a notice for trial ending in ≤3 days or past-due/expired accounts.
+- Not built yet: plan-limit enforcement, stored payment methods (Chargily hosted checkout only), and cancel/reactivate actions.
 
 ### 4.13 Media
 
@@ -688,7 +695,7 @@ Server state uses TanStack Query (`front/src/api/queries.ts`); accessible primit
 | `/dashboard/catalog` | products | Toggle agent per product |
 | `/dashboard/escalations` | escalations | Links to `wa.me` to reply from a phone |
 | `/dashboard/settings` | settings | Routed sections `/agent`, `/store`, `/whatsapp`, `/wilaya`, `/delivery`, `/account`; legacy `?tab=` links redirect |
-| `/dashboard/billing` | — | Redirects to `/dashboard` until billing is built |
+| `/dashboard/billing` | `pages/dashboard/Billing.tsx` | Trial/subscription status, plans from `config/plans.ts`, usage counters, invoices, Chargily checkout; sidebar bottom nav + account link; legacy `/dashboard/settings/billing` and `?tab=billing` redirect here |
 | `/design` | design system | Primitives and token reference |
 | `/dashboard/notifications`, `/dashboard/profile` | | |
 

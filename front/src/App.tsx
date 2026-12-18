@@ -80,6 +80,9 @@ const Notifications = lazy(() =>
 const Customers = lazy(() =>
   import("./pages/dashboard/Customers.js").then((m) => ({ default: m.Customers })),
 );
+const Billing = lazy(() =>
+  import("./pages/dashboard/Billing.js").then((m) => ({ default: m.Billing })),
+);
 const Design = lazy(() =>
   import("./pages/design/Design.js").then((m) => ({ default: m.Design })),
 );
@@ -126,9 +129,10 @@ export function App() {
                             <Route path="wilaya" element={<WilayaSettings />} />
                             <Route path="delivery" element={<DeliverySettings />} />
                             <Route path="account" element={<AccountSettings />} />
+                            <Route path="billing" element={<Navigate to="/dashboard/billing" replace />} />
                           </Route>
                           <Route path="profile" element={<Navigate to="/dashboard/settings/account" replace />} />
-                          <Route path="billing" element={<Navigate to="/dashboard" replace />} />
+                          <Route path="billing" element={<Billing />} />
                           <Route path="notifications" element={<Notifications />} />
                         </Route>
                       </Route>

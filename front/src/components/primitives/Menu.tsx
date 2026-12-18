@@ -11,17 +11,20 @@ export function DropdownMenuContent({
   children,
   className,
   align = 'end',
+  side = 'bottom',
   sideOffset = 6,
 }: {
   children: ReactNode
   className?: string
   align?: 'start' | 'center' | 'end'
+  side?: 'top' | 'bottom' | 'left' | 'right'
   sideOffset?: number
 }) {
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         align={align}
+        side={side}
         sideOffset={sideOffset}
         className={cn(
           'z-50 min-w-48 rounded-card border border-line bg-surface p-1 text-sm text-ink shadow-pop animate-fade-in',

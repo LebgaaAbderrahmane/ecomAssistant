@@ -76,7 +76,7 @@ How the system works is in [architecture.md](architecture.md).
 - [x] **Agent settings.** Language, tone, follow-up delays and message templates are saved.
 - [x] **Dashboard in three languages.** French, English and Arabic.
 - [x] **Arabic right-to-left dashboard.** Arabic sets RTL, logical layout, per-merchant language preference survives re-login.
-- [x] **Start a payment.** The backend creates a Chargily checkout for a plan. There is no billing page yet.
+- [x] **Start a payment.** The backend creates a Chargily checkout for a plan and the Billing page exposes plans, trial/subscription status, usage and invoices; the webhook activates the plan and records an invoice.
 - [x] **Save the delivery address on the order.** The customer gives a street address and it is stored with the order.
 
 ### Next

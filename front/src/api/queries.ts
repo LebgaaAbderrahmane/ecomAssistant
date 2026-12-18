@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '../lib/api.js'
 import type {
   AgentConfig,
+  BillingSummary,
   BulkMutationResult,
   ConversationDetail,
   ConversationSummary,
@@ -43,6 +44,7 @@ export const queryKeys = {
   deliveryStatus: () => ['delivery', 'status'] as const,
   deliveryProviders: () => ['delivery', 'providers'] as const,
   dashboardSummary: () => ['dashboard', 'summary'] as const,
+  billingSummary: () => ['billing', 'summary'] as const,
   conversations: (params?: QueryParams) => ['conversations', params ?? {}] as const,
   conversationMessages: (id: string) => ['conversation-messages', id] as const,
 }
@@ -167,6 +169,21 @@ export function useNotificationsInfinite(unreadOnly = false) {
       ),
     getNextPageParam: (lastPage) =>
       lastPage.pagination?.hasMore ? (lastPage.pagination.nextOffset ?? undefined) : undefined,
+  })
+}
+
+export function useBillingSummary() {
+  return useQuery({
+    queryKey: queryKeys.billingSummary(),
+    queryFn: () => api.get<BillingSummary>('/billing/summary'),
+    refetchInterval: 30000,
+  })
+}
+
+export function useCreateBillingCheckout() {
+  return useMutation({
+    mutationFn: (plan: string) =>
+      api.post<{ checkoutUrl: string }>('/billing/checkout', { plan }),
   })
 }
 

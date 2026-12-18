@@ -1,5 +1,94 @@
 {
   "title": "Billing",
-  "subtitle": "Manage your subscription and payment methods",
-  "section": "Subscription and billing"
+  "subtitle": "Manage your subscription, track usage and view your invoices.",
+  "loadError": "Could not load billing information.",
+  "status": {
+    "trialTitle": "Free trial",
+    "trialDescription": "{{days}} trial day(s) left. Your trial ends on {{date}}.",
+    "activeTitle": "Active subscription",
+    "activeDescription": "You are on the {{plan}} plan. Next renewal on {{date}}.",
+    "pastDueTitle": "Payment overdue",
+    "pastDueDescription": "Your subscription has passed its renewal date. Choose a plan to bring your account up to date.",
+    "expiredTitle": "Trial expired",
+    "expiredDescription": "Your free trial has ended. Choose a plan to keep using EcomAssistant.",
+    "canceledTitle": "Subscription canceled",
+    "canceledDescription": "Your subscription is canceled. You can choose a new plan at any time."
+  },
+  "pendingTitle": "Payment pending",
+  "pendingDescription": "A payment checkout for the {{plan}} plan is awaiting confirmation.",
+  "notices": {
+    "checkoutSuccessTitle": "Payment received",
+    "checkoutSuccessDescription": "Thank you! Your subscription activates once the payment is confirmed.",
+    "checkoutFailedTitle": "Payment not completed",
+    "checkoutFailedDescription": "The payment did not go through. You can try again."
+  },
+  "usage": {
+    "title": "Usage",
+    "period": "Period: {{start}} — {{end}}",
+    "orders": "Orders",
+    "conversations": "Conversations",
+    "messages": "Messages"
+  },
+  "plans": {
+    "title": "Choose a plan",
+    "description": "Change plans at any time. Payment is secured by Chargily.",
+    "current": "Current plan",
+    "choose": "Choose this plan",
+    "perMonth": "/ month",
+    "checkoutError": "Could not start checkout.",
+    "recommended": "Recommended",
+    "unlimitedOrders": "Unlimited orders",
+    "unlimitedConversations": "Unlimited conversations",
+    "ordersPerMonth": "Up to {{count}} orders / month",
+    "conversationsPerMonth": "Up to {{count}} conversations / month",
+    "taglines": {
+      "base": "Launch your store and automate order confirmation.",
+      "max": "For growing stores handling more conversations.",
+      "entreprise": "For high volume with dedicated onboarding."
+    },
+    "features": {
+      "aiAgent": "24/7 WhatsApp AI agent",
+      "followUps": "Automatic follow-ups",
+      "deliveryPricing": "Delivery fees per wilaya",
+      "emailSupport": "Email support",
+      "inbox": "Shared Inbox and human takeover",
+      "deliveryCarriers": "Delivery carrier integrations",
+      "prioritySupport": "Priority support",
+      "dedicatedSupport": "Dedicated support",
+      "customOnboarding": "Guided onboarding"
+    }
+  },
+  "invoices": {
+    "title": "Invoices",
+    "empty": "No invoices",
+    "emptyDescription": "Your invoices will appear here after your first payment.",
+    "number": "Number",
+    "date": "Date",
+    "plan": "Plan",
+    "amount": "Amount",
+    "status": "Status",
+    "statusPaid": "Paid",
+    "statusFailed": "Failed",
+    "statusPending": "Pending"
+  },
+  "payment": {
+    "title": "Payment method",
+    "description": "Payments are processed by Chargily. EcomAssistant does not store any card details."
+  },
+  "sidebar": {
+    "trial": "Trial · {{days}}d",
+    "plan": "{{plan}} plan",
+    "pastDue": "Payment overdue",
+    "expired": "Trial expired",
+    "canceled": "Subscription canceled"
+  },
+  "notice": {
+    "trialEndingTitle": "Your trial ends soon",
+    "trialEndingDescription": "{{days}} day(s) left. Choose a plan to avoid interruption.",
+    "pastDueTitle": "Payment overdue",
+    "pastDueDescription": "Update your subscription to continue.",
+    "expiredTitle": "Trial expired",
+    "expiredDescription": "Choose a plan to keep using EcomAssistant.",
+    "action": "View billing"
+  }
 }

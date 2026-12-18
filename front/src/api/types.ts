@@ -245,3 +245,51 @@ export interface ConversationDetail {
   context: ConversationContext
   messages: InboxMessage[]
 }
+
+export interface BillingPlan {
+  key: string
+  name: string
+  amount: number
+  currency: string
+  interval: 'monthly' | string
+  recommended: boolean
+  limits: {
+    ordersPerMonth: number | null
+    conversationsPerMonth: number | null
+  }
+  features: string[]
+}
+
+export type BillingStatus = 'trialing' | 'active' | 'past_due' | 'expired' | 'canceled'
+
+export interface BillingSummary {
+  plans: BillingPlan[]
+  subscription: {
+    status: BillingStatus
+    planKey: string | null
+    planName: string | null
+    pendingPlanKey: string | null
+    trialEndsAt: string
+    trialDaysLeft: number
+    currentPeriodStart: string | null
+    currentPeriodEnd: string | null
+  }
+  usage: {
+    periodStart: string
+    periodEnd: string
+    orders: number
+    conversations: number
+    messages: number
+  }
+  invoices: Array<{
+    id: string
+    number: string
+    planKey: string
+    planName: string
+    amount: number
+    currency: string
+    status: string
+    issuedAt: string
+    paidAt: string | null
+  }>
+}
