@@ -1,257 +1,292 @@
-import { useState, useEffect } from 'react'
-import { AlertTriangle, Loader2, CheckCircle2, MessageCircle } from 'lucide-react'
-import { toast } from 'sonner'
-import { Badge } from '../../components/ui/Badge.js'
-import { Button } from '../../components/ui/Button.js'
-import { api } from '../../lib/api.js'
-import { Page } from '../../components/layout/Page.js'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-
-interface Escalation {
-  id: string
-  status: string
-  escalatedAt: string
-  takenOverByHuman: boolean
-  customerPhone: string
-  customer: { id: string; name: string | null; phone: string }
-  messages: { content: string; createdAt: string }[]
-}
-
-interface EscalationsResponse {
-  data: Escalation[]
-  pagination: {
-    hasNextPage: boolean
-    hasPrevPage: boolean
-    nextCursor: string | null
-    prevCursor: string | null
-  }
-}
-
-function timeAgo(dateStr: string): string {
-  const now = Date.now()
-  const then = new Date(dateStr).getTime()
-  const seconds = Math.floor((now - then) / 1000)
-  if (seconds < 60) return "à l'instant"
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `il y a ${minutes}min`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `il y a ${hours}h`
-  const days = Math.floor(hours / 24)
-  return `il y a ${days}j`
-}
+import { CheckCircle2, MessageCircle, RefreshCw } from 'lucide-react'
+import { toast } from 'sonner'
+import {
+  useEscalationsInfinite,
+  useResolveAllEscalations,
+  useResolveEscalation,
+} from '../../api/queries.js'
+import type { Escalation } from '../../api/types.js'
+import { formatDateTime, formatPhone, formatRelativeTime } from '../../lib/format.js'
+import { useInfiniteScroll } from '../../lib/useInfiniteScroll.js'
+import { Page } from '../../components/layout/Page.js'
+import { DataTable, type DataTableColumn } from '../../components/data/DataTable.js'
+import {
+  Badge,
+  Button,
+  buttonVariants,
+  EmptyState,
+  ErrorState,
+  Skeleton,
+  Spinner,
+} from '../../components/primitives/index.js'
 
 function formatWhatsAppUrl(phone: string): string {
-  const clean = phone.replace(/[^0-9]/g, '')
-  return `https://wa.me/${clean}`
+  return `https://wa.me/${phone.replace(/[^0-9]/g, '')}`
 }
 
 export function Escalations() {
-  const [escalations, setEscalations] = useState<Escalation[]>([])
-  const [loading, setLoading] = useState(true)
-  const [nextCursor, setNextCursor] = useState<string | null>(null)
-  const [hasMore, setHasMore] = useState(false)
-  const [resolvingAll, setResolvingAll] = useState(false)
+  const { t, i18n } = useTranslation('escalations')
+  const { t: tc } = useTranslation('common')
+
+  const escalationsQuery = useEscalationsInfinite({ limit: 20 })
+  const resolveMutation = useResolveEscalation()
+  const resolveAllMutation = useResolveAllEscalations()
   const [resolvingId, setResolvingId] = useState<string | null>(null)
-  const { t } = useTranslation('escalations')
 
-  const fetchEscalations = async (cursor?: string) => {
-    setLoading(true)
-    try {
-      const params = new URLSearchParams()
-      if (cursor) params.set('cursor', cursor)
-      params.set('limit', '20')
+  const escalations = useMemo(
+    () => escalationsQuery.data?.pages.flatMap((page) => page.data) ?? [],
+    [escalationsQuery.data],
+  )
+  const total = escalationsQuery.data?.pages[0]?.pagination.total ?? escalations.length
 
-      const res = await api.get<EscalationsResponse>(`/escalations?${params}`)
-      if (cursor) {
-        setEscalations((prev) => [...prev, ...res.data])
-      } else {
-        setEscalations(res.data)
-      }
-      setHasMore(res.pagination.hasNextPage)
-      setNextCursor(res.pagination.nextCursor)
-    } catch {
-      setEscalations([])
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchEscalations()
-  }, [])
+  const loadMoreRef = useInfiniteScroll({
+    hasNextPage: Boolean(escalationsQuery.hasNextPage),
+    isFetchingNextPage: escalationsQuery.isFetchingNextPage,
+    fetchNextPage: escalationsQuery.fetchNextPage,
+  })
 
   const handleResolve = async (id: string) => {
     setResolvingId(id)
     try {
-      await api.post(`/escalations/${id}/resolve`, {})
-      setEscalations((prev) => prev.filter((e) => e.id !== id))
+      await resolveMutation.mutateAsync(id)
       toast.success(t('resolved'))
     } catch {
       toast.error(t('resolveError'))
+    } finally {
+      setResolvingId(null)
     }
-    setResolvingId(null)
   }
 
   const handleResolveAll = async () => {
-    setResolvingAll(true)
     try {
-      await api.post('/escalations/resolve-all', {})
-      setEscalations([])
+      await resolveAllMutation.mutateAsync()
       toast.success(t('allResolved'))
     } catch {
       toast.error(t('resolveError'))
     }
-    setResolvingAll(false)
   }
 
-  return (
-    <Page title={t('title')} description={t('openCount', { count: escalations.length })}>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        {escalations.length > 0 && (
-          <Button variant="secondary" onClick={handleResolveAll} loading={resolvingAll}>
-            {t('resolveAll')}
-          </Button>
-        )}
-      </div>
+  const lastMessage = (escalation: Escalation) => escalation.messages[0]?.content || '—'
 
-      <div className="mt-6 rounded-lg border border-on bg-surface">
-        <div className="hidden lg:block">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-on">
-                <th className="px-4 py-3 text-left text-[13px] font-medium text-on-muted">{t('columns.client')}</th>
-                <th className="px-4 py-3 text-left text-[13px] font-medium text-on-muted">{t('columns.lastMessage')}</th>
-                <th className="px-4 py-3 text-left text-[13px] font-medium text-on-muted">{t('columns.status')}</th>
-                <th className="px-4 py-3 text-left text-[13px] font-medium text-on-muted">{t('columns.since')}</th>
-                <th className="px-4 py-3 text-center text-[13px] font-medium text-on-muted">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && escalations.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-4 py-12 text-center text-sm text-on-muted">
-                    <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2" />
-                    {t('loading', { ns: 'common' })}
-                  </td>
-                </tr>
-              ) : escalations.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-4 py-12 text-center text-sm text-on-muted">
-                    <CheckCircle2 className="h-8 w-8 mx-auto mb-2 text-gray-300" />
-                    {t('empty')}
-                    <p className="mt-1">{t('emptyDescription')}</p>
-                  </td>
-                </tr>
-              ) : (
-                escalations.map((esc) => (
-                  <tr key={esc.id} className="border-b border-on-light last:border-0 hover:bg-surface-secondary">
-                    <td className="px-4 py-3">
-                      <p className="text-sm font-medium text-on">{esc.customer.name || "—"}</p>
-                      <p className="text-xs text-on-muted">{esc.customer.phone}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="text-sm text-on-secondary truncate max-w-[280px]">
-                        {esc.messages[0]?.content || "—"}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge variant={esc.takenOverByHuman ? "info" : "warning"}>
-                        {esc.takenOverByHuman ? t('status.takenOver') : t('status.pending')}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-on-muted">
-                      {esc.escalatedAt ? timeAgo(esc.escalatedAt) : "—"}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <div className="flex items-center justify-center gap-2">
-                        <a
-                          href={formatWhatsAppUrl(esc.customerPhone)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-md bg-green-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-600 transition-colors"
-                        >
-                          <MessageCircle className="h-3.5 w-3.5" />
-                          WhatsApp
-                        </a>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleResolve(esc.id)}
-                          loading={resolvingId === esc.id}
-                        >
-                          {t('resolve')}
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+  const columns: DataTableColumn<Escalation>[] = [
+    {
+      key: 'client',
+      header: t('columns.client'),
+      width: 'w-[22%]',
+      render: (escalation) => (
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-ink">
+            {escalation.customer.name || '—'}
+          </p>
+          <p dir="ltr" className="truncate font-mono text-xs tabular text-ink-muted">
+            {formatPhone(escalation.customer.phone)}
+          </p>
         </div>
+      ),
+    },
+    {
+      key: 'lastMessage',
+      header: t('columns.lastMessage'),
+      width: 'w-[38%]',
+      render: (escalation) => (
+        <p className="line-clamp-2 text-sm text-ink-secondary">{lastMessage(escalation)}</p>
+      ),
+    },
+    {
+      key: 'status',
+      header: t('columns.status'),
+      width: 'w-[14%]',
+      render: (escalation) => (
+        <Badge variant={escalation.takenOverByHuman ? 'info' : 'warning'}>
+          {escalation.takenOverByHuman ? t('status.takenOver') : t('status.pending')}
+        </Badge>
+      ),
+    },
+    {
+      key: 'since',
+      header: t('columns.since'),
+      width: 'w-[14%]',
+      render: (escalation) =>
+        escalation.escalatedAt ? (
+          <time
+            dateTime={escalation.escalatedAt}
+            title={formatDateTime(escalation.escalatedAt, i18n.language)}
+            className="font-mono text-xs text-ink-muted"
+          >
+            {formatRelativeTime(escalation.escalatedAt, i18n.language)}
+          </time>
+        ) : (
+          <span className="text-xs text-ink-faint">—</span>
+        ),
+    },
+    {
+      key: 'actions',
+      header: t('columns.actions'),
+      width: 'w-[12%]',
+      align: 'end',
+      render: (escalation) => (
+        <div className="flex items-center justify-end gap-1.5">
+          <a
+            href={formatWhatsAppUrl(escalation.customerPhone)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={tc('whatsapp')}
+            title={tc('whatsapp')}
+            className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+          >
+            <MessageCircle className="size-3.5" aria-hidden />
+            <span className="hidden 2xl:inline">{tc('whatsapp')}</span>
+          </a>
+          <Button
+            variant="soft"
+            size="sm"
+            loading={resolvingId === escalation.id}
+            onClick={() => void handleResolve(escalation.id)}
+          >
+            {t('resolve')}
+          </Button>
+        </div>
+      ),
+    },
+  ]
 
-        <div className="lg:hidden">
-          {loading && escalations.length === 0 ? (
-            <div className="px-4 py-12 text-center text-sm text-on-muted">
-              <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2" />
-              {t('loading', { ns: 'common' })}
+  return (
+    <Page
+      title={t('title')}
+      description={t('openCount', { count: total })}
+      actions={
+        <>
+          {escalations.length > 0 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={resolveAllMutation.isPending}
+              onClick={() => void handleResolveAll()}
+            >
+              <CheckCircle2 className="size-4" aria-hidden />
+              {t('resolveAll')}
+            </Button>
+          )}
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void escalationsQuery.refetch()}
+            disabled={escalationsQuery.isFetching}
+          >
+            <RefreshCw
+              className={escalationsQuery.isFetching ? 'size-4 animate-spin' : 'size-4'}
+              aria-hidden
+            />
+            {tc('refresh')}
+          </Button>
+        </>
+      }
+    >
+      {escalationsQuery.isPending ? (
+        <div className="space-y-3 rounded-card border border-line bg-surface p-4">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <div key={index} className="flex items-center gap-4">
+              <Skeleton className="h-4 flex-1" />
+              <Skeleton className="h-4 flex-1" />
+              <Skeleton className="h-5 w-24 rounded-full" />
+              <Skeleton className="h-4 w-20" />
             </div>
-          ) : escalations.length === 0 ? (
-            <div className="px-4 py-12 text-center text-sm text-on-muted">
-              <CheckCircle2 className="h-8 w-8 mx-auto mb-2 text-gray-300" />
-              {t('empty')}
-              <p className="mt-1">{t('emptyDescription')}</p>
-            </div>
-          ) : (
-            <div className="divide-y divide-on-light">
-              {escalations.map((esc) => (
-                <div key={esc.id} className="p-4">
-                  <div className="flex items-center justify-between mb-1">
-                    <p className="text-sm font-medium text-on">{esc.customer.name || "—"}</p>
-                    <Badge variant={esc.takenOverByHuman ? "info" : "warning"}>
-                      {esc.takenOverByHuman ? t('status.takenOver') : t('status.pending')}
-                    </Badge>
+          ))}
+        </div>
+      ) : escalationsQuery.isError ? (
+        <ErrorState
+          title={tc('loadError')}
+          onRetry={() => void escalationsQuery.refetch()}
+          retryLabel={tc('retry')}
+        />
+      ) : escalations.length === 0 ? (
+        <EmptyState
+          icon={<CheckCircle2 className="size-5" />}
+          title={t('empty')}
+          description={t('emptyDescription')}
+        />
+      ) : (
+        <>
+          <DataTable
+            columns={columns}
+            rows={escalations}
+            getRowId={(escalation) => escalation.id}
+            renderMobileCard={(escalation) => (
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-ink">
+                      {escalation.customer.name || '—'}
+                    </p>
+                    <p dir="ltr" className="font-mono text-xs tabular text-ink-muted">
+                      {formatPhone(escalation.customer.phone)}
+                    </p>
                   </div>
-                  <p className="text-xs text-on-muted">{esc.customer.phone}</p>
-                  {esc.messages[0]?.content && (
-                    <p className="text-sm text-on-secondary mt-1.5 truncate">{esc.messages[0].content}</p>
+                  <Badge variant={escalation.takenOverByHuman ? 'info' : 'warning'}>
+                    {escalation.takenOverByHuman ? t('status.takenOver') : t('status.pending')}
+                  </Badge>
+                </div>
+                {lastMessage(escalation) !== '—' && (
+                  <p className="line-clamp-3 text-sm text-ink-secondary">
+                    {lastMessage(escalation)}
+                  </p>
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  {escalation.escalatedAt ? (
+                    <time
+                      dateTime={escalation.escalatedAt}
+                      title={formatDateTime(escalation.escalatedAt, i18n.language)}
+                      className="font-mono text-xs text-ink-faint"
+                    >
+                      {formatRelativeTime(escalation.escalatedAt, i18n.language)}
+                    </time>
+                  ) : (
+                    <span />
                   )}
-                  <div className="flex items-center justify-between mt-2">
-                    <span className="text-xs text-on-faint">{esc.escalatedAt ? timeAgo(esc.escalatedAt) : "—"}</span>
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={formatWhatsAppUrl(esc.customerPhone)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-md bg-green-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-600 transition-colors"
-                      >
-                        <MessageCircle className="h-3.5 w-3.5" />
-                        WhatsApp
-                      </a>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleResolve(esc.id)}
-                        loading={resolvingId === esc.id}
-                      >
-                        {t('resolve')}
-                      </Button>
-                    </div>
+                  <div className="flex items-center gap-1.5">
+                    <a
+                      href={formatWhatsAppUrl(escalation.customerPhone)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={tc('whatsapp')}
+                      className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                    >
+                      <MessageCircle className="size-3.5" aria-hidden />
+                    </a>
+                    <Button
+                      variant="soft"
+                      size="sm"
+                      loading={resolvingId === escalation.id}
+                      onClick={() => void handleResolve(escalation.id)}
+                    >
+                      {t('resolve')}
+                    </Button>
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+              </div>
+            )}
+          />
 
-        {hasMore && (
-          <div className="p-3 text-center border-t border-on-light">
-            <Button variant="ghost" size="sm" onClick={() => fetchEscalations(nextCursor!)} loading={loading}>
-              {t('loadMore', { ns: 'common' })}
-            </Button>
+          <div
+            ref={loadMoreRef}
+            className="flex min-h-10 items-center justify-center py-2"
+            aria-live="polite"
+          >
+            {escalationsQuery.isFetchingNextPage ? (
+              <span className="inline-flex items-center gap-2 text-xs text-ink-muted">
+                <Spinner className="size-4" />
+                {tc('loading')}
+              </span>
+            ) : !escalationsQuery.hasNextPage && escalations.length > 0 ? (
+              <span className="text-xs text-ink-faint">
+                {t('paginationEnd', { total })}
+              </span>
+            ) : null}
           </div>
-        )}
-      </div>
+        </>
+      )}
     </Page>
   )
 }

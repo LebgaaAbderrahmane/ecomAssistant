@@ -17,5 +17,7 @@
   },
   "resolve": "Resolve",
   "empty": "No escalations",
-  "emptyDescription": "Conversations requiring your attention will appear here"
+  "emptyDescription": "Conversations requiring your attention will appear here",
+  "paginationEnd": "All escalations loaded ({{total}}).",
+  "columns.actions": "Actions"
 }

@@ -17,5 +17,7 @@
   },
   "resolve": "Résoudre",
   "empty": "Aucune escalade",
-  "emptyDescription": "Les conversations nécessitant votre attention apparaîtront ici"
+  "emptyDescription": "Les conversations nécessitant votre attention apparaîtront ici",
+  "paginationEnd": "Toutes les escalades sont chargées ({{total}}).",
+  "columns.actions": "Actions"
 }
