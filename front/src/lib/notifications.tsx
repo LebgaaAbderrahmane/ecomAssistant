@@ -70,6 +70,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         prev.map((n) => (n.id === id ? { ...n, read: true } : n)),
       );
       setUnreadCount((prev) => Math.max(0, prev - 1));
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
     } catch {
       /* ignore */
     }
@@ -80,6 +81,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       await api.post("/whatsapp/notifications/read-all", {});
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
       setUnreadCount(0);
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
     } catch {
       /* ignore */
     }

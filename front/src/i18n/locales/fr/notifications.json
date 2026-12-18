@@ -7,5 +7,9 @@
     "unread": "Non lues"
   },
   "empty": "Aucune notification",
-  "view": "Voir"
+  "view": "Voir",
+  "emptyUnread": "Aucune notification non lue",
+  "allRead": "Toutes les notifications sont marquées comme lues",
+  "end": "Toutes les notifications sont chargées",
+  "markReadError": "Impossible de marquer la notification comme lue"
 }

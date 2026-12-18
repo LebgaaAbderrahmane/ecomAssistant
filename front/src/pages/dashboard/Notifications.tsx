@@ -1,211 +1,226 @@
-import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import { AlertTriangle, Bell, CheckCircle2, Inbox } from 'lucide-react'
+import { toast } from 'sonner'
 import {
-  Bell,
-  AlertTriangle,
-  CheckCircle2,
-  Loader2,
-  Inbox,
-} from "lucide-react";
-import { Badge } from "../../components/ui/Badge.js";
-import { Button } from "../../components/ui/Button.js";
-import { api } from "../../lib/api.js";
-import { Page } from "../../components/layout/Page.js";
-import { useTranslation } from 'react-i18next';
+  useMarkAllNotificationsRead,
+  useMarkNotificationRead,
+  useNotificationsInfinite,
+} from '../../api/queries.js'
+import type { NotificationItem } from '../../api/types.js'
+import { useNotifications } from '../../lib/notifications.js'
+import { formatDateTime, formatRelativeTime } from '../../lib/format.js'
+import { useInfiniteScroll } from '../../lib/useInfiniteScroll.js'
+import { cn } from '../../lib/cn.js'
+import { Page } from '../../components/layout/Page.js'
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  Skeleton,
+  Spinner,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '../../components/primitives/index.js'
 
-interface Notification {
-  id: string;
-  type: string;
-  title: string;
-  message: string;
-  link: string | null;
-  read: boolean;
-  createdAt: string;
+function iconFor(type: string) {
+  if (type.includes('disconnected')) return AlertTriangle
+  if (type.includes('reconnected') || type.includes('connected')) return CheckCircle2
+  return Bell
 }
 
-function timeAgo(dateStr: string): string {
-  const now = Date.now();
-  const then = new Date(dateStr).getTime();
-  const seconds = Math.floor((now - then) / 1000);
-  if (seconds < 60) return "à l'instant";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `il y a ${minutes}min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `il y a ${hours}h`;
-  const days = Math.floor(hours / 24);
-  return `il y a ${days}j`;
-}
-
-function notifIcon(type: string) {
-  if (type.includes("disconnected"))
-    return <AlertTriangle className="h-5 w-5 text-red-500" />;
-  if (type.includes("reconnected") || type.includes("connected"))
-    return <CheckCircle2 className="h-5 w-5 text-green-500" />;
-  return <Bell className="h-5 w-5 text-on-faint" />;
+function iconTone(type: string) {
+  if (type.includes('disconnected')) return 'bg-danger-soft text-danger'
+  if (type.includes('reconnected') || type.includes('connected')) return 'bg-success-soft text-success'
+  return 'bg-surface-sunken text-ink-muted'
 }
 
 export function Notifications() {
-  const navigate = useNavigate();
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
-  const [nextOffset, setNextOffset] = useState<number | null>(null);
-  const { t } = useTranslation('notifications');
+  const { t, i18n } = useTranslation('notifications')
+  const { t: tc } = useTranslation('common')
+  const navigate = useNavigate()
+  const { fetchNotifications } = useNotifications()
 
-  const fetchNotifications = useCallback(
-    async (reset = false) => {
-      setLoading(true);
-      try {
-        const offset = reset ? 0 : (nextOffset ?? 0);
-        const res = await api.get<{
-          data: Notification[];
-          unreadCount: number;
-          pagination: { hasMore: boolean; nextOffset: number | null };
-        }>(
-          `/whatsapp/notifications?unread=${unreadOnly}&limit=20&offset=${offset}`,
-        );
-        if (reset) {
-          setNotifications(res.data);
-        } else {
-          setNotifications((prev) => [...prev, ...res.data]);
-        }
-        setHasMore(res.pagination.hasMore);
-        setNextOffset(res.pagination.nextOffset);
-      } catch {
-        /* ignore */
-      } finally {
-        setLoading(false);
-      }
-    },
-    [unreadOnly, nextOffset],
-  );
+  const [tab, setTab] = useState<'all' | 'unread'>('all')
+  const unreadOnly = tab === 'unread'
+
+  const notificationsQuery = useNotificationsInfinite(unreadOnly)
+  const markReadMutation = useMarkNotificationRead()
+  const markAllMutation = useMarkAllNotificationsRead()
+
+  const notifications = useMemo(
+    () => notificationsQuery.data?.pages.flatMap((page) => page.data) ?? [],
+    [notificationsQuery.data],
+  )
+  const unreadCount = notificationsQuery.data?.pages.at(-1)?.unreadCount ?? 0
+
+  const loadMoreRef = useInfiniteScroll({
+    hasNextPage: Boolean(notificationsQuery.hasNextPage),
+    isFetchingNextPage: notificationsQuery.isFetchingNextPage,
+    fetchNextPage: notificationsQuery.fetchNextPage,
+  })
 
   useEffect(() => {
-    fetchNotifications(true);
-  }, [unreadOnly]);
+    document.title = `${t('title')} — EcomAssistant`
+  }, [t])
 
-  const handleNotifClick = async (notif: Notification) => {
-    if (!notif.read) {
+  const handleNotificationClick = async (notification: NotificationItem) => {
+    if (!notification.read) {
       try {
-        await api.post(`/whatsapp/notifications/${notif.id}/read`, {});
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n)),
-        );
+        await markReadMutation.mutateAsync(notification.id)
+        void fetchNotifications()
       } catch {
-        /* ignore */
+        toast.error(t('markReadError'))
       }
     }
-    if (notif.link) {
-      navigate(notif.link);
-    }
-  };
+    if (notification.link) navigate(notification.link)
+  }
 
-  const markAllAsRead = async () => {
+  const handleMarkAll = async () => {
     try {
-      await api.post("/whatsapp/notifications/read-all", {});
-      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      await markAllMutation.mutateAsync()
+      void fetchNotifications()
+      toast.success(t('allRead'))
     } catch {
-      /* ignore */
+      toast.error(tc('updateError'))
     }
-  };
+  }
 
   return (
     <Page title={t('title')} description={t('subtitle')}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-2">
-          <button
-            onClick={() => setUnreadOnly(false)}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-              !unreadOnly
-                ? "bg-brand-600 text-white"
-                : "text-on-muted hover:bg-gray-100"
-            }`}
-          >
-            {t('tabs.all')}
-          </button>
-          <button
-            onClick={() => setUnreadOnly(true)}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-              unreadOnly
-                ? "bg-brand-600 text-white"
-                : "text-on-muted hover:bg-gray-100"
-            }`}
-          >
-            {t('tabs.unread')}
-          </button>
-        </div>
-        <Button variant="secondary" size="sm" onClick={markAllAsRead}>
+        <Tabs value={tab} onValueChange={(value) => setTab(value as 'all' | 'unread')}>
+          <TabsList>
+            <TabsTrigger value="all">{t('tabs.all')}</TabsTrigger>
+            <TabsTrigger value="unread">{t('tabs.unread')}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={markAllMutation.isPending}
+          disabled={unreadCount === 0}
+          onClick={() => void handleMarkAll()}
+        >
           {t('markAllRead')}
         </Button>
       </div>
 
-      <div className="mt-4 rounded-lg border border-on bg-surface">
-        {loading && notifications.length === 0 ? (
-          <div className="px-4 py-12 text-center text-sm text-on-muted">
-            <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2" />
-            {t('loading', { ns: 'common' })}
-          </div>
-        ) : notifications.length === 0 ? (
-          <div className="px-4 py-12 text-center text-sm text-on-muted">
-            <Inbox className="h-8 w-8 mx-auto mb-2 text-gray-300" />
-            {t('empty')}
-          </div>
-        ) : (
-          <>
-            {notifications.map((notif) => (
-              <button
-                key={notif.id}
-                onClick={() => handleNotifClick(notif)}
-                className={`flex w-full items-start gap-4 border-b border-on-light px-4 py-4 text-left hover:bg-surface-secondary transition-colors last:border-0 ${
-                  !notif.read ? "bg-brand-50/30" : ""
-                }`}
-              >
-                <div className="mt-0.5 shrink-0">
-                  {notifIcon(notif.type)}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <p
-                      className={`text-sm ${
-                        !notif.read
-                          ? "font-semibold text-on"
-                          : "font-medium text-on-secondary"
-                      }`}
-                    >
-                      {notif.title}
-                    </p>
-                    {!notif.read && (
-                      <span className="h-2 w-2 shrink-0 rounded-full bg-brand-500" />
-                    )}
-                  </div>
-                  <p className="mt-1 text-sm text-on-muted">{notif.message}</p>
-                  <p className="mt-1 text-xs text-on-faint">
-                    {timeAgo(notif.createdAt)}
-                  </p>
-                </div>
-                {notif.link && (
-                  <Badge variant="info" className="shrink-0">
-                    {t('view')}
-                  </Badge>
-                )}
-              </button>
-            ))}
-            {hasMore && (
-              <div className="p-3 text-center border-t border-on-light">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => fetchNotifications(false)}
-                  loading={loading}
-                >
-                  {t('loadMore', { ns: 'common' })}
-                </Button>
+      {notificationsQuery.isPending ? (
+        <div className="space-y-3 rounded-card border border-line bg-surface p-4">
+          {Array.from({ length: 5 }).map((_, index) => (
+            <div key={index} className="flex items-start gap-3">
+              <Skeleton className="size-8 shrink-0 rounded-full" />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <Skeleton className="h-4 w-2/3 max-w-xs" />
+                <Skeleton className="h-3 w-full max-w-md" />
+                <Skeleton className="h-3 w-24" />
               </div>
-            )}
-          </>
-        )}
-      </div>
+              <Skeleton className="h-5 w-12 rounded-full" />
+            </div>
+          ))}
+        </div>
+      ) : notificationsQuery.isError ? (
+        <ErrorState
+          title={tc('loadError')}
+          onRetry={() => void notificationsQuery.refetch()}
+          retryLabel={tc('retry')}
+        />
+      ) : notifications.length === 0 ? (
+        <EmptyState
+          icon={<Inbox className="size-5" />}
+          title={unreadOnly ? t('emptyUnread') : t('empty')}
+          action={
+            unreadOnly ? (
+              <Button variant="secondary" size="sm" onClick={() => setTab('all')}>
+                {t('tabs.all')}
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <div className="overflow-hidden rounded-card border border-line bg-surface">
+            <ul>
+              {notifications.map((notification) => {
+                const Icon = iconFor(notification.type)
+                return (
+                  <li key={notification.id} className="border-b border-line-light last:border-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleNotificationClick(notification)}
+                      className={cn(
+                        'flex w-full items-start gap-3 px-4 py-3.5 text-start transition-colors hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500',
+                        !notification.read && 'bg-brand-soft/30',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full',
+                          iconTone(notification.type),
+                        )}
+                        aria-hidden
+                      >
+                        <Icon className="size-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2">
+                          <span
+                            className={cn(
+                              'truncate text-sm',
+                              !notification.read
+                                ? 'font-semibold text-ink'
+                                : 'font-medium text-ink-secondary',
+                            )}
+                          >
+                            {notification.title}
+                          </span>
+                          {!notification.read && (
+                            <span className="size-2 shrink-0 rounded-full bg-brand-600" aria-hidden />
+                          )}
+                        </span>
+                        <span className="mt-0.5 line-clamp-2 block text-sm text-ink-muted">
+                          {notification.message}
+                        </span>
+                        <time
+                          dateTime={notification.createdAt}
+                          title={formatDateTime(notification.createdAt, i18n.language)}
+                          className="mt-1 block font-mono text-xs text-ink-faint"
+                        >
+                          {formatRelativeTime(notification.createdAt, i18n.language)}
+                        </time>
+                      </span>
+                      {notification.link && (
+                        <Badge variant="info" className="mt-0.5 shrink-0">
+                          {t('view')}
+                        </Badge>
+                      )}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+
+          <div
+            ref={loadMoreRef}
+            className="flex min-h-10 items-center justify-center py-2"
+            aria-live="polite"
+          >
+            {notificationsQuery.isFetchingNextPage ? (
+              <span className="inline-flex items-center gap-2 text-xs text-ink-muted">
+                <Spinner className="size-4" />
+                {tc('loading')}
+              </span>
+            ) : !notificationsQuery.hasNextPage ? (
+              <span className="text-xs text-ink-faint">{t('end')}</span>
+            ) : null}
+          </div>
+        </>
+      )}
     </Page>
-  );
+  )
 }

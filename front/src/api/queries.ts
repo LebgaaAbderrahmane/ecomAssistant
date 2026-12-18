@@ -146,6 +146,25 @@ export function useNotificationsList(unreadOnly = false) {
   })
 }
 
+export interface NotificationsPage {
+  data: NotificationItem[]
+  unreadCount: number
+  pagination: { hasMore: boolean; nextOffset: number | null }
+}
+
+export function useNotificationsInfinite(unreadOnly = false) {
+  return useInfiniteQuery({
+    queryKey: [...queryKeys.notifications(unreadOnly), 'infinite'],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      api.get<NotificationsPage>(
+        `/whatsapp/notifications${buildQuery({ unread: unreadOnly, limit: 20, offset: pageParam })}`,
+      ),
+    getNextPageParam: (lastPage) =>
+      lastPage.pagination?.hasMore ? (lastPage.pagination.nextOffset ?? undefined) : undefined,
+  })
+}
+
 export function useAgentConfig() {
   return useQuery({
     queryKey: queryKeys.agentConfig(),
