@@ -34,7 +34,7 @@ const themes = [
 function NotificationsMenu() {
   const { t, i18n } = useTranslation('layout')
   const navigate = useNavigate()
-  const { notifications, unreadCount, markAsRead, markAllAsRead, whatsappConnected } = useNotifications()
+  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications()
   const [open, setOpen] = useState(false)
 
   return (
@@ -48,9 +48,6 @@ function NotificationsMenu() {
           className="relative size-9"
         >
           <Bell aria-hidden />
-          {!whatsappConnected && whatsappConnected !== undefined && (
-            <span className="absolute end-1.5 top-1.5 size-2 rounded-full bg-danger ring-2 ring-canvas" aria-hidden />
-          )}
           {unreadCount > 0 && (
             <span className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">
               {unreadCount > 9 ? '9+' : unreadCount}
