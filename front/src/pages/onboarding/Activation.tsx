@@ -1,62 +1,201 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Button } from '../../components/ui/Button.js'
-import { Card } from '../../components/ui/Card.js'
-import { CheckCircle } from 'lucide-react'
-import { api } from '../../lib/api.js'
+import { Link, useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { AlertCircle, CheckCircle2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  ErrorState,
+  Skeleton,
+  buttonVariants,
+} from '../../components/primitives/index.js'
+import { api } from '../../lib/api.js'
+import {
+  queryKeys,
+  useAgentConfig,
+  useStoreStatus,
+  useWhatsAppStatus,
+} from '../../api/queries.js'
+
+function isConnectedStatus(status?: string) {
+  return status === 'connected' || status === 'ready'
+}
 
 export function Activation() {
   const navigate = useNavigate()
-  const [activating, setActivating] = useState(false)
-  const [error, setError] = useState('')
   const { t } = useTranslation('onboarding')
-  const steps = [
-    t('activation.storeConnected'),
-    t('activation.whatsappLinked'),
-    t('activation.agentConfigured'),
-    t('activation.deliveryPricing'),
-  ]
+  const queryClient = useQueryClient()
+  const storeStatus = useStoreStatus()
+  const whatsappStatus = useWhatsAppStatus()
+  const agentConfig = useAgentConfig()
+
+  const [activating, setActivating] = useState(false)
+  const [activateError, setActivateError] = useState(false)
+
+  const isLoading =
+    storeStatus.isLoading || whatsappStatus.isLoading || agentConfig.isLoading
+  const isError = storeStatus.isError || whatsappStatus.isError || agentConfig.isError
+
+  const refetchAll = () => {
+    void storeStatus.refetch()
+    void whatsappStatus.refetch()
+    void agentConfig.refetch()
+  }
 
   const handleActivate = async () => {
     setActivating(true)
-    setError('')
+    setActivateError(false)
     try {
       await api.post('/agent-config/activate', {})
+      await queryClient.invalidateQueries({ queryKey: queryKeys.agentConfig() })
       navigate('/dashboard')
     } catch {
-      setError(t('activation.activateError'))
+      setActivateError(true)
     } finally {
       setActivating(false)
     }
   }
 
-  return (
-    <div className="mx-auto max-w-2xl px-8 py-12">
-      <h2 className="text-2xl font-bold text-on">{t('activation.title')}</h2>
-      <p className="mt-1 text-sm text-on-muted">
-        {t('activation.description')}
-      </p>
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <div className="space-y-2">
+          <Skeleton className="h-8 w-40" />
+          <Skeleton className="h-4 w-full max-w-md" />
+        </div>
+        <Card className="space-y-4">
+          {[0, 1, 2].map((item) => (
+            <div key={item} className="flex items-center gap-3">
+              <Skeleton className="size-9 rounded-full" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="h-3 w-full max-w-sm" />
+              </div>
+            </div>
+          ))}
+        </Card>
+        <span className="sr-only" role="status">
+          {t('activation.loading')}
+        </span>
+      </div>
+    )
+  }
 
-      <Card className="mt-8">
-        <ul className="space-y-4">
-          {steps.map((step, index) => (
-            <li key={step} className="flex items-start gap-3">
-              <CheckCircle className={`mt-0.5 h-5 w-5 flex-shrink-0 ${index < 2 ? 'text-green-500' : 'text-gray-300'}`} />
-              <span className={`text-sm ${index < 2 ? 'text-on' : 'text-on-faint'}`}>{step}</span>
+  if (isError) {
+    return (
+      <ErrorState
+        title={t('activation.loadError')}
+        description={t('activation.loadErrorDescription')}
+        onRetry={refetchAll}
+        retryLabel={t('activation.retry')}
+      />
+    )
+  }
+
+  const storeDone = Boolean(storeStatus.data?.connected)
+  const whatsappDone = isConnectedStatus(whatsappStatus.data?.status)
+  const config = agentConfig.data
+  const agentDone = Boolean(
+    config &&
+      (config.defaultLanguage !== undefined ||
+        config.tone !== undefined ||
+        config.isActive !== undefined ||
+        config.followUpsEnabled !== undefined ||
+        config.followUpDelays !== undefined),
+  )
+
+  const steps = [
+    {
+      key: 'store',
+      done: storeDone,
+      title: t('activation.storeTitle'),
+      description: storeDone ? t('activation.storeDoneDetail') : t('activation.storeMissingDetail'),
+      href: '/onboarding/store',
+      fix: t('activation.fixStore'),
+    },
+    {
+      key: 'whatsapp',
+      done: whatsappDone,
+      title: t('activation.whatsappTitle'),
+      description: whatsappDone
+        ? t('activation.whatsappDoneDetail')
+        : t('activation.whatsappMissingDetail'),
+      href: '/onboarding/whatsapp',
+      fix: t('activation.fixWhatsapp'),
+    },
+    {
+      key: 'agent',
+      done: agentDone,
+      title: t('activation.agentTitle'),
+      description: agentDone ? t('activation.agentDoneDetail') : t('activation.agentMissingDetail'),
+      href: '/onboarding/agent',
+      fix: t('activation.fixAgent'),
+    },
+  ]
+  const allDone = steps.every((step) => step.done)
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">{t('activation.title')}</h1>
+        <p className="mt-1 text-sm text-ink-muted">{t('activation.description')}</p>
+      </div>
+
+      <Card>
+        <ul className="divide-y divide-line">
+          {steps.map((step) => (
+            <li
+              key={step.key}
+              className="flex flex-wrap items-start gap-3 py-4 first:pt-0 last:pb-0 sm:flex-nowrap sm:items-center"
+            >
+              <span
+                className={
+                  step.done
+                    ? 'flex size-9 shrink-0 items-center justify-center rounded-full bg-success-soft text-success'
+                    : 'flex size-9 shrink-0 items-center justify-center rounded-full bg-signal-soft text-signal'
+                }
+              >
+                {step.done ? (
+                  <CheckCircle2 className="size-5" aria-hidden />
+                ) : (
+                  <AlertCircle className="size-5" aria-hidden />
+                )}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-ink">{step.title}</p>
+                <p className="mt-0.5 text-[13px] text-ink-muted">{step.description}</p>
+              </div>
+              <div className="ms-auto shrink-0">
+                {step.done ? (
+                  <Badge variant="success">{t('activation.done')}</Badge>
+                ) : (
+                  <Link
+                    to={step.href}
+                    className={buttonVariants({ variant: 'soft', size: 'sm' })}
+                  >
+                    {step.fix}
+                  </Link>
+                )}
+              </div>
             </li>
           ))}
         </ul>
       </Card>
 
-      <div className="mt-8 text-center">
-        <Button size="lg" loading={activating} onClick={handleActivate}>
-          {t('activation.activateButton')}
+      {!allDone && (
+        <Banner tone="warning" title={t('activation.incompleteHint')} />
+      )}
+
+      {activateError && <Banner tone="danger" title={t('activation.activateError')} />}
+
+      <div className="flex flex-col items-center gap-2 text-center">
+        <Button size="lg" loading={activating} onClick={() => void handleActivate()}>
+          {activating ? t('activation.activating') : t('activation.activateButton')}
         </Button>
-        {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-        <p className="mt-2 text-xs text-on-faint">
-          {t('activation.hint')}
-        </p>
+        <p className="max-w-md text-xs text-ink-faint">{t('activation.hint')}</p>
       </div>
     </div>
   )
