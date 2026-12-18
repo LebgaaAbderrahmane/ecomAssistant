@@ -1,4 +1,6 @@
 import { lazy, Suspense } from "react";
+import { useTranslation } from "react-i18next";
+import { DirectionProvider } from "@radix-ui/react-direction";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
@@ -83,8 +85,11 @@ const Design = lazy(() =>
 );
 
 export function App() {
+  const { i18n } = useTranslation();
+  const dir = i18n.dir() === "rtl" ? "rtl" : "ltr";
   return (
-    <QueryClientProvider client={queryClient}>
+    <DirectionProvider dir={dir}>
+      <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <ThemeProvider>
           <AuthProvider>
@@ -138,6 +143,7 @@ export function App() {
           </AuthProvider>
         </ThemeProvider>
       </TooltipProvider>
-    </QueryClientProvider>
+      </QueryClientProvider>
+    </DirectionProvider>
   );
 }

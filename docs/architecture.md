@@ -150,7 +150,7 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 
 | Prefix | Module | Main routes | Auth |
 |---|---|---|---|
-| `/auth` | `modules/auth` | `signup`, `verify-email`, `login`, `refresh`, `forgot-password`, `reset-password`, `logout`, `logout-all`, `GET /me`, `PATCH /me` (shop name), `google` | mixed |
+| `/auth` | `modules/auth` | `signup`, `verify-email`, `login`, `refresh`, `forgot-password`, `reset-password`, `logout`, `logout-all`, `GET /me`, `PATCH /me` (shop name), `PATCH /me/preferences` (dashboard language), `google` | mixed |
 | `/orders` | `modules/orders` | `GET /` (filters: `status`, `search`, `dateRange`, `noAnswer=true`), `GET /ids`, `GET /:id`, `PATCH /bulk-status`, `/bulk-hold`, `/bulk-tracking`, `POST /simulate-order` | all except `simulate-order` |
 | `/store-connection` | `modules/storeConnections` | `GET /status`, then `/shopify/*`: OAuth, order and product webhooks, sync, settings | mixed |
 | `/whatsapp` | `modules/whatsapp` | `POST /webhook`, session create, pairing code, reconnect, disconnect, status, `GET /events` (SSE), notifications | all except `webhook` |
@@ -229,7 +229,7 @@ erDiagram
 
 | Model | Purpose |
 |---|---|
-| `Merchant` | The account. Email, password hash, shop name, Google id, verified flag. |
+| `Merchant` | The account. Email, password hash, shop name, preferred dashboard language (`fr`, `en`, `ar`), Google id, verified flag. |
 | `StoreConnection`, `ShopifyConnection` | The link to the shop: source, domain, encrypted token. |
 | `AgentConfig` | Per-merchant settings: language, tone, follow-up wait times (`followUpDelays`) and on/off switch (`followUpsEnabled`), templates, `isActive`. |
 | `Product` | Synced catalog item. Price, currency, stock status, category, variants, and an `agentEnabled` flag. |

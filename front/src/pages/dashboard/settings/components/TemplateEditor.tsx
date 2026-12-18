@@ -15,26 +15,6 @@ const TEMPLATE_KEYS = [
   { key: 'cartFollowUp', labelKey: 'agent.templateCartFollowUp' },
 ] as const
 
-export const DEFAULT_TEMPLATES: Record<string, string> = {
-  orderConfirmation: [
-    'Bonjour {clientName},',
-    '',
-    'Votre commande #{orderId} pour "{productName}" a bien été reçue.',
-    '',
-    'Montant: {totalAmount} DA',
-    'Wilaya: {wilaya}',
-    '',
-    'Merci pour votre confiance !',
-    '',
-    'Confirmez-vous cette commande, avec paiement à la livraison ? Répondez OUI ou NON.',
-  ].join('\n'),
-  cartFollowUp: [
-    'Bonjour {clientName},',
-    '',
-    "J'ai remarqué que vous étiez intéressé par \"{productName}\". Avez-vous des questions ?",
-  ].join('\n'),
-}
-
 type Translate = (key: string, options?: Record<string, unknown>) => string
 
 function toDisplay(raw: string, t: Translate) {

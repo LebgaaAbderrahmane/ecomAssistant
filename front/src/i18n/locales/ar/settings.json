@@ -84,7 +84,11 @@
     "fixErrors": "صحّح الحقول المشار إليها",
     "upToDate": "لا توجد تغييرات",
     "unsaved": "تغييرات غير محفوظة",
-    "unsavedWarning": "لديك تغييرات غير محفوظة. هل تريد مغادرة هذه الصفحة؟"
+    "unsavedWarning": "لديك تغييرات غير محفوظة. هل تريد مغادرة هذه الصفحة؟",
+    "defaultTemplates": {
+      "orderConfirmation": "مرحباً {clientName}،\n\nتم استلام طلبك #{orderId} لمنتج \"{productName}\".\n\nالمبلغ: {totalAmount} دج\nالولاية: {wilaya}\n\nشكراً لثقتك بنا!\n\nهل تؤكد هذا الطلب مع الدفع عند الاستلام؟ أجب بنعم أو لا.",
+      "cartFollowUp": "مرحباً {clientName}،\n\nلاحظت اهتمامك بـ \"{productName}\". هل لديك أي أسئلة؟"
+    }
   },
   "store": {
     "description": "إدارة اتصال متجر شوبيفاي والإعدادات associated.",

@@ -20,9 +20,9 @@ import {
 } from '../primitives/index.js'
 
 const languages = [
-  { value: 'fr', label: 'Français' },
-  { value: 'en', label: 'English' },
-  { value: 'ar', label: 'العربية' },
+  { value: 'fr', labelKey: 'topbar.languages.fr' },
+  { value: 'en', labelKey: 'topbar.languages.en' },
+  { value: 'ar', labelKey: 'topbar.languages.ar' },
 ] as const
 
 const themes = [
@@ -135,20 +135,26 @@ function NotificationsMenu() {
 }
 
 function LanguageMenu() {
-  const { i18n } = useTranslation('layout')
+  const { t, i18n } = useTranslation('layout')
   const current = (i18n.language || 'fr').split('-')[0]
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton aria-label="Language" title="Language" size="icon-sm" variant="secondary" className="size-9">
+        <IconButton
+          aria-label={t('topbar.language')}
+          title={t('topbar.language')}
+          size="icon-sm"
+          variant="secondary"
+          className="size-9"
+        >
           <Globe aria-hidden />
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuLabel>Language</DropdownMenuLabel>
+        <DropdownMenuLabel>{t('topbar.language')}</DropdownMenuLabel>
         {languages.map((language) => (
           <DropdownMenuItem key={language.value} onSelect={() => void i18n.changeLanguage(language.value)}>
-            <span className="flex-1">{language.label}</span>
+            <span className="flex-1">{t(language.labelKey)}</span>
             {current === language.value && <Check className="size-4 text-brand-600" aria-hidden />}
           </DropdownMenuItem>
         ))}

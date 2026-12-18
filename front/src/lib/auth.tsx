@@ -4,15 +4,23 @@ import {
   useState,
   useCallback,
   useEffect,
+  useRef,
   type ReactNode,
 } from "react";
 import { api, type ApiError } from "./api.js";
+import i18n from "../i18n/index.js";
+
+function normalizeLanguage(language?: string | null): "fr" | "en" | "ar" | null {
+  const base = (language ?? "").split("-")[0];
+  return base === "fr" || base === "en" || base === "ar" ? base : null;
+}
 
 interface User {
   id: string;
   email: string;
   name: string;
   shopName?: string;
+  preferredLanguage?: string;
 }
 
 interface LoginResponse {
@@ -21,6 +29,7 @@ interface LoginResponse {
     id: string;
     email: string;
     shopName?: string;
+    preferredLanguage?: string;
   };
 }
 
@@ -72,6 +81,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(false);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
 
+  const userRef = useRef(user);
+  userRef.current = user;
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const preferred = normalizeLanguage(user?.preferredLanguage);
+    if (preferred && normalizeLanguage(i18n.language) !== preferred) {
+      void i18n.changeLanguage(preferred);
+    }
+  }, [isAuthenticated, user?.preferredLanguage]);
+
+  useEffect(() => {
+    const handleLanguageChanged = (language: string) => {
+      const next = normalizeLanguage(language);
+      if (!next) return;
+      localStorage.setItem("language", next);
+      const currentUser = userRef.current;
+      if (!isAuthenticated || !currentUser || currentUser.preferredLanguage === next) return;
+      const updated: User = { ...currentUser, preferredLanguage: next };
+      persistUser(updated);
+      setUser(updated);
+      api.patch("/auth/me/preferences", { preferredLanguage: next }).catch(() => {});
+    };
+    i18n.on("languageChanged", handleLanguageChanged);
+    return () => {
+      i18n.off("languageChanged", handleLanguageChanged);
+    };
+  }, [isAuthenticated]);
+
   const devLogin = useCallback((email: string, name?: string) => {
     const { user } = createDevSession(email, name);
     persistUser(user);
@@ -96,6 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           email: data.merchant.email,
           name: data.merchant.shopName || email.split("@")[0],
           shopName: data.merchant.shopName,
+          preferredLanguage: data.merchant.preferredLanguage,
         };
         persistUser(user);
         setUser(user);
@@ -135,6 +174,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         email: data.merchant.email,
         name: data.merchant.shopName || data.merchant.name,
         shopName: data.merchant.shopName,
+        preferredLanguage: data.merchant.preferredLanguage,
       };
       persistUser(user);
       setUser(user);
@@ -145,8 +185,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const updateShopName = useCallback(async (shopName: string) => {
-    const { id, email, name, shopName: saved } = await api.patch<User>("/auth/me", { shopName });
-    const updated: User = { id, email, name, shopName: saved };
+    const { id, email, name, shopName: saved, preferredLanguage } = await api.patch<User>("/auth/me", { shopName });
+    const updated: User = { id, email, name, shopName: saved, preferredLanguage };
     persistUser(updated);
     setUser(updated);
   }, []);
@@ -176,7 +216,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let cancelled = false;
     api
-      .get<{ id: string; email: string; name: string; shopName?: string }>(
+      .get<{ id: string; email: string; name: string; shopName?: string; preferredLanguage?: string }>(
         "/auth/me",
       )
       .then((data) => {
@@ -186,6 +226,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           email: data.email,
           name: data.name,
           shopName: data.shopName,
+          preferredLanguage: data.preferredLanguage,
         };
         persistUser(fresh);
         setUser(fresh);

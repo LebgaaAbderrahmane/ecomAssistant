@@ -75,6 +75,7 @@ How the system works is in [architecture.md](architecture.md).
 - [x] **Delivery updates.** The carrier sends a status and the customer gets a WhatsApp message.
 - [x] **Agent settings.** Language, tone, follow-up delays and message templates are saved.
 - [x] **Dashboard in three languages.** French, English and Arabic.
+- [x] **Arabic right-to-left dashboard.** Arabic sets RTL, logical layout, per-merchant language preference survives re-login.
 - [x] **Start a payment.** The backend creates a Chargily checkout for a plan. There is no billing page yet.
 - [x] **Save the delivery address on the order.** The customer gives a street address and it is stored with the order.
 
@@ -95,7 +96,6 @@ How the system works is in [architecture.md](architecture.md).
 
 ### Later
 
-- [ ] **Arabic right-to-left dashboard.**
 - [ ] **Connect WooCommerce.**
 - [ ] **Official WhatsApp Cloud API.** An option next to the QR code, with approved message templates.
 - [ ] **Pairing code login.** Link WhatsApp with a code as an alternative to the QR code.

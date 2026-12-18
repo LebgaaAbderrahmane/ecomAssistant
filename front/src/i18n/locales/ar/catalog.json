@@ -1,6 +1,6 @@
 {
   "title": "الكتالوج",
-  "subtitle": "{{count}} produit(s) synchronisé(s)",
+  "subtitle": "تمت مزامنة {{count}} منتج",
   "stock": {
     "label": "المخزون",
     "allStocks": "جميع المخزونات",

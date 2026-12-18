@@ -1,6 +1,6 @@
 {
   "title": "العملاء",
-  "subtitle": "{{count}} client(s)",
+  "subtitle": "{{count}} عميل",
   "filters": {
     "withOrders": "مع طلبات",
     "withoutOrders": "بدون طلبات",

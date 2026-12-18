@@ -55,5 +55,11 @@
   "refresh": "Refresh",
   "clear": "Clear",
   "loadError": "Unable to load data.",
-  "reset": "Reset"
+  "reset": "Reset",
+  "close": "Close",
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "description": "Reload the page to try again.",
+    "reload": "Reload"
+  }
 }

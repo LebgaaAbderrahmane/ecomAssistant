@@ -1,6 +1,7 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { cn } from '../../lib/cn.js'
 import { IconButton } from './Button.js'
 
@@ -21,6 +22,7 @@ export function DialogContent({
   className?: string
   side?: 'center' | 'end' | 'start'
 }) {
+  const { t } = useTranslation('common')
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgb(16_32_27/0.45)] animate-fade-in" />
@@ -28,7 +30,7 @@ export function DialogContent({
         className={cn(
           'fixed z-50 flex max-h-[90dvh] flex-col bg-surface shadow-drawer focus:outline-none',
           side === 'center'
-            ? 'start-1/2 top-1/2 w-[min(92vw,520px)] -translate-x-1/2 -translate-y-1/2 rounded-drawer p-5 rtl:translate-x-1/2'
+            ? 'inset-x-0 top-1/2 mx-auto w-[min(92vw,520px)] -translate-y-1/2 rounded-drawer p-5'
             : side === 'start'
               ? 'inset-y-0 start-0 h-dvh max-h-none w-[min(86vw,300px)] border-e border-line'
               : 'inset-y-0 end-0 h-dvh max-h-none w-[min(92vw,520px)] rounded-s-drawer border-s border-line',
@@ -47,7 +49,7 @@ export function DialogContent({
             )}
           </div>
           <DialogPrimitive.Close asChild>
-            <IconButton aria-label="Close" size="icon-sm">
+            <IconButton aria-label={t('close')} size="icon-sm">
               <X aria-hidden />
             </IconButton>
           </DialogPrimitive.Close>

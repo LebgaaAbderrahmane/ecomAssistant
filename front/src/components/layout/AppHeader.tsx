@@ -43,18 +43,18 @@ export function AppHeader({
         size="icon-sm"
         className="hidden lg:inline-flex"
       >
-        {collapsed ? <PanelRightOpen aria-hidden /> : <PanelRight aria-hidden />}
+        {collapsed ? <PanelRightOpen className="rtl:rotate-180" aria-hidden /> : <PanelRight className="rtl:rotate-180" aria-hidden />}
       </IconButton>
       <Separator orientation="vertical" className="hidden h-[17px] lg:block" />
       <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
-        <h1 className="shrink-0 truncate text-lg font-semibold text-ink">{heading}</h1>
+        <h1 className="min-w-0 truncate text-lg font-semibold text-ink">{heading}</h1>
         <div
           ref={descriptionTarget}
           className="hidden min-w-0 truncate text-xs font-normal text-ink-muted sm:block"
         />
       </div>
 
-      <div ref={actionsTarget} className="flex shrink-0 items-center gap-1" />
+      <div ref={actionsTarget} className="hidden shrink-0 items-center gap-1 sm:flex" />
 
       <button
         type="button"

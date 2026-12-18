@@ -35,7 +35,13 @@
     "settings": "Paramètres",
     "billing": "Facturation",
     "logout": "Déconnexion",
-    "mySpace": "Mon Espace"
+    "mySpace": "Mon Espace",
+    "language": "Langue",
+    "languages": {
+      "fr": "Français",
+      "en": "English",
+      "ar": "العربية"
+    }
   },
   "nav": {
     "main": "Menu principal",

@@ -6,11 +6,13 @@ import { Loader2, Package, Search, ShoppingCart, Users } from 'lucide-react'
 import { api } from '../../lib/api.js'
 import { cn } from '../../lib/cn.js'
 import { Dialog, DialogContent } from '../primitives/index.js'
+import { formatCurrency } from '../../lib/format.js'
 
 interface ResultRow {
   id: string
   label: string
   sub?: string
+  price?: number
 }
 
 interface SearchGroup {
@@ -35,7 +37,7 @@ export function CommandPalette({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const { t } = useTranslation('layout')
+  const { t, i18n } = useTranslation('layout')
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const debounced = useDebouncedValue(query.trim())
@@ -83,7 +85,7 @@ export function CommandPalette({
           rows: (products.data ?? []).map((product) => ({
             id: product.id,
             label: product.name || product.id,
-            sub: product.price !== undefined ? `${product.price} ${product.currency ?? 'DZD'}` : undefined,
+            price: product.price,
           })),
         },
       ].filter((group) => group.rows.length > 0) as SearchGroup[]
@@ -163,7 +165,11 @@ export function CommandPalette({
                         >
                           <Icon className="size-4 shrink-0 text-ink-muted" aria-hidden />
                           <span className="min-w-0 flex-1 truncate text-ink">{row.label}</span>
-                          {row.sub && <span className="truncate text-xs text-ink-faint">{row.sub}</span>}
+                          {(row.price !== undefined || row.sub) && (
+                            <span className="truncate text-xs text-ink-faint">
+                              {row.price !== undefined ? formatCurrency(row.price, i18n.language) : row.sub}
+                            </span>
+                          )}
                         </button>
                       )
                     })}

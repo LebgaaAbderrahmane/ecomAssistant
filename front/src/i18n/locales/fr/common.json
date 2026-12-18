@@ -55,5 +55,11 @@
   "refresh": "Actualiser",
   "clear": "Effacer",
   "loadError": "Impossible de charger les données.",
-  "reset": "Réinitialiser"
+  "reset": "Réinitialiser",
+  "close": "Fermer",
+  "errorBoundary": {
+    "title": "Une erreur est survenue",
+    "description": "Rechargez la page pour réessayer.",
+    "reload": "Recharger"
+  }
 }

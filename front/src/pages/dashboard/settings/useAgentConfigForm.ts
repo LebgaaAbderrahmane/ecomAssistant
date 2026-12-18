@@ -4,7 +4,6 @@ import { toast } from 'sonner'
 import { api } from '../../../lib/api.js'
 import { useAuth } from '../../../lib/auth.js'
 import { useUnsavedChanges } from '../../../lib/useUnsavedChanges.js'
-import { DEFAULT_TEMPLATES } from './components/TemplateEditor.js'
 
 interface AgentConfigResponse {
   isActive?: boolean
@@ -58,13 +57,21 @@ export function useAgentConfigForm() {
   const { t } = useTranslation('settings')
   const { user, updateShopName } = useAuth()
 
+  const defaultTemplates = useMemo<Record<string, string>>(
+    () => ({
+      orderConfirmation: t('agent.defaultTemplates.orderConfirmation'),
+      cartFollowUp: t('agent.defaultTemplates.cartFollowUp'),
+    }),
+    [t],
+  )
+
   const [typedShopName, setTypedShopName] = useState<string | null>(null)
   const [isActive, setIsActive] = useState(false)
   const [language, setLanguage] = useState('auto')
   const [tone, setTone] = useState('friendly')
   const [followUpsEnabled, setFollowUpsEnabled] = useState(true)
   const [delays, setDelays] = useState<string[]>(['2', '24', '48'])
-  const [templates, setTemplates] = useState<Record<string, string>>(DEFAULT_TEMPLATES)
+  const [templates, setTemplates] = useState<Record<string, string>>(() => ({ ...defaultTemplates }))
   const [escalationThreshold, setEscalationThreshold] = useState('3')
   const [baseline, setBaseline] = useState<AgentValues | null>(null)
   const [loading, setLoading] = useState(true)
@@ -85,7 +92,7 @@ export function useAgentConfigForm() {
         tone: cfg.tone ?? 'friendly',
         followUpsEnabled: cfg.followUpsEnabled ?? true,
         delays: cfg.followUpDelays?.length ? cfg.followUpDelays.map(String) : ['2', '24', '48'],
-        templates: { ...DEFAULT_TEMPLATES, ...(cfg.templates ?? {}) },
+        templates: { ...defaultTemplates, ...(cfg.templates ?? {}) },
         escalationThreshold: String(cfg.escalationThreshold ?? 3),
       }
       setIsActive(next.isActive)
@@ -105,6 +112,7 @@ export function useAgentConfigForm() {
 
   useEffect(() => {
     void load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Keep the baseline aligned when the profile finishes loading after the config.
@@ -195,6 +203,7 @@ export function useAgentConfigForm() {
     delays,
     setDelays,
     templates,
+    defaultTemplates,
     setTemplates,
     escalationThreshold,
     setEscalationThreshold,

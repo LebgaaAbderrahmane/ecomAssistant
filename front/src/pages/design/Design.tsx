@@ -137,9 +137,9 @@ export function Design() {
             <Badge variant="warning">Warning</Badge>
             <Badge variant="danger">Danger</Badge>
             <Badge variant="info">Info</Badge>
-            <StatusBadge status="confirmed" label="Confirmée" />
+            <StatusBadge status="confirmed" label="Confirmed" />
             <StatusBadge status="pending" label="En attente" />
-            <StatusBadge status="cancelled" label="Annulée" />
+            <StatusBadge status="cancelled" label="Cancelled" />
           </div>
         </Card>
 
@@ -149,7 +149,7 @@ export function Design() {
             <div className="space-y-4">
               <Input label="Shop name" placeholder="Ma boutique" hint="Shown in customer replies." />
               <Input label="Email" placeholder="you@shop.dz" error="Enter a valid email address." />
-              <Textarea label="Confirmation message" placeholder="Bonjour {clientName}…" />
+              <Textarea label="Confirmation message" placeholder="Hello {clientName}…" />
               <Select value={select} onValueChange={setSelect}>
                 <SelectTrigger aria-label="Status">
                   <SelectValue />

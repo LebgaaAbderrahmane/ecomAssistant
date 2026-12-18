@@ -197,29 +197,31 @@ export function OrderActivityChart({
         </span>
       </figcaption>
 
-      <table className="sr-only">
-        <caption>{ariaLabel}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{title}</th>
-            <th scope="col">{tooltip.created}</th>
-            <th scope="col">{tooltip.confirmed}</th>
-            <th scope="col">{tooltip.pending}</th>
-            <th scope="col">{tooltip.cancelled}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {series.map((point) => (
-            <tr key={point.date}>
-              <th scope="row">{formatDate(point.date)}</th>
-              <td>{formatNumber(point.created)}</td>
-              <td>{formatNumber(point.confirmed)}</td>
-              <td>{formatNumber(point.pending)}</td>
-              <td>{formatNumber(point.cancelled)}</td>
+      <div className="sr-only">
+        <table>
+          <caption>{ariaLabel}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{title}</th>
+              <th scope="col">{tooltip.created}</th>
+              <th scope="col">{tooltip.confirmed}</th>
+              <th scope="col">{tooltip.pending}</th>
+              <th scope="col">{tooltip.cancelled}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {series.map((point) => (
+              <tr key={point.date}>
+                <th scope="row">{formatDate(point.date)}</th>
+                <td>{formatNumber(point.created)}</td>
+                <td>{formatNumber(point.confirmed)}</td>
+                <td>{formatNumber(point.pending)}</td>
+                <td>{formatNumber(point.cancelled)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   )
 }

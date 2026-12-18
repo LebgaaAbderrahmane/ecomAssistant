@@ -35,7 +35,13 @@
     "settings": "Settings",
     "billing": "Billing",
     "logout": "Logout",
-    "mySpace": "My Space"
+    "mySpace": "My Space",
+    "language": "Language",
+    "languages": {
+      "fr": "Français",
+      "en": "English",
+      "ar": "العربية"
+    }
   },
   "nav": {
     "main": "Main menu",

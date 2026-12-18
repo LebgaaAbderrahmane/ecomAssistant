@@ -21,6 +21,12 @@ export const signupSchema = z.object({
 
 export const updateShopNameSchema = z.object({ shopName });
 
+export const updatePreferredLanguageSchema = z.object({
+  preferredLanguage: z.enum(["fr", "en", "ar"], {
+    errorMap: () => ({ message: "Preferred language must be fr, en or ar" }),
+  }),
+});
+
 export const verifyEmailSchema = z.object({
   email: z
     .string({ required_error: "Email is required" })

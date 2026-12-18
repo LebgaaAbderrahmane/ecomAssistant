@@ -14,7 +14,7 @@ import {
 import { SettingsHeader } from './components/SettingsHeader.js'
 import { SettingsSaveBar } from './components/SettingsSaveBar.js'
 import { SettingsSection } from './components/SettingsSection.js'
-import { DEFAULT_TEMPLATES, TemplateEditor } from './components/TemplateEditor.js'
+import { TemplateEditor } from './components/TemplateEditor.js'
 import { languageOptions, toneOptions, useAgentConfigForm } from './useAgentConfigForm.js'
 
 export function AgentSettings() {
@@ -125,7 +125,7 @@ export function AgentSettings() {
       <TemplateEditor
         templates={form.templates}
         onChange={form.setTemplates}
-        onReset={() => form.setTemplates(DEFAULT_TEMPLATES)}
+        onReset={() => form.setTemplates(form.defaultTemplates)}
       />
 
       <Card className="space-y-4">

@@ -19,11 +19,11 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  html[lang='ar'] body,
-  html[lang='ar'] input,
-  html[lang='ar'] textarea,
-  html[lang='ar'] select,
-  html[lang='ar'] button {
+  html:lang(ar) body,
+  html:lang(ar) input,
+  html:lang(ar) textarea,
+  html:lang(ar) select,
+  html:lang(ar) button {
     font-family: 'IBM Plex Sans Arabic', 'IBM Plex Sans', system-ui, sans-serif;
   }
 

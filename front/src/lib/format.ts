@@ -6,6 +6,14 @@ const localeFor = (language?: string) => {
   return 'fr-DZ'
 }
 
+export function formatNumber(
+  value: number,
+  language?: string,
+  options: Intl.NumberFormatOptions = { maximumFractionDigits: 0 },
+): string {
+  return new Intl.NumberFormat(localeFor(language), options).format(value)
+}
+
 export function formatCurrency(amount: number, language?: string): string {
   return new Intl.NumberFormat(localeFor(language), {
     style: 'currency',

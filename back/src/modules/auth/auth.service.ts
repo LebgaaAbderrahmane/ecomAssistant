@@ -146,6 +146,7 @@ export const verifyEmail = async (email: string, code: string) => {
       email: updatedMerchant.email,
       name: updatedMerchant.name,
       shopName: updatedMerchant.shopName,
+      preferredLanguage: updatedMerchant.preferredLanguage,
       isVerified: updatedMerchant.isVerified,
     },
   };
@@ -182,6 +183,7 @@ export const loginMerchant = async (email: string, password: string) => {
       id: merchant.id,
       email: merchant.email,
       shopName: merchant.shopName,
+      preferredLanguage: merchant.preferredLanguage,
     },
   };
 };
@@ -291,12 +293,21 @@ export const getMerchantProfile = async (merchantId: string) => {
     email: merchant.email,
     name: merchant.name,
     shopName: merchant.shopName,
+    preferredLanguage: merchant.preferredLanguage,
     isVerified: merchant.isVerified,
   };
 };
 
 export const updateShopName = async (merchantId: string, shopName: string) => {
   await prisma.merchant.update({ where: { id: merchantId }, data: { shopName } });
+  return getMerchantProfile(merchantId);
+};
+
+export const updatePreferredLanguage = async (merchantId: string, preferredLanguage: string) => {
+  await prisma.merchant.update({
+    where: { id: merchantId },
+    data: { preferredLanguage },
+  });
   return getMerchantProfile(merchantId);
 };
 
@@ -315,6 +326,7 @@ export const googleAuth = async (merchant: any) => {
       email: merchant.email,
       name: merchant.name,
       shopName: merchant.shopName,
+      preferredLanguage: merchant.preferredLanguage,
       isVerified: merchant.isVerified,
     },
   };

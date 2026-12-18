@@ -35,7 +35,13 @@
     "settings": "الإعدادات",
     "billing": "الفوترة",
     "logout": "تسجيل الخروج",
-    "mySpace": "مساحتي"
+    "mySpace": "مساحتي",
+    "language": "اللغة",
+    "languages": {
+      "fr": "Français",
+      "en": "English",
+      "ar": "العربية"
+    }
   },
   "nav": {
     "main": "القائمة الرئيسية",

@@ -97,7 +97,7 @@ export function ConversationThread({
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="flex items-center gap-2 border-b border-line px-3 py-3">
             <IconButton aria-label={t('thread.back')} className="lg:hidden" onClick={onBack}>
-              <ArrowLeft aria-hidden />
+              <ArrowLeft className="rtl:rotate-180" aria-hidden />
             </IconButton>
             <Skeleton className="h-5 w-40" />
           </div>
@@ -113,7 +113,7 @@ export function ConversationThread({
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center gap-2 border-b border-line px-3 py-3">
           <IconButton aria-label={t('thread.back')} className="lg:hidden" onClick={onBack}>
-            <ArrowLeft aria-hidden />
+            <ArrowLeft className="rtl:rotate-180" aria-hidden />
           </IconButton>
         </div>
         <ErrorState
@@ -140,7 +140,7 @@ export function ConversationThread({
             className="mt-0.5 lg:hidden"
             onClick={onBack}
           >
-            <ArrowLeft aria-hidden />
+            <ArrowLeft className="rtl:rotate-180" aria-hidden />
           </IconButton>
           <div className="min-w-0">
             <h2 className="truncate text-base font-semibold text-ink">{customerName}</h2>

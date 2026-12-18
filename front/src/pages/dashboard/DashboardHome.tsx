@@ -23,6 +23,7 @@ import {
   formatCurrency,
   formatDate,
   formatDateTime,
+  formatNumber,
   formatPhone,
   formatRelativeTime,
 } from '../../lib/format.js'
@@ -85,13 +86,13 @@ function orderHref(order: Order): string {
 }
 
 function formatCount(value: number, language: string | undefined): string {
-  return new Intl.NumberFormat(language || 'fr', { maximumFractionDigits: 0 }).format(value)
+  return formatNumber(value, language)
 }
 
 function formatDuration(seconds: number, language: string | undefined, t: TFunction): string {
   const total = Math.max(0, Math.round(seconds))
   if (total >= 3600) {
-    const hours = new Intl.NumberFormat(language || 'fr', { maximumFractionDigits: 1 }).format(total / 3600)
+    const hours = formatNumber(total / 3600, language, { maximumFractionDigits: 1 })
     return t('pulse.duration.hours', { value: hours })
   }
   if (total >= 60) {
@@ -683,16 +684,12 @@ export function DashboardHome() {
                   cancelled: t('charts.activity.tooltip.cancelled'),
                 }}
                 formatDate={(date) =>
-                  new Intl.DateTimeFormat(language || 'fr', {
+                  formatDate(new Date(`${date}T12:00:00`), language, {
                     day: '2-digit',
                     month: '2-digit',
-                  }).format(new Date(`${date}T12:00:00`))
+                  })
                 }
-                formatNumber={(value) =>
-                  new Intl.NumberFormat(language || 'fr', {
-                    maximumFractionDigits: 0,
-                  }).format(value)
-                }
+                formatNumber={(value) => formatNumber(value, language)}
               />
             </Card>
             <AttentionCard
