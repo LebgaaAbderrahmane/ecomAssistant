@@ -74,22 +74,22 @@ function resolveDeliveryTarget(customer: {
  * WhatsApp when the merchant's session is connected (sequential, with typing
  * indicators). A human-owned conversation is never given an auto-reply.
  * Delivery problems are logged and swallowed so a failed send never fails the
- * message job.
+ * message job. Returns true only when WhatsApp took the messages.
  */
 export const deliverAssistantReply = async (
   conversationId: string,
   text: string | string[],
   deps: ReplyServiceDeps = defaultDeps,
-): Promise<void> => {
+): Promise<boolean> => {
   const texts = Array.isArray(text) ? text : [text];
   const conversation = await deps.conversationFindUnique({ where: { id: conversationId } });
   if (!conversation) {
     console.warn(`[reply] conversation ${conversationId} not found, reply not persisted or sent`);
-    return;
+    return false;
   }
   if (conversation.takenOverByHuman) {
     console.log(`[reply] human owns conversation ${conversationId}, reply not persisted or sent`);
-    return;
+    return false;
   }
   const customer = await deps.customerFindUnique({ where: { id: conversation.customerId } });
 
@@ -120,6 +120,7 @@ export const deliverAssistantReply = async (
     }
   }
 
+  let delivered = false;
   // ─── Send reply via WhatsApp (sequential with typing indicators) ─────
   try {
     const waSession = await deps.whatsAppSessionFindUnique({
@@ -133,6 +134,7 @@ export const deliverAssistantReply = async (
           target,
           texts,
         );
+        delivered = true;
         // The ids OpenWA echoes back let the `message.sent` webhook tell our own
         // sends apart from messages the merchant typed on the linked phone.
         for (let i = 0; i < messageIds.length && i < sentIds.length; i++) {
@@ -151,4 +153,5 @@ export const deliverAssistantReply = async (
   } catch (err) {
     console.error('[reply] Failed to send reply via WhatsApp:', err);
   }
+  return delivered;
 };

@@ -38,7 +38,7 @@ How the system works is in [architecture.md](architecture.md).
 - [ ] **Suggest products.** Suggest products by category, color, size, price or taste. The old graph had it; the new agent only searches by name.
 - [ ] **Speak the customer's language.** Detect Derdja, French or Arabic and answer in the same one.
 - [x] **Use the merchant's settings.** The shop name, the tone (formal or friendly), the default language, the on/off switch, blocked customers (#101) and the failed turn limit (#86).
-- [ ] **Follow-up messages.** If the customer does not answer, the agent writes a reminder in the customer's language. The scheduler that sends them (2h, 24h, 48h) is in the Software list.
+- [x] **Follow-up messages.** If the customer does not answer, the agent writes a reminder in the customer's language. The scheduler that sends them (2h, 24h, 48h) is in the Software list.
 - [ ] **Tell the customer about the human.** When the agent hands over, it says "a person will reply soon".
 - [ ] **Remember customers for a long time.** Keep name, address and language, even after a restart. Partly done: `back` gives the name, language, wilaya and commune at each message. The agent's own notes (for example the address) now survive a restart. It still does not use the saved wilaya and commune (see "Don't ask what we already know").
 - [ ] **Don't ask what we already know.** Use the wilaya and commune that `back` has for the customer, and skip those questions when the customer orders.
@@ -83,7 +83,8 @@ How the system works is in [architecture.md](architecture.md).
 - [ ] **Conversations page.** See all chats with the full message history.
 - [ ] **Take over from the dashboard.** The merchant writes a reply that goes to WhatsApp, then hands the chat back to the agent.
 - [ ] **Save messages the merchant sends from the phone.** Store them in `Message` with `sender: MERCHANT`, so the agent and the dashboard see them.
-- [ ] **Follow-up scheduler.** Send the reminders at the times the merchant chose. Stop when the customer answers. Mark the order failed after the last one.
+- [x] **Follow-up scheduler.** Send the reminders at the times the merchant chose. Stop when the customer answers.
+- [x] **Mark the order "No answer" after the last Follow-up.** A mark on the order, with a filter on the Orders page and a count on the home page.
 - [ ] **Ship when the order is confirmed.** Create the parcel at the carrier and send the tracking number to the customer.
 - [ ] **Delivery price table.** The merchant edits the price for each of the 58 wilayas. A default table comes with a new account.
 - [ ] **Real numbers on the home page.** Confirmation rate, average time to confirm, pending follow-ups, failed orders, and the latest escalations.

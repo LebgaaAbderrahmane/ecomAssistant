@@ -16,7 +16,10 @@ export function AgentConfig() {
   const [saving, setSaving] = useState(false)
   const { t } = useTranslation('onboarding')
 
+  const delaysInvalid = [delay1, delay2, delay3].some((d) => !Number.isInteger(Number(d)) || Number(d) < 1 || Number(d) > 168)
+
   const handleSave = async () => {
+    if (delaysInvalid) return
     setSaving(true)
     try {
       await api.put('/agent-config', {
@@ -74,14 +77,15 @@ export function AgentConfig() {
         </div>
 
         <div className="grid grid-cols-3 gap-4">
-          <Input label={t('agent.followUp1')} type="number" value={delay1} onChange={(e) => setDelay1(e.target.value)} min={1} />
-          <Input label={t('agent.followUp2')} type="number" value={delay2} onChange={(e) => setDelay2(e.target.value)} min={1} />
-          <Input label={t('agent.followUp3')} type="number" value={delay3} onChange={(e) => setDelay3(e.target.value)} min={1} />
+          <Input label={t('agent.followUp1')} type="number" value={delay1} onChange={(e) => setDelay1(e.target.value)} min={1} max={168} />
+          <Input label={t('agent.followUp2')} type="number" value={delay2} onChange={(e) => setDelay2(e.target.value)} min={1} max={168} />
+          <Input label={t('agent.followUp3')} type="number" value={delay3} onChange={(e) => setDelay3(e.target.value)} min={1} max={168} />
         </div>
+        {delaysInvalid && <p className="text-xs text-red-600">{t('agent.delaysInvalid')}</p>}
       </Card>
 
       <div className="mt-6 flex justify-end">
-        <Button onClick={handleSave} loading={saving}>
+        <Button onClick={handleSave} loading={saving} disabled={delaysInvalid}>
           {t('agent.continue')}
         </Button>
       </div>

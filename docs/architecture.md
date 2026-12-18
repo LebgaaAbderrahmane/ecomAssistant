@@ -41,7 +41,7 @@ File paths are relative to the repo root. Facts were checked against the code on
 
 **Multi-tenant.** One deployment serves many merchants. Every row in the database belongs to a `merchantId`.
 
-**What is built and what is not.** The message loop works end to end. Confirmation messages are sent. Human takeover works as an on/off switch. Follow-ups, the conversation inbox, real billing and the KPI dashboard are not built. See [section 13](#13-known-gaps).
+**What is built and what is not.** The message loop works end to end. Confirmation messages are sent. Human takeover works as an on/off switch. The conversation inbox, real billing and the KPI dashboard are not built. See [section 13](#13-known-gaps).
 
 ---
 
@@ -122,7 +122,7 @@ It runs with `tsx`. Tests use the built-in `node:test` runner.
 ### 4.2 Boot sequence (`back/src/index.ts`)
 
 1. `app.ts` builds the Express app.
-2. The three workers are imported. Importing them starts them: `email.worker`, `relay.worker`, `order.worker`.
+2. The four workers are imported. Importing them starts them: `email.worker`, `relay.worker`, `order.worker`, `followUp.worker`.
 3. `app.listen(PORT)`. `PORT` comes from `process.env.PORT`, default 3000. `config.port` (from `API_PORT`) is defined but nothing uses it, so setting `API_PORT` has no effect.
 4. `startToolServer()` starts the gRPC `ToolService` on `0.0.0.0:50051`. A failure here is logged and does not stop the API.
 
@@ -151,7 +151,7 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 | Prefix | Module | Main routes | Auth |
 |---|---|---|---|
 | `/auth` | `modules/auth` | `signup`, `verify-email`, `login`, `refresh`, `forgot-password`, `reset-password`, `logout`, `logout-all`, `GET /me`, `PATCH /me` (shop name), `google` | mixed |
-| `/orders` | `modules/orders` | `GET /`, `GET /ids`, `PATCH /bulk-status`, `/bulk-hold`, `/bulk-tracking`, `POST /simulate-order` | all except `simulate-order` |
+| `/orders` | `modules/orders` | `GET /` (filters: `status`, `search`, `dateRange`, `noAnswer=true`), `GET /ids`, `PATCH /bulk-status`, `/bulk-hold`, `/bulk-tracking`, `POST /simulate-order` | all except `simulate-order` |
 | `/store-connection` | `modules/storeConnections` | `GET /status`, then `/shopify/*`: OAuth, order and product webhooks, sync, settings | mixed |
 | `/whatsapp` | `modules/whatsapp` | `POST /webhook`, session create, pairing code, reconnect, disconnect, status, `GET /events` (SSE), notifications | all except `webhook` |
 | `/agent-config` | `modules/agent-config` | `GET /`, `PUT /`, `POST /activate` | yes |
@@ -180,10 +180,11 @@ Lists use cursor pagination (`types/pagination.types.ts`).
 |---|---|---|---|---|
 | `message` | WhatsApp webhook, fake messages; website orders, `bulk-hold` resume and escalation resolve (agent events) | `relay.worker.ts` (concurrency 5) | Calls the agent for one message (see section 8.1), or tells it about `order_created` / `handback` (8.2, 8.4) | 5, backoff 1 s exponential |
 | `order-confirmation` | `orders.service.ts::ingestOrder` | `order.worker.ts` (concurrency 5) | Sends the confirmation text for an order. It skips an order that is not `PENDING` | 3, backoff 2 s exponential |
+| `follow-up` | `followUps.plan.ts::planFollowUpsFor`, after every agent reply and after the COD confirmation text | `followUp.worker.ts` (concurrency 5) | A delayed job per wait time. Sends one Follow-up (see section 8.6) | 3, backoff 5 s exponential |
 | `email` | auth service | `email.worker.ts` | Sends verification and reset emails | with backoff |
 
 Queue names and options are in `back/src/queues/`.
-There is no follow-up queue and no delayed job anywhere.
+`follow-up` is the only queue with delayed jobs.
 
 ### 4.7 Events and live updates
 
@@ -218,10 +219,10 @@ erDiagram
 |---|---|
 | `Merchant` | The account. Email, password hash, shop name, Google id, verified flag. |
 | `StoreConnection`, `ShopifyConnection` | The link to the shop: source, domain, encrypted token. |
-| `AgentConfig` | Per-merchant settings: language, tone, follow-up delays, templates, `isActive`. |
+| `AgentConfig` | Per-merchant settings: language, tone, follow-up wait times (`followUpDelays`) and on/off switch (`followUpsEnabled`), templates, `isActive`. |
 | `Product` | Synced catalog item. Price, currency, stock status, category, variants, and an `agentEnabled` flag. |
 | `Customer` | A buyer. Unique on `(merchantId, phone)`. Has `waJid`, `language`, `blocked`, wilaya, commune. |
-| `Order` | A COD order. Product snapshot, quantity, totals, delivery cost, wilaya, commune, street address, status, tracking number. |
+| `Order` | A COD order. Product snapshot, quantity, totals, delivery cost, wilaya, commune, street address, status, tracking number, `noAnswerAt` (the "No answer" mark, see section 8.6). |
 | `Conversation` | One per `(merchantId, customerId)`. Holds `state`, `currentOrderId`, `currentProductId`, `takenOverByHuman`, `escalatedAt`, `memory`. |
 | `Message` | One WhatsApp message. Direction `IN` or `OUT`, sender `CUSTOMER`, `AI` or `MERCHANT`, text, media fields, `whatsappMessageId`. |
 | `WilayaDeliveryCost` | Delivery price per wilaya per merchant. |
@@ -236,7 +237,7 @@ State enums:
 - `ConversationState`: `IDLE`, `GREETING`, `PRODUCT_DISCOVERY`, `PRODUCT_SELECTED`, `WAITING_CONFIRMATION`, `CONFIRMED`, `SHIPPING`, `FINISHED`, `CANCELLED`.
 - `ConversationStatus`: `ACTIVE`, `RESOLVED`.
 
-Several columns exist but nothing writes or reads them (for example `Message.intent`, `Conversation.followUpStep`, `Conversation.memory`, most of `AgentConfig`). See the report.
+Several columns exist but nothing writes or reads them (for example `Message.intent`, `Conversation.memory`, most of `AgentConfig`). See the report.
 Migrations are in `back/prisma/migrations/`. The column `Customer.waJid` has no migration. `db push` hides this.
 
 ### 4.9 The tool layer
@@ -403,7 +404,7 @@ It has two RPCs.
 - `Health`: no auth. It always says `SERVING`.
 - `ProcessMessage(message_id, conversation_id, merchant_id, customer_id, trigger, settings)`: checks the bearer key. The shop name, tone, default language and failed turn limit in `settings` become `TurnInput.shop` (`ShopSettings`). An unknown tone or language uses the default.
   - A customer message: it loads the `Message` row with `db.py::get_message`. If the message is not from a customer, or has no text, it replies with a fixed greeting (`server.py::GREETINGS`, by the language setting). Otherwise it runs `run_turn()`.
-  - `order_created` and `handback` run `run_turn()` with no message and no text. `follow_up` (and a trigger number the stubs do not know) is logged and gets an empty response: `run_turn()` has no rules for it.
+  - `order_created` and `handback` run `run_turn()` with no message and no text. `follow_up` runs `run_turn()` too (see Follow-up below). A trigger number the stubs do not know is logged and gets an empty response.
 
 How `run_turn()` is called:
 1. It builds a `TurnInput` from the four ids, the trigger and the message text, and calls `run_turn()` with the Postgres session store, the real `back` tools and the turn guard.
@@ -431,14 +432,14 @@ How `run_turn()` is called:
 ### 6.4 What the agent does not do
 
 - It only sees text. `back` turns voice notes into a transcript and images into a caption before the agent runs. The agent cannot look at an image or match it to the catalog. A message with no text at all, such as a shared location, gets the fixed greeting.
-- It does not start conversations, and it does not follow up.
+- It does not start conversations. `back` asks it for a Follow-up when one is due (section 8.6).
 - It does not check `AgentConfig.isActive` or `Customer.blocked`. `back` does, before it calls the agent: `runAgentBridge` stops for a blocked customer or an agent that is off, so there is no LLM call, no reply and no escalation. The webhook also skips the voice transcript and the image caption then. The order messages from `back` (confirmation, delivery status) are not sent either (`mayMessageCustomer`). `order_created` and `handback` still reach the agent: they run no LLM, and the Session must know the order when the agent is turned on again.
 
 ### 6.5 The Turn (`turn/`)
 
 ADR 0007, spec #124. `server.py` calls `run_turn()` for every message and trigger (see 6.2).
 
-- `turn/run.py`: `run_turn(TurnInput, deps) -> TurnOutput` is the only entry point. `TurnDeps` holds the session store, the `back` tools, the turn guard, the model lists for LLM 1 and LLM 2 (main model first, then the fallbacks) and the clock. Tests pass fakes there (in-memory store and guard). `run.py` holds no rules. It feeds the first event to `transition()`, runs each effect in order, and feeds each tool result straight back as a new event. The first event comes from `TurnInput.trigger`: a customer message becomes LLM 1's `Understood` (after `ignore_street_numbers`, see the address rules), unless the Quick check builds it first (see below), `order_created` becomes `OrderCreated` and `handback` becomes `HandbackReceived`, both with no LLM call (a trigger has its own event type, checked before the state rules), and `follow_up` raises `NotImplementedError`. (`SearchResult` carries the whole `SearchProducts` request, so the rules know if the search was a question or a Cart change). It keeps every `Say` reply in a list (the same reply only once), then LLM 2 phrases them all in one call. An event with no `Say` gives `TurnOutput.reply = None` and LLM 2 is not called (`order_created`, `handback`); a customer message must get a reply. A tool call effect (`ToolCall`) is every effect that is not `Say` or `Escalate`. They are counted in one place, per kind: a Turn runs at most `MAX_READS` (2) read calls and `MAX_WRITES` (2) write calls (a yes to the Summary needs `createOrder` and `confirmOrder`); one more raises `TooManySteps`. `run.py` makes one random Draft id (`uuid4`) per Turn and passes it to `transition()` as `new_draft_id`: a Draft opened in that Turn takes it, so `core/` stays pure and a lost Session row never reuses an old `createOrder` key.
+- `turn/run.py`: `run_turn(TurnInput, deps) -> TurnOutput` is the only entry point. `TurnDeps` holds the session store, the `back` tools, the turn guard, the model lists for LLM 1 and LLM 2 (main model first, then the fallbacks) and the clock. Tests pass fakes there (in-memory store and guard). `run.py` holds no rules. It feeds the first event to `transition()`, runs each effect in order, and feeds each tool result straight back as a new event. The first event comes from `TurnInput.trigger`: a customer message becomes LLM 1's `Understood` (after `ignore_street_numbers`, see the address rules), unless the Quick check builds it first (see below), `order_created` becomes `OrderCreated` and `handback` becomes `HandbackReceived`, both with no LLM call (a trigger has its own event type, checked before the state rules), and `follow_up` becomes `FollowUpDue`, also with no LLM call. (`SearchResult` carries the whole `SearchProducts` request, so the rules know if the search was a question or a Cart change). It keeps every `Say` reply in a list (the same reply only once), then LLM 2 phrases them all in one call. An event with no `Say` gives `TurnOutput.reply = None` and LLM 2 is not called (`order_created`, `handback`, a `follow_up` with nothing to ask); a customer message must get a reply. A tool call effect (`ToolCall`) is every effect that is not `Say` or `Escalate`. They are counted in one place, per kind: a Turn runs at most `MAX_READS` (2) read calls and `MAX_WRITES` (2) write calls (a yes to the Summary needs `createOrder` and `confirmOrder`); one more raises `TooManySteps`. `run.py` makes one random Draft id (`uuid4`) per Turn and passes it to `transition()` as `new_draft_id`: a Draft opened in that Turn takes it, so `core/` stays pure and a lost Session row never reuses an old `createOrder` key.
   - `TurnOutput` has the `reply` text and an optional `escalation` reason. With an escalation, `back` must hand the Conversation to a human.
 - **Shop settings** (`turn/core/shop_settings.py`). `TurnInput.shop` has the shop name, the tone (`friendly`, `formal`), the language setting and the failed turn limit. LLM 2 gets the name and the tone. The fixed texts (templates, "one moment", "a person will reply soon") have one tone only. `reply_language()` picks the language of every reply: `auto` is the customer's language, `french` and `arabic` are always used, `derdja` keeps the customer's letters (Latin or Arabic). `Session.language` stays the customer's own language, because LLM 1 and the Quick check read it.
 - **Failures and budget** (`run.py`, `turn/ai/budget.py`). `run_turn()` never raises for a model, tool or budget failure of a customer message. It does raise for `TurnBusy`, for a database error (Session store or turn guard) and for `TriggerFailed` (a read for a trigger from `back` failed, see Handback below), so `back` sends the message or the trigger again:
@@ -458,6 +459,7 @@ ADR 0007, spec #124. `server.py` calls `run_turn()` for every message and trigge
   - **Cancel a Draft.** `cancel` with a Draft open (`collecting` or `summary_sent`) closes it: the reply is `draft_closed` once, the state goes to `browsing`, and nothing goes to `back` (no order exists). A cancel wins over a yes in the same message. A plain no to the Summary still asks what to change. A cancel with no Draft does nothing special.
   - **A second order** (`ordered`). A new product (an `add` of a product that is not the ordered one) reads the real order first (`ReadOrder`). If the old order is done (`SHIPPED`, `DELIVERED`, `CANCELLED`, a tracking number, or back has none), the Session forgets it and the product starts a new Draft with a new Draft id (the Cart rules run as in `browsing`). If the order can still change, the reply is `ask_new_order` once, and the open question `NewOrderQuestion` keeps what the customer asked. A yes is checked before any read, so it never asks again. It starts the new Draft (the old order stays as it is in `back`). A product named in the yes wins; a bare quantity ("wah, jib 2") goes to the waiting product. A no or a cancel only closes that question (the answer and the cancel are dropped, never read as a cancel of the order) and any Cart ops in the message run as order changes. A no keeps only the old order. The ask-once question exists in `ordered` only. The order holds one product, so "add it to your order" is possible only for the same product, which is already a quantity change.
   - **`cod_pending` changes.** The customer can change the order while it waits: a quantity (`set_qty`, or an `add` with a number) and a Delivery address go through `ModifyOrder`, like in `ordered`, and the COD question is asked again after `order_changed`. An address piece is saved in the Session and a missing piece is asked first. A product question, a delivery cost question and an order status question are answered, then the COD question comes back. A yes with a change in the same message changes the order first, then confirms it. A cancel, or a plain no, still asks "are you sure?" first, and one message never cancels the order. A no that comes with a Cart or address change ("la, zid wa7ed") is a change request: the change runs and the COD question is asked again. Any yes closes the COD question for good: a delivery answer or a change in the same message is answered, then the order is confirmed, and the question is not asked again. A new product (an `add` of a product that is not the ordered one) does not offer a new order: a yes would leave the website order `PENDING` with nobody to confirm it, and `createOrder` replaces `back`'s current order. The reply is `answer_cod_first` (`keep` says if the open question is "do you confirm?" or "do we keep it?"), the COD question stays open as it was, and nothing is cancelled or started. The other parts of the message (a quantity, an address) still run, and a yes in the same message still confirms the order (the product is dropped; the customer asks again after). A finished order (shipped, delivered, cancelled) lets the product start a new Draft at once.
+  - **Follow-up** (ticket #164). `trigger = follow_up` becomes `FollowUpDue`: no LLM 1, no Quick check, no tool call, and the Session is not changed. It gives two replies, `StillThere` ("still with us?", fixed text per language) and the question that waits, then LLM 2 phrases them like any reply. The question is `AskCodConfirm` for `ConfirmCodOrder`, or the next Draft question or the Summary for an open Draft. No reply (`TurnOutput.reply = None`) for browsing, after a first no (`KeepCodOrder`), and for an order that is made. The customer's answer to a Follow-up is a normal message, so "wah" confirms. Planning and sending are in `back` (section 8.6).
   - **Handback and the real order** (ticket #135). `trigger = handback` becomes `HandbackReceived`: no LLM, no reply. The agent reads back's current order with `ReadOrder(purpose="handback")` (`BackTools.current_order()`, the `GetConversationContext` call: the conversation identity and the time left in the Turn as its deadline) and `orders.sync()` sets the Session from it. A failed read (or no time left) raises `TriggerFailed`: nothing is saved, no failure is counted and no text is made, because no customer waits for it. `server.py` answers the gRPC status `UNAVAILABLE`, `back`'s `message` queue sees the error and sends the handback again (5 tries, exponential backoff from 1 s; see `grpc-contract.md`). The rules:
     - No order, or `CANCELLED`: the Session forgets its order. `ordered` and `cod_pending` go to `browsing`. A Draft the customer is filling stays.
     - Any other order: `Session.order` is filled from it (product, quantity, the unit price the customer was charged, rounded to 2 decimals, address, `confirmed`) and `Session.delivery_address` follows it. `PENDING` is a COD confirmation (`cod_pending` with `ConfirmCodOrder`), unless it is the chat order the Session already knows that is not confirmed yet (it stays `ordered` and the next message tries the confirm again). `CONFIRMED`, `SHIPPED` and `DELIVERED` are `ordered`.
@@ -628,6 +630,18 @@ The agent reads the current order and sets its Session from it (see 6.5). It sen
 
 Three of the four drivers do not verify the webhook signature.
 
+### 8.6 Follow-up
+
+`modules/followUps/followUps.ts` holds the rules. `followUps.plan.ts` and `followUps.service.ts` give it Prisma, the queue and the agent.
+
+1. After the agent reply is delivered, and after the COD confirmation text, `back` plans. It does not know if a question waits. The agent knows (section 6).
+2. The plan saves the question time in `Conversation.followUpPlannedAt` and sets `followUpsSent` to 0. It adds one delayed `follow-up` job per wait time, each counted from the question time. The wait times are `AgentConfig.followUpDelays` in hours (default 2, 24, 48). They are read at plan time, so a change applies to new questions only. Rules (shared schema `followUpSettingsSchema`, checked by the front and by `PUT /agent-config`): 1 to 5 wait times, each a whole number from 1 to 168. If `AgentConfig.followUpsEnabled` is false (default true), nothing is planned. The job id has the question time, so a new question makes new jobs and the old ones are stale.
+3. When a job is due, it does nothing if the plan was replaced, the chat is taken over or escalated, the customer is blocked, the agent is off, Follow-ups are off (this stops the jobs already planned), or the customer wrote after the question. Removing jobs is not needed.
+4. Otherwise it calls the agent with `trigger = follow_up`. An empty answer, or any decision but a reply, sends nothing. An agent or gRPC error fails the job (it retries) and the customer gets no message.
+5. A reply goes out through `deliverAssistantReply`. It returns true only when WhatsApp took the messages. Then `followUpsSent` is set to `step + 1` (only if the plan is still current). A job whose step is already counted does nothing, so a retry cannot send the same Follow-up twice. If delivery returns false, nothing is counted and the job does not retry. A Follow-up reply does not plan again, because it does not pass through the agent bridge.
+6. The customer is checked again after the agent answers, because a message can arrive during the call. A chat handback clears `followUpPlannedAt`, so an old plan does not resume.
+7. **No answer.** Each job carries `steps`, the number of Follow-ups in its own plan (so a later change of the wait times does not move the mark). After the last one is sent (`step + 1 >= steps`), `markNoAnswer` sets `Order.noAnswerAt` on the conversation's current order, but only if it is still `PENDING`. It is a mark, not an order status, and the order is not cancelled. A failed send, or a step that is not the last, sets nothing. When the customer writes again (`conversationService.addMessage` for an inbound message, and the simulated message), `orders/noAnswer.ts::clearNoAnswer` clears the mark. The Orders page has a "No answer" filter (`GET /orders?noAnswer=true`, read from the URL `?noAnswer=true`) and a tag on each marked order. The home page shows the count (`GET /orders?noAnswer=true&limit=1`, `pagination.total`) and links to that list. Both are scoped to the merchant (`orders/ordersWhere.ts`).
+
 ---
 
 ## 9. Frontend (`front/`)
@@ -647,7 +661,7 @@ There is no UI library and no state library. State is React context.
 | `/onboarding/agent` | agent settings | |
 | `/onboarding/activate` | activation | |
 | `/dashboard` | home | Uses fake data |
-| `/dashboard/orders` | orders table | Filters, bulk status, hold agent, ship |
+| `/dashboard/orders` | orders table | Filters (also "No answer", `?noAnswer=true`), bulk status, hold agent, ship |
 | `/dashboard/customers` | customers | Bulk block |
 | `/dashboard/catalog` | products | Toggle agent per product |
 | `/dashboard/escalations` | escalations | Links to `wa.me` to reply from a phone |
@@ -797,7 +811,6 @@ Grouped by what they block.
 |---|---|---|
 | Unsafe to expose to a network | no-login routes, webhook bypass, open ports, hardcoded key | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | No conversation inbox or in-app takeover | no `/conversations` routes, no page | [roadmap.md](roadmap.md) |
-| No follow-ups | `followUpDelays` stored, no queue | [roadmap.md](roadmap.md) |
 | Confirmed orders are not shipped | `confirmOrder` only changes status | [roadmap.md](roadmap.md) |
 | Delivery price table cannot be edited | placeholder tab, no routes | [roadmap.md](roadmap.md) |
 | The agent does not stop when `back` cuts the call | the customer message call has a 90 s deadline, but the agent never checks `context.is_active()` and has no graceful shutdown (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |

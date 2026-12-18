@@ -49,6 +49,7 @@ def _authorized(metadata) -> bool:
 _EVENT_TRIGGERS = {
     agent_pb2.ProcessMessageRequest.TRIGGER_ORDER_CREATED: Trigger.ORDER_CREATED,
     agent_pb2.ProcessMessageRequest.TRIGGER_HANDBACK: Trigger.HANDBACK,
+    agent_pb2.ProcessMessageRequest.TRIGGER_FOLLOW_UP: Trigger.FOLLOW_UP,
 }
 
 
@@ -147,7 +148,7 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
         return self._run(request, Trigger.CUSTOMER_MESSAGE, text, sent_at)
 
     def _answer_event(self, request) -> agent_pb2.ProcessMessageResponse:
-        # follow_up has no rules in run_turn yet. back sends nothing for an empty answer.
+        # back sends nothing for an empty answer.
         trigger = _EVENT_TRIGGERS.get(request.trigger)
         if trigger is None:
             log.info(

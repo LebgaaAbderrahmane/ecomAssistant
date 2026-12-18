@@ -6,7 +6,6 @@ export type Language = 'derdja' | 'french' | 'arabic'
 export type AgentTone = 'formal' | 'friendly'
 export type StorePlatform = 'shopify' | 'woocommerce'
 export type DeliveryProvider = 'yalidine' | 'procolis' | 'maystro' | 'noest'
-export type FollowUpStep = 1 | 2 | 3
 
 // ─── Merchant ────────────────────────────────────────
 
@@ -38,8 +37,8 @@ export interface AgentConfig {
   merchantId: string
   defaultLanguage: Language | 'auto'
   tone: AgentTone
-  followUpDelays: [number, number, number]
-  maxFollowUps: 1 | 2 | 3
+  followUpDelays: number[]
+  followUpsEnabled: boolean
   deliveryProvider: DeliveryProvider | null
   isActive: boolean
   updatedAt: Date
@@ -89,6 +88,8 @@ export interface Order {
   status: OrderStatus
   trackingNumber: string | null
   deliveryProvider: DeliveryProvider | null
+  // Set when the last Follow-up got no answer.
+  noAnswerAt: Date | null
   createdAt: Date
   updatedAt: Date
 }
@@ -102,7 +103,6 @@ export interface Conversation {
   customerPhone: string
   status: ConversationStatus
   language: Language
-  followUpStep: FollowUpStep
   lastMessageAt: Date | null
   escalatedAt: Date | null
   takenOverByHuman: boolean

@@ -10,6 +10,7 @@ import { DropdownMenu, DropdownMenuItem } from '../../components/ui/DropdownMenu
 import { api } from '../../lib/api.js'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { useSearchParams } from 'react-router-dom'
 
 interface Order {
   id: string
@@ -27,6 +28,7 @@ interface Order {
   status: string
   trackingNumber: string | null
   deliveryProvider: string | null
+  noAnswerAt: string | null
   conversation: { takenOverByHuman: boolean } | null
   createdAt: string
   updatedAt: string
@@ -74,6 +76,10 @@ export function Orders() {
   const [search, setSearch] = useState('')
   const [statusFilters, setStatusFilters] = useState<string[]>([])
   const [dateRange, setDateRange] = useState<string | null>(null)
+  // The home page links here with ?noAnswer=true.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const noAnswer = searchParams.get('noAnswer') === 'true'
+  const toggleNoAnswer = () => setSearchParams(noAnswer ? {} : { noAnswer: 'true' })
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set())
@@ -91,6 +97,7 @@ export function Orders() {
         if (statusFilters.length > 0) params.set('status', statusFilters.join(','))
         if (search) params.set('search', search)
         if (dateRange) params.set('dateRange', dateRange)
+        if (noAnswer) params.set('noAnswer', 'true')
         const res = await api.get<{ ids: string[] }>(`/orders/ids?${params}`)
         setSelectedOrders(new Set(res.ids))
       } catch {
@@ -221,6 +228,7 @@ export function Orders() {
       if (statusFilters.length > 0) params.set('status', statusFilters.join(','))
       if (search) params.set('search', search)
       if (dateRange) params.set('dateRange', dateRange)
+      if (noAnswer) params.set('noAnswer', 'true')
       if (cursor) params.set('cursor', cursor)
       params.set('limit', '20')
 
@@ -244,7 +252,7 @@ export function Orders() {
   useEffect(() => {
     setSelectedOrders(new Set())
     fetchOrders()
-  }, [statusFilters, dateRange])
+  }, [statusFilters, dateRange, noAnswer])
 
   useEffect(() => {
     setSelectedOrders(new Set())
@@ -312,6 +320,16 @@ export function Orders() {
             label={t('filters.status')}
             placeholder={t('filters.allStatuses')}
           />
+          <button
+            type="button"
+            onClick={toggleNoAnswer}
+            aria-pressed={noAnswer}
+            className={`h-10 shrink-0 rounded-md border px-3 text-sm font-medium transition-colors ${
+              noAnswer ? 'border-amber-500 bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400' : 'border-on bg-surface text-on-muted hover:bg-surface-secondary'
+            }`}
+          >
+            {t('filters.noAnswer')}
+          </button>
           <DateRangeFilter value={dateRange} onChange={setDateRange} />
         </div>
       </div>
@@ -389,6 +407,7 @@ export function Orders() {
                       <Badge variant={statusVariant[order.status] || 'neutral'}>
                         {statusLabels[order.status] || order.status}
                       </Badge>
+                      {order.noAnswerAt && order.status === 'PENDING' && <Badge variant="warning" className="ml-1">{t('filters.noAnswer')}</Badge>}
                     </td>
                     <td className="px-4 py-3 text-sm text-on-muted">
                       {new Date(order.createdAt).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
@@ -434,9 +453,12 @@ export function Orders() {
                       <p className="text-sm font-medium text-on">{order.customerName}</p>
                       <p className="text-xs text-on-muted">{order.customerPhone}</p>
                     </div>
-                    <Badge variant={statusVariant[order.status] || 'neutral'}>
-                      {statusLabels[order.status] || order.status}
-                    </Badge>
+                    <div className="flex items-center gap-1">
+                      <Badge variant={statusVariant[order.status] || 'neutral'}>
+                        {statusLabels[order.status] || order.status}
+                      </Badge>
+                      {order.noAnswerAt && order.status === 'PENDING' && <Badge variant="warning">{t('filters.noAnswer')}</Badge>}
+                    </div>
                   </div>
                   <p className="text-sm text-on-secondary truncate">{order.productName} x{order.quantity}</p>
                   <div className="flex items-center justify-between mt-2">

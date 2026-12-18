@@ -24,7 +24,7 @@ from turn.core.session import Session
 from turn.core.shop_settings import ShopSettings, reply_language
 from turn.core.transition import (
     READ_EFFECTS, CancelOrder, CancelResult, CommuneRejected, ConfirmOrder, ConfirmResult, CreateOrder, Escalate, EscalationReason,
-    CalculateShipping, Event, HandbackReceived, ModifyOrder, ModifyResult, OrderCreated, OrderLocked, OrderMade, OrderRead, ProductGone,
+    CalculateShipping, Event, FollowUpDue, HandbackReceived, ModifyOrder, ModifyResult, OrderCreated, OrderLocked, OrderMade, OrderRead, ProductGone,
     ReadOrder, Say, SearchProducts, SearchResult, ShippingFound, ToolCall, TurnFailed, transition,
 )
 from turn.core.understood import Language, Understood
@@ -109,9 +109,6 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
     ):
         try:
             first = _first_event(turn, before, deps, budget)
-        except NotImplementedError:
-            # A trigger without rules is a bug, not a failed Turn: the customer must not get "one moment".
-            raise
         except Exception:
             # Every model failed, or the budget ran out. Provider errors have many types.
             logger.warning("LLM 1 failed for conversation=%s", turn.conversation_id, exc_info=True)
@@ -152,7 +149,7 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
         case Trigger.HANDBACK:
             return HandbackReceived()
         case Trigger.FOLLOW_UP:
-            raise NotImplementedError(f"no rules for trigger {turn.trigger} yet")
+            return FollowUpDue()
         case _:
             assert_never(turn.trigger)
 

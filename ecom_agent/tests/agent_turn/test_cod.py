@@ -5,7 +5,7 @@ import pytest
 from turn.core.session import ConfirmCodOrder, State
 from turn.core.understood import CartOp
 from turn.infra.back import BackTools
-from turn.run import Trigger, run_turn
+from turn.run import run_turn
 
 from .helpers import customer_says, order_created, phrases, understands
 
@@ -184,13 +184,3 @@ def test_a_failed_confirm_keeps_the_question_open(make_deps, shop, store):
     assert out.reply == "Un instant, je reviens vers vous."
     session = store.load("c1")
     assert (session.state, session.open_question) == (State.COD_PENDING, ConfirmCodOrder())
-
-
-@pytest.mark.parametrize("trigger", [Trigger.FOLLOW_UP])
-def test_a_trigger_without_rules_is_an_error_not_a_failed_turn(make_deps, store, trigger):
-    turn = replace(order_created(), trigger=trigger)
-
-    with pytest.raises(NotImplementedError):
-        run_turn(turn, make_deps(understands(), phrases("...")))
-
-    assert store.load("c1").failed_turns == 0

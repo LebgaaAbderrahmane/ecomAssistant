@@ -271,9 +271,17 @@ def test_a_handback_whose_read_fails_answers_unavailable_so_back_sends_it_again(
     assert deps.store.load("c1") == Session(conversation_id="c1")
 
 
-@pytest.mark.parametrize(
-    ("trigger", "name"), [("TRIGGER_FOLLOW_UP", "TRIGGER_FOLLOW_UP"), (99, "99")], ids=["follow-up", "unknown"]
-)
+def test_a_follow_up_with_nothing_waiting_runs_a_turn_and_sends_nothing(shop):
+    llm1 = understands(search="Nike")
+    deps = make_deps(shop, llm1)
+
+    response = server.AgentService(deps).ProcessMessage(event("TRIGGER_FOLLOW_UP"), FakeContext())
+
+    assert response == Response()
+    assert llm1.prompts == []
+
+
+@pytest.mark.parametrize(("trigger", "name"), [(99, "99")], ids=["unknown"])
 def test_a_trigger_without_rules_runs_no_turn(shop, caplog, trigger, name):
     # 99: a newer back may send a trigger these stubs do not know.
     llm1 = understands(search="Nike")

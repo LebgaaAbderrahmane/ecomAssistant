@@ -79,7 +79,7 @@ model AgentConfig {
   defaultLanguage      String   @default("auto")
   tone                 String   @default("friendly")
   followUpDelays       Json
-  maxFollowUps         Int      @default(3)
+  followUpsEnabled     Boolean  @default(true)
   deliveryProvider     String?
   isActive             Boolean  @default(false)
   templates            Json?
@@ -156,6 +156,8 @@ model Order {
   status           OrderStatus @default(PENDING)
   trackingNumber   String?
   deliveryProvider String?
+  // Set when the last Follow-up got no answer. Cleared when the customer writes again.
+  noAnswerAt       DateTime?
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
   merchant     Merchant      @relation(fields: [merchantId], references: [id], onDelete: Cascade)
@@ -166,6 +168,7 @@ model Order {
   @@unique([merchantId, platformOrderId])
   @@index([merchantId])
   @@index([customerId])
+  @@index([merchantId, noAnswerAt])
 }
 
 model Conversation {
@@ -180,7 +183,8 @@ model Conversation {
   status           ConversationStatus  @default(ACTIVE)
   language         String              @default("auto")
   memory           Json?
-  followUpStep     Int                 @default(0)
+  followUpPlannedAt DateTime?
+  followUpsSent    Int                 @default(0)
   takenOverByHuman Boolean             @default(false)
   lastMessageAt    DateTime?
   lastReadMessageAt DateTime?

@@ -1,5 +1,6 @@
 import prisma from "../../config/db.config";
 import { enqueueMessageJob } from "../../queues/message.queue";
+import { clearNoAnswer } from '../orders/noAnswer';
 import { FakeMessageInput } from '../../validators/messages.validator';
 
 export const ingestFakeMessage = async (input: FakeMessageInput) => {
@@ -28,6 +29,7 @@ export const ingestFakeMessage = async (input: FakeMessageInput) => {
     },
   });
 
+  await clearNoAnswer(conversation.id);
   await enqueueMessageJob(message.id);
 
   return { messageId: message.id, conversationId: conversation.id };

@@ -5,7 +5,7 @@
     "ordersThisMonth": "Orders this month",
     "confirmationRate": "Confirmation rate",
     "avgDelay": "Average delay",
-    "pendingFollowUps": "Pending follow-ups"
+    "noAnswer": "No answer"
   },
   "chart": {
     "title": "Confirmations vs Cancellations",

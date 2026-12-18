@@ -252,6 +252,12 @@ _TEXT: dict[str, dict[Language, str]] = {
         "french": "D'accord, on laisse la commande. Si vous voulez autre chose, je suis là.",
         "arabic": "حسنًا، أوقفنا الطلب. إذا أردت شيئًا آخر فأنا هنا.",
     },
+    "still_there": {
+        "derdja_latin": "Mazal m3ana?",
+        "derdja_arabic": "مازال معانا؟",
+        "french": "Vous êtes toujours là ?",
+        "arabic": "هل ما زلت معنا؟",
+    },
     "one_moment": {
         "derdja_latin": "Lahda bark, nwelilek.",
         "derdja_arabic": "لحظة برك، نولّيلك.",

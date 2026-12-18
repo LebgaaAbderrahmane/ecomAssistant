@@ -108,10 +108,8 @@ function AgentConfigTab() {
   const [isActive, setIsActive] = useState(false);
   const [language, setLanguage] = useState("auto");
   const [tone, setTone] = useState("friendly");
-  const [delay1, setDelay1] = useState("2");
-  const [delay2, setDelay2] = useState("24");
-  const [delay3, setDelay3] = useState("48");
-  const [maxFollowUps, setMaxFollowUps] = useState("3");
+  const [followUpsEnabled, setFollowUpsEnabled] = useState(true);
+  const [delays, setDelays] = useState<string[]>(["2", "24", "48"]);
   const [templates, setTemplates] = useState<Record<string, string>>(DEFAULT_TEMPLATES);
   const [activeTemplate, setActiveTemplate] = useState<string>("orderConfirmation");
   const [escalationThreshold, setEscalationThreshold] = useState("3");
@@ -126,7 +124,7 @@ function AgentConfigTab() {
         defaultLanguage?: string;
         tone?: string;
         followUpDelays?: number[];
-        maxFollowUps?: number;
+        followUpsEnabled?: boolean;
         templates?: Record<string, string>;
         escalationThreshold?: number;
       }>("/agent-config")
@@ -134,12 +132,8 @@ function AgentConfigTab() {
         if (cfg.isActive !== undefined) setIsActive(cfg.isActive);
         if (cfg.defaultLanguage) setLanguage(cfg.defaultLanguage);
         if (cfg.tone) setTone(cfg.tone);
-        if (cfg.followUpDelays?.length === 3) {
-          setDelay1(String(cfg.followUpDelays[0]));
-          setDelay2(String(cfg.followUpDelays[1]));
-          setDelay3(String(cfg.followUpDelays[2]));
-        }
-        if (cfg.maxFollowUps !== undefined) setMaxFollowUps(String(cfg.maxFollowUps));
+        if (cfg.followUpDelays?.length) setDelays(cfg.followUpDelays.map(String));
+        if (cfg.followUpsEnabled !== undefined) setFollowUpsEnabled(cfg.followUpsEnabled);
         if (cfg.templates) setTemplates({ ...DEFAULT_TEMPLATES, ...cfg.templates });
         if (cfg.escalationThreshold !== undefined) setEscalationThreshold(String(cfg.escalationThreshold));
       })
@@ -147,8 +141,10 @@ function AgentConfigTab() {
       .finally(() => setLoading(false));
   }, []);
 
+  const delaysInvalid = followUpsEnabled && delays.some((d) => !Number.isInteger(Number(d)) || Number(d) < 1 || Number(d) > 168);
+
   const handleSave = async () => {
-    if (shopNameTooShort) return;
+    if (shopNameTooShort || delaysInvalid) return;
     setSaving(true);
     try {
       if (typedShopName !== null) {
@@ -159,12 +155,9 @@ function AgentConfigTab() {
         isActive,
         defaultLanguage: language,
         tone,
-        followUpDelays: [
-          parseInt(delay1, 10),
-          parseInt(delay2, 10),
-          parseInt(delay3, 10),
-        ],
-        maxFollowUps: parseInt(maxFollowUps, 10),
+        // Stored times may be bad while the switch is off; the server would refuse them.
+        ...(followUpsEnabled && { followUpDelays: delays.map((d) => Number(d)) }),
+        followUpsEnabled,
         templates,
         escalationThreshold: parseInt(escalationThreshold, 10),
       });
@@ -370,49 +363,65 @@ function AgentConfigTab() {
       <Card>
         <h3 className="text-sm font-semibold text-on mb-3">{t('agent.followUpSettings')}</h3>
         <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-on-secondary mb-2">
-              {t('agent.followUpDelays')}
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="number"
-                value={delay1}
-                onChange={(e) => setDelay1(e.target.value)}
-                className="w-20 h-10 rounded-md border border-on bg-surface text-on px-3 text-sm text-center focus:outline-none focus:ring-2 focus:ring-brand-600"
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium text-on-secondary">{t('agent.followUpsEnabled')}</span>
+            <button
+              onClick={() => setFollowUpsEnabled(!followUpsEnabled)}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-600 focus:ring-offset-2 ${
+                followUpsEnabled ? "bg-brand-600" : "bg-gray-300"
+              }`}
+              role="switch"
+              aria-checked={followUpsEnabled}
+              aria-label={t('agent.followUpsEnabled')}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                  followUpsEnabled ? "translate-x-5" : "translate-x-0"
+                }`}
               />
-              <span className="text-sm text-on-muted">{t('agent.hours')}</span>
-              <span className="text-on-faint text-lg">→</span>
-              <input
-                type="number"
-                value={delay2}
-                onChange={(e) => setDelay2(e.target.value)}
-                className="w-20 h-10 rounded-md border border-on bg-surface text-on px-3 text-sm text-center focus:outline-none focus:ring-2 focus:ring-brand-600"
-              />
-              <span className="text-sm text-on-muted">{t('agent.hours')}</span>
-              <span className="text-on-faint text-lg">→</span>
-              <input
-                type="number"
-                value={delay3}
-                onChange={(e) => setDelay3(e.target.value)}
-                className="w-20 h-10 rounded-md border border-on bg-surface text-on px-3 text-sm text-center focus:outline-none focus:ring-2 focus:ring-brand-600"
-              />
-              <span className="text-sm text-on-muted">{t('agent.hours')}</span>
+            </button>
+          </div>
+          {followUpsEnabled && (
+            <div>
+              <label className="block text-sm font-medium text-on-secondary mb-2">
+                {t('agent.followUpDelays')}
+              </label>
+              <div className="space-y-2">
+                {delays.map((d, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="1"
+                      max="168"
+                      value={d}
+                      onChange={(e) => setDelays(delays.map((x, j) => (j === i ? e.target.value : x)))}
+                      className="w-20 h-10 rounded-md border border-on bg-surface text-on px-3 text-sm text-center focus:outline-none focus:ring-2 focus:ring-brand-600"
+                    />
+                    <span className="text-sm text-on-muted">{t('agent.hours')}</span>
+                    {delays.length > 1 && (
+                      <button
+                        onClick={() => setDelays(delays.filter((_, j) => j !== i))}
+                        className="text-sm text-on-muted hover:text-on"
+                      >
+                        {t('agent.removeDelay')}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {delays.length < 5 && (
+                <button
+                  onClick={() => setDelays([...delays, "24"])}
+                  className="mt-2 text-sm text-brand-600 hover:text-brand-700 font-medium"
+                >
+                  {t('agent.addDelay')}
+                </button>
+              )}
+              <p className={`mt-2 text-xs ${delaysInvalid ? "text-red-600" : "text-on-muted"}`}>
+                {t('agent.delaysHint')}
+              </p>
             </div>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-on-secondary mb-1.5">
-              {t('agent.maxFollowUps')}
-            </label>
-            <input
-              type="number"
-              min="1"
-              max="10"
-              value={maxFollowUps}
-              onChange={(e) => setMaxFollowUps(e.target.value)}
-              className="w-20 h-10 rounded-md border border-on bg-surface text-on px-3 text-sm text-center focus:outline-none focus:ring-2 focus:ring-brand-600"
-            />
-          </div>
+          )}
         </div>
       </Card>
 
