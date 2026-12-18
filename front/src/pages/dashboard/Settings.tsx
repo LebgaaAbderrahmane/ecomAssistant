@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Loader2,
   AlertTriangle,
@@ -14,7 +14,12 @@ import {
   Unplug,
   Info,
   Trash2,
+  Bot,
+  Store,
+  MapPin,
+  type LucideIcon,
 } from "lucide-react";
+import { cn } from "../../lib/cn.js";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/Button.js";
 import { Badge } from "../../components/ui/Badge.js";
@@ -1410,6 +1415,14 @@ export function Settings() {
   const validTabs: SettingsTab[] = ["agent", "store", "whatsapp", "wilaya", "delivery"];
   const activeTab = urlTab && validTabs.includes(urlTab) ? urlTab : "agent";
 
+  const tabItems: Array<{ id: SettingsTab; labelKey: string; icon: LucideIcon }> = [
+    { id: "agent", labelKey: "tabs.agent", icon: Bot },
+    { id: "store", labelKey: "tabs.store", icon: Store },
+    { id: "whatsapp", labelKey: "tabs.whatsapp", icon: Phone },
+    { id: "wilaya", labelKey: "tabs.wilaya", icon: MapPin },
+    { id: "delivery", labelKey: "tabs.delivery", icon: Truck },
+  ];
+
   const content: Record<SettingsTab, React.ReactNode> = {
     agent: <AgentConfigTab />,
     store: <StoreConnectionTab />,
@@ -1419,8 +1432,40 @@ export function Settings() {
   };
 
   return (
-    <Page title={t(`tabs.${activeTab}`)}>
-      {content[activeTab]}
+    <Page title={t('title')} description={t('subtitle')}>
+      <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-6">
+        <aside className="min-w-0 lg:sticky lg:top-0 lg:self-start">
+          <nav
+            aria-label={t('sectionNavLabel')}
+            className="scrollbar-thin flex gap-1 overflow-x-auto rounded-card border border-line bg-surface-sunken p-1 lg:flex-col lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0"
+          >
+            {tabItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <Link
+                  key={item.id}
+                  to={`/dashboard/settings?tab=${item.id}`}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex h-10 shrink-0 items-center gap-2.5 rounded-btn px-3 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
+                    active
+                      ? "bg-brand-soft font-semibold text-brand-700 shadow-sm dark:text-brand-300"
+                      : "text-ink-muted hover:bg-surface-sunken hover:text-ink lg:hover:bg-surface-sunken",
+                  )}
+                >
+                  <Icon className="size-4 shrink-0" aria-hidden />
+                  <span>{t(item.labelKey)}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        </aside>
+
+        <section className="min-w-0" aria-label={t(`tabs.${activeTab}`)}>
+          {content[activeTab]}
+        </section>
+      </div>
     </Page>
   );
 }

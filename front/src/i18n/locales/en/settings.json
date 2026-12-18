@@ -142,5 +142,6 @@
   "wilaya": {
     "description": "Set delivery fees per wilaya.",
     "title": "Delivery pricing table by wilaya (to be implemented)"
-  }
+  },
+  "sectionNavLabel": "Settings sections"
 }

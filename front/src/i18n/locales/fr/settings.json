@@ -142,5 +142,6 @@
   "wilaya": {
     "description": "Définissez les frais de livraison par wilaya.",
     "title": "Tableau des frais de livraison par wilaya (à implémenter)"
-  }
+  },
+  "sectionNavLabel": "Sections des paramètres"
 }
