@@ -31,6 +31,13 @@
   --sidebar-foreground: 36 50 69;
   --sidebar-accent: 228 241 235;
 
+  --chart-received: 91 122 158;
+  --chart-confirmed: 15 110 86;
+  --chart-pending: 197 138 43;
+  --chart-shipped: 91 122 158;
+  --chart-delivered: 14 116 144;
+  --chart-cancelled: 180 35 24;
+
   --shadow-pop: 0 4px 12px rgb(16 32 27 / 0.08);
   --shadow-drawer: 0 12px 40px rgb(16 32 27 / 0.16);
 
@@ -95,6 +102,13 @@ html.dark {
   --sidebar: 26 42 58;
   --sidebar-foreground: 242 248 252;
   --sidebar-accent: 36 54 69;
+
+  --chart-received: 147 180 210;
+  --chart-confirmed: 63 181 138;
+  --chart-pending: 224 177 92;
+  --chart-shipped: 96 165 250;
+  --chart-delivered: 45 212 191;
+  --chart-cancelled: 255 194 178;
 
   --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.35);
   --shadow-drawer: 0 16px 48px rgb(0 0 0 / 0.5);

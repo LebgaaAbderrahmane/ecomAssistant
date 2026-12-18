@@ -1,11 +1,11 @@
-import { NavLink, useNavigate } from 'react-router-dom'
-import { LogOut, User, Settings } from 'lucide-react'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { ChevronRight, ChevronUp, CreditCard, LogOut, User, Settings } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../lib/auth.js'
 import { useNotifications } from '../../lib/notifications.js'
+import { useBillingSummary } from '../../api/queries.js'
 import { useSidebar } from '../../lib/sidebar.js'
 import { cn } from '../../lib/cn.js'
-import { IconButton } from '../primitives/Button.js'
 import {
   Dialog,
   DialogContent,
@@ -116,7 +116,38 @@ function NavGroups({
   )
 }
 
-function Account({ collapsed }: { collapsed: boolean }) {
+function PlanLink({ onNavigate }: { onNavigate?: () => void }) {
+  const { t } = useTranslation('layout')
+  const { t: tb } = useTranslation('billing')
+  const query = useBillingSummary()
+  const subscription = query.data?.subscription
+  if (!subscription) return null
+  let label = t('sidebar.billing')
+  if (subscription.status === 'trialing') {
+    label = tb('sidebar.trial', { days: subscription.trialDaysLeft })
+  } else if (subscription.status === 'active' && subscription.planName) {
+    label = tb('sidebar.plan', { plan: subscription.planName })
+  } else if (subscription.status === 'past_due') {
+    label = tb('sidebar.pastDue')
+  } else if (subscription.status === 'expired') {
+    label = tb('sidebar.expired')
+  } else if (subscription.status === 'canceled') {
+    label = tb('sidebar.canceled')
+  }
+  return (
+    <Link
+      to="/dashboard/billing"
+      onClick={onNavigate}
+      className="flex h-9 items-center gap-2 rounded-btn px-2 text-xs font-medium text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+    >
+      <CreditCard className="size-4 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <ChevronRight className="size-3.5 shrink-0 rtl:rotate-180" aria-hidden />
+    </Link>
+  )
+}
+
+function Account({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const { user, logout } = useAuth()
   const { t } = useTranslation('layout')
   const navigate = useNavigate()
@@ -129,6 +160,32 @@ function Account({ collapsed }: { collapsed: boolean }) {
     logout()
     navigate('/login')
   }
+
+  const go = (path: string) => {
+    onNavigate?.()
+    navigate(path)
+  }
+
+  const menuItems = (
+    <>
+      <DropdownMenuItem onSelect={() => go('/dashboard/billing')}>
+        <CreditCard className="size-4" aria-hidden />
+        {t('topbar.billing')}
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => go('/dashboard/settings/account')}>
+        <User className="size-4" aria-hidden />
+        {t('topbar.myProfile')}
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => go('/dashboard/settings/account')}>
+        <Settings className="size-4" aria-hidden />
+        {t('topbar.settings')}
+      </DropdownMenuItem>
+      <DropdownMenuItem danger onSelect={handleLogout}>
+        <LogOut className="size-4" aria-hidden />
+        {t('topbar.logout')}
+      </DropdownMenuItem>
+    </>
+  )
 
   if (collapsed) {
     return (
@@ -144,19 +201,8 @@ function Account({ collapsed }: { collapsed: boolean }) {
               {initial}
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuItem onSelect={() => navigate('/dashboard/settings?tab=account')}>
-              <Settings className="size-4" aria-hidden />
-              {t('topbar.settings')}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => navigate('/dashboard/profile')}>
-              <User className="size-4" aria-hidden />
-              {t('topbar.myProfile')}
-            </DropdownMenuItem>
-            <DropdownMenuItem danger onSelect={handleLogout}>
-              <LogOut className="size-4" aria-hidden />
-              {t('topbar.logout')}
-            </DropdownMenuItem>
+          <DropdownMenuContent align="start" side="right">
+            {menuItems}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -164,28 +210,30 @@ function Account({ collapsed }: { collapsed: boolean }) {
   }
 
   return (
-    <div className="border-t border-line px-4 pb-3 pt-3">
-      <div className="rounded-[10px] bg-surface px-3 py-2.5 dark:bg-surface-sunken">
-        <div className="flex items-center gap-2">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-sm font-bold text-brand-700 dark:text-brand-300">
-            {initial}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-ink">{displayName}</p>
-            <p className="truncate text-[11px] text-ink-faint" dir="ltr">
-              {user.email}
-            </p>
-          </div>
-          <IconButton
-            aria-label={t('topbar.logout')}
-            title={t('topbar.logout')}
-            size="icon-sm"
-            onClick={handleLogout}
+    <div className="space-y-2 border-t border-line px-4 pb-3 pt-3">
+      <PlanLink onNavigate={onNavigate} />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 rounded-[10px] bg-surface px-3 py-2.5 text-start transition-colors hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:bg-surface-sunken"
           >
-            <LogOut aria-hidden />
-          </IconButton>
-        </div>
-      </div>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-sm font-bold text-brand-700 dark:text-brand-300">
+              {initial}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-ink">{displayName}</span>
+              <span className="block truncate text-[11px] text-ink-faint" dir="ltr">
+                {user.email}
+              </span>
+            </span>
+            <ChevronUp className="size-4 shrink-0 text-ink-faint" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" side="top" className="min-w-52">
+          {menuItems}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   )
 }
@@ -205,7 +253,7 @@ function SidebarBody({
         <NavGroups collapsed={collapsed} unreadCount={unreadCount} onNavigate={onNavigate} />
       </div>
       <div className="shrink-0">
-        <Account collapsed={collapsed} />
+        <Account collapsed={collapsed} onNavigate={onNavigate} />
       </div>
     </>
   )
@@ -213,9 +261,11 @@ function SidebarBody({
 
 export function Sidebar() {
   const { collapsed, mobileOpen, closeMobile } = useSidebar()
+  const { t } = useTranslation('layout')
   return (
     <>
       <aside
+        aria-label={t('sidebar.menu')}
         className={cn(
           'hidden h-full shrink-0 flex-col bg-canvas transition-[width] duration-200 lg:flex',
           collapsed ? 'w-[80px]' : 'w-[220px]',

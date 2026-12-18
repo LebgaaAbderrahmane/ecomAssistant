@@ -37,7 +37,6 @@ export type OrderStatus =
   | 'PENDING'
   | 'CONFIRMED'
   | 'CANCELLED'
-  | 'PROCESSING'
   | 'SHIPPED'
   | 'DELIVERED'
 
@@ -112,6 +111,26 @@ export interface WhatsAppSessionStatus {
   hasSession?: boolean
 }
 
+export interface WhatsAppQrResponse {
+  qrBase64?: string
+  connected?: boolean
+  pending?: boolean
+  status?: string
+}
+
+export type OnboardingNextStep = 'store' | 'whatsapp' | 'agent' | 'activate'
+
+export interface OnboardingStatus {
+  steps: {
+    store: { done: boolean }
+    whatsapp: { done: boolean; status: string; hasSession: boolean }
+    agent: { done: boolean; isActive: boolean }
+    catalog: { done: boolean; productsCount: number }
+  }
+  nextStep: OnboardingNextStep
+  complete: boolean
+}
+
 export interface DeliveryStatus {
   connected: boolean
   provider: string | null
@@ -127,6 +146,18 @@ export interface DashboardAttentionItem {
   href: string
 }
 
+export interface DashboardOrderTrendPoint {
+  date: string
+  created: number
+  confirmed: number
+  cancelled: number
+}
+
+export interface DashboardStatusCount {
+  status: OrderStatus
+  count: number
+}
+
 export interface DashboardSummary {
   attention: DashboardAttentionItem[]
   pulse: {
@@ -135,5 +166,150 @@ export interface DashboardSummary {
     escalations: number | null
     medianResponseSeconds: number | null
   }
+  charts: {
+    orderTrend: DashboardOrderTrendPoint[]
+    statusBreakdown: DashboardStatusCount[]
+  }
   recentOrders: Order[]
+}
+
+export interface BulkMutationResult {
+  count: number
+}
+
+export interface DeliveryProviderInfo {
+  key: string
+  connected: boolean
+  available: boolean
+}
+
+export interface InboxCustomer {
+  id: string
+  name: string | null
+  phone: string
+  blocked: boolean
+  wilaya: string | null
+  commune: string | null
+  language: string | null
+  createdAt: string
+}
+
+export interface InboxMessage {
+  id: string
+  conversationId: string
+  content: string
+  text: string
+  contentType: string
+  messageType: string
+  mediaUrl: string | null
+  mimeType: string | null
+  direction: 'IN' | 'OUT'
+  sender: 'CUSTOMER' | 'AI' | 'MERCHANT'
+  role: string
+  deliveryStatus: 'queued' | 'sent' | 'failed' | null
+  deliveryError: string | null
+  whatsappMessageId: string | null
+  createdAt: string
+}
+
+export interface InboxOrderContext {
+  id: string
+  platformOrderId: string
+  productName: string
+  quantity: number
+  totalAmount: number
+  deliveryCost: number
+  status: OrderStatus
+  wilaya: string
+  commune: string
+  address: string | null
+  trackingNumber: string | null
+  createdAt: string
+}
+
+export interface ConversationSummary {
+  id: string
+  status: 'ACTIVE' | 'RESOLVED'
+  owner: 'AI' | 'HUMAN'
+  takenOverByHuman: boolean
+  escalatedAt: string | null
+  escalationReason: string | null
+  lastMessageAt: string | null
+  lastReadMessageAt: string | null
+  currentOrderId: string | null
+  createdAt: string
+  customer: InboxCustomer
+  currentOrder?: { id: string; platformOrderId: string; status: OrderStatus } | null
+  lastMessage: InboxMessage | null
+  unreadCount: number
+}
+
+export interface ConversationContext {
+  currentOrder: InboxOrderContext | null
+  recentOrders: InboxOrderContext[]
+  productsDiscussed: string[]
+  escalationReason: string | null
+  escalatedAt: string | null
+  currentProduct: {
+    id: string
+    name: string
+    price: number
+    currency: string
+    stockStatus: string
+  } | null
+}
+
+export interface ConversationDetail {
+  conversation: ConversationSummary
+  customer: InboxCustomer
+  context: ConversationContext
+  messages: InboxMessage[]
+}
+
+export interface BillingPlan {
+  key: string
+  name: string
+  amount: number
+  currency: string
+  interval: 'monthly' | string
+  recommended: boolean
+  limits: {
+    ordersPerMonth: number | null
+    conversationsPerMonth: number | null
+  }
+  features: string[]
+}
+
+export type BillingStatus = 'trialing' | 'active' | 'past_due' | 'expired' | 'canceled'
+
+export interface BillingSummary {
+  plans: BillingPlan[]
+  subscription: {
+    status: BillingStatus
+    planKey: string | null
+    planName: string | null
+    pendingPlanKey: string | null
+    trialEndsAt: string
+    trialDaysLeft: number
+    currentPeriodStart: string | null
+    currentPeriodEnd: string | null
+  }
+  usage: {
+    periodStart: string
+    periodEnd: string
+    orders: number
+    conversations: number
+    messages: number
+  }
+  invoices: Array<{
+    id: string
+    number: string
+    planKey: string
+    planName: string
+    amount: number
+    currency: string
+    status: string
+    issuedAt: string
+    paidAt: string | null
+  }>
 }

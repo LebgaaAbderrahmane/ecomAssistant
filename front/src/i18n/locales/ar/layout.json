@@ -16,9 +16,7 @@
     "settingsWilaya": "الولايات",
     "settingsDelivery": "التوصيل",
     "billing": "الفوترة",
-    "planGrowth": "خطة النمو",
-    "expiresAt": "تنتهي في 11 يوليو 2026",
-    "manageSubscription": "إدارة الاشتراك"
+    "inbox": "صندوق الوارد"
   },
   "topbar": {
     "theme": "المظهر",
@@ -34,7 +32,13 @@
     "settings": "الإعدادات",
     "billing": "الفوترة",
     "logout": "تسجيل الخروج",
-    "mySpace": "مساحتي"
+    "mySpace": "مساحتي",
+    "language": "اللغة",
+    "languages": {
+      "fr": "Français",
+      "en": "English",
+      "ar": "العربية"
+    }
   },
   "nav": {
     "main": "القائمة الرئيسية",

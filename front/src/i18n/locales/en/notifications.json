@@ -7,5 +7,9 @@
     "unread": "Unread"
   },
   "empty": "No notifications",
-  "view": "View"
+  "view": "View",
+  "emptyUnread": "No unread notifications",
+  "allRead": "All notifications marked as read",
+  "end": "All notifications loaded",
+  "markReadError": "Could not mark the notification as read"
 }

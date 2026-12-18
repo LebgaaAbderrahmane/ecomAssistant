@@ -17,17 +17,34 @@
     "stockQty": "Quantité",
     "category": "Catégorie",
     "variants": "Variantes",
-    "agent": "Agent"
+    "agent": "Agent",
+    "actions": "Actions",
+    "phone": "Téléphone",
+    "status": "Statut"
   },
   "actions": {
     "viewOnShopify": "Voir sur Shopify",
     "enableAgent": "Activer agent",
-    "disableAgent": "Désactiver agent"
+    "disableAgent": "Désactiver agent",
+    "menu": "Actions",
+    "selectProduct": "Sélectionner {{name}}"
   },
   "agentDisabled": "Agent désactivé",
   "toast": {
     "agentEnabled": "Agent activé pour {{count}} produit(s)",
     "agentDisabled": "Agent désactivé pour {{count}} produit(s)",
     "synced": "Catalogue mis à jour"
-  }
+  },
+  "emptyDescription": "Les produits synchronisés apparaîtront ici.",
+  "paginationEnd": "Tous les produits sont chargés ({{total}}).",
+  "confirm": {
+    "disableTitle": "Désactiver l'agent pour {{count}} produit(s) ?",
+    "enableTitle": "Activer l'agent pour {{count}} produit(s) ?",
+    "disableDescription": "L'agent ne répondra plus aux questions sur ces produits.",
+    "enableDescription": "L'agent pourra de nouveau répondre aux questions sur ces produits."
+  },
+  "drawer": {
+    "description": "Détails du produit et actions"
+  },
+  "agentEnabled": "Agent activé"
 }

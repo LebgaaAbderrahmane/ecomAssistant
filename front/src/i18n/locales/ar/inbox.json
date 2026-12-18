@@ -1,0 +1,104 @@
+{
+  "title": "صندوق الوارد",
+  "subtitle": "اقرأ محادثات العملاء وتولَّ الرد عليها.",
+  "list": {
+    "searchLabel": "البحث في المحادثات",
+    "searchPlaceholder": "الاسم أو الهاتف أو الرسالة...",
+    "filter": "تصفية",
+    "filterAll": "الكل",
+    "filterNeedsHuman": "بحاجة إلى تدخل",
+    "filterEscalated": "مصعّدة",
+    "filterMine": "تولّيتها",
+    "countTotal": "المجموع: {{count}}",
+    "empty": "لا توجد محادثات",
+    "emptyFiltered": "لا توجد محادثات تطابق هذه المرشحات",
+    "loadError": "تعذر تحميل المحادثات",
+    "unknownCustomer": "عميل غير معروف",
+    "noMessage": "لا توجد رسائل بعد",
+    "escalated": "مصعّدة",
+    "end": "نهاية القائمة"
+  },
+  "owner": {
+    "human": "إنسان",
+    "ai": "الوكيل"
+  },
+  "status": {
+    "active": "نشطة",
+    "resolved": "محلولة"
+  },
+  "thread": {
+    "placeholderTitle": "اختر محادثة",
+    "placeholderDescription": "اختر محادثة من القائمة لقراءة السجل والرد.",
+    "back": "العودة إلى المحادثات",
+    "context": "السياق",
+    "takeOver": "تولّي المحادثة",
+    "handBack": "إعادتها إلى الوكيل",
+    "markUnread": "تحديد كغير مقروءة",
+    "loadError": "تعذر تحميل المحادثة",
+    "noMessages": "لا توجد رسائل في هذه المحادثة.",
+    "escalatedBanner": "تم تصعيد المحادثة",
+    "escalatedFallback": "يحتاج هذه المحادثة إلى تدخل بشري."
+  },
+  "sender": {
+    "customer": "العميل",
+    "ai": "الوكيل",
+    "merchant": "أنت",
+    "system": "النظام"
+  },
+  "delivery": {
+    "queued": "في الانتظار",
+    "sent": "تم الإرسال",
+    "failed": "فشل"
+  },
+  "message": {
+    "imageAlt": "صورة مرسلة",
+    "audioLabel": "رسالة صوتية",
+    "transcript": "النص",
+    "download": "تحميل الملف",
+    "retry": "إعادة المحاولة",
+    "failedHint": "تعذر إرسال هذه الرسالة."
+  },
+  "composer": {
+    "placeholder": "اكتب رسالة...",
+    "send": "إرسال",
+    "sendHint": "Ctrl/⌘ + Enter للإرسال",
+    "disconnected": "واتساب غير متصل. أعد ربطه من الإعدادات للرد.",
+    "takeOverFirst": "تولَّ المحادثة للرد.",
+    "quickRepliesLabel": "ردود سريعة",
+    "quickThanks": "شكراً على رسالتك!",
+    "quickChecking": "سأتحقق من ذلك وأعود إليك.",
+    "quickOrder": "سأرسل لك تفاصيل طلبك."
+  },
+  "context": {
+    "title": "السياق",
+    "customer": "العميل",
+    "phone": "الهاتف",
+    "location": "الموقع",
+    "language": "اللغة",
+    "blocked": "عميل محظور",
+    "currentOrder": "الطلب الحالي",
+    "noCurrentOrder": "لا يوجد طلب حالي",
+    "viewOrder": "عرض الطلب",
+    "recentOrders": "الطلبات الأخيرة",
+    "noOrders": "لا توجد طلبات",
+    "products": "المنتجات المطروحة",
+    "noProducts": "لا توجد منتجات",
+    "escalation": "التصعيد",
+    "escalationFallback": "يحتاج هذه المحادثة إلى تدخل بشري."
+  },
+  "dialogs": {
+    "takeOverTitle": "تولي هذه المحادثة؟",
+    "takeOverDesc": "سيتوقف وكيل الذكاء الاصطناعي عن الرد فوراً. يمكنك الرد على العميل يدوياً.",
+    "handBackTitle": "إعادة المحادثة إلى وكيل الذكاء الاصطناعي؟",
+    "handBackDesc": "سيستأنف الوكيل المحادثة عند رسالة العميل التالية."
+  },
+  "toasts": {
+    "takenOver": "تم تولي المحادثة",
+    "handedBack": "تمت إعادة المحادثة إلى الوكيل",
+    "actionError": "تعذر تنفيذ الإجراء",
+    "sendFailed": "تعذر إرسال الرسالة. يمكنك إعادة المحاولة.",
+    "sendError": "تعذر إرسال الرسالة",
+    "retryError": "تعذرت إعادة محاولة إرسال الرسالة",
+    "markedUnread": "تم تحديد المحادثة كغير مقروءة"
+  }
+}

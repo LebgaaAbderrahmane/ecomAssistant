@@ -12,17 +12,34 @@
     "confirmed": "Confirmées",
     "cancelled": "Annulées",
     "total": "Total",
-    "since": "Client depuis"
+    "since": "Client depuis",
+    "actions": "Actions",
+    "phone": "Téléphone",
+    "status": "Statut"
   },
   "actions": {
     "viewOrders": "Voir commandes",
     "block": "Bloquer",
-    "unblock": "Débloquer"
+    "unblock": "Débloquer",
+    "menu": "Actions",
+    "selectCustomer": "Sélectionner {{name}}"
   },
   "blocked": "Bloqué",
   "toast": {
     "blocked": "{{count}} client(s) bloqué(s)",
     "unblocked": "{{count}} client(s) débloqué(s)",
     "newOrder": "Nouvelle commande reçue"
-  }
+  },
+  "emptyDescription": "Les clients apparaîtront ici après leur première commande.",
+  "paginationEnd": "Tous les clients sont chargés ({{total}}).",
+  "confirm": {
+    "blockTitle": "Bloquer {{count}} client(s) ?",
+    "unblockTitle": "Débloquer {{count}} client(s) ?",
+    "blockDescription": "Les clients bloqués ne recevront plus de réponses de l'agent.",
+    "unblockDescription": "Les clients débloqués pourront de nouveau recevoir les réponses de l'agent."
+  },
+  "drawer": {
+    "description": "Informations et actions du client"
+  },
+  "active": "Actif"
 }

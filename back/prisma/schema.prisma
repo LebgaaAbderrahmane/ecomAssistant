@@ -14,6 +14,7 @@ model Merchant {
   passwordHash               String    @default("")
   name                       String
   shopName                   String
+  preferredLanguage          String    @default("fr")
   googleId                   String?
   createdAt                  DateTime  @default(now())
   updatedAt                  DateTime  @updatedAt
@@ -31,6 +32,45 @@ model Merchant {
   whatsAppSession  WhatsAppSession?
   notifications    Notification[]
   deliveryConfig   DeliveryProviderConfig?
+  subscription     Subscription?
+  invoices         Invoice[]
+}
+
+model Subscription {
+  id                  String    @id @default(cuid())
+  merchantId          String    @unique
+  status              String    @default("trialing")
+  planKey             String?
+  pendingPlanKey      String?
+  trialEndsAt         DateTime
+  currentPeriodStart  DateTime?
+  currentPeriodEnd    DateTime?
+  providerCheckoutId  String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  invoices Invoice[]
+}
+
+model Invoice {
+  id                String    @id @default(cuid())
+  merchantId        String
+  subscriptionId    String?
+  number            String    @unique
+  provider          String    @default("chargily")
+  providerInvoiceId String?   @unique
+  planKey           String
+  amount            Float
+  currency          String    @default("DZD")
+  status            String    @default("paid")
+  issuedAt          DateTime  @default(now())
+  paidAt            DateTime?
+
+  merchant     Merchant      @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@index([merchantId])
 }
 
 model StoreConnection {
@@ -189,6 +229,7 @@ model Conversation {
   lastMessageAt    DateTime?
   lastReadMessageAt DateTime?
   escalatedAt      DateTime?
+  escalationReason String?
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
 
@@ -241,7 +282,10 @@ model Message {
   parsedIntents Json?
 
   toolResults Json?
-  
+
+  deliveryStatus String?
+  deliveryError  String?
+
   createdAt DateTime @default(now())
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)

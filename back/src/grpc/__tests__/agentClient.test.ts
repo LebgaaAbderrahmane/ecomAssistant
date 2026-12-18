@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import type * as grpc from '@grpc/grpc-js';
 import type { AgentServiceClient, AgentTrigger } from '../agent.client';
 
+// Unit tests do not need a live Redis; keep the config client lazy.
+process.env.REDIS_AUTO_CONNECT = 'false';
+
 // The client reads the config on import, and the config refuses to load without these.
 for (const key of [
   'DATABASE_URL',
@@ -17,9 +20,6 @@ for (const key of [
   process.env[key] ||= 'test';
 }
 const { agentProcessMessage } = await import('../agent.client');
-const { redis } = await import('../../config/index');
-// The config also starts a Redis client, which would keep the test process alive.
-after(() => redis.destroy());
 
 // The call options agentProcessMessage hands to gRPC for one trigger.
 const callOptions = async (trigger: AgentTrigger) => {

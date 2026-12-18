@@ -9,7 +9,8 @@
     "client": "Customer",
     "lastMessage": "Last message",
     "status": "Status",
-    "since": "Since"
+    "since": "Since",
+    "phone": "Phone"
   },
   "status": {
     "takenOver": "Taken over",
@@ -17,5 +18,25 @@
   },
   "resolve": "Resolve",
   "empty": "No escalations",
-  "emptyDescription": "Conversations requiring your attention will appear here"
+  "emptyDescription": "Conversations requiring your attention will appear here",
+  "paginationEnd": "All escalations loaded ({{total}}).",
+  "columns.actions": "Actions",
+  "filters": {
+    "label": "Filters",
+    "searchLabel": "Search escalations",
+    "searchPlaceholder": "Customer, phone, message...",
+    "status": "Status",
+    "all": "All",
+    "pending": "Pending",
+    "takenOver": "Taken over"
+  },
+  "actions": {
+    "resolveSelected": "Resolve selected",
+    "selectEscalation": "Select {{name}}"
+  },
+  "bulkResolved": "{{count}} escalation(s) resolved",
+  "bulkError": "Some escalations could not be resolved",
+  "drawer": {
+    "description": "Escalation details"
+  }
 }

@@ -1,4 +1,5 @@
 import prisma from '../../config/db.config';
+import { inboxEvents } from '../inbox/inboxEvents';
 
 export interface ReplyServiceDeps {
   conversationFindUnique: (
@@ -56,7 +57,7 @@ const defaultDeps: ReplyServiceDeps = {
  * LID-placeholder phone (phone === waJid digits) is genuinely lid-only — nothing
  * real to send to — so replies fall back to the LID jid as a best effort.
  */
-function resolveDeliveryTarget(customer: {
+export function resolveDeliveryTarget(customer: {
   phone: string | null;
   waJid: string | null;
 } | null): string | null {
@@ -152,6 +153,13 @@ export const deliverAssistantReply = async (
     }
   } catch (err) {
     console.error('[reply] Failed to send reply via WhatsApp:', err);
+  }
+  if (messageIds.length > 0) {
+    inboxEvents.emitMessage({
+      merchantId: conversation.merchantId,
+      conversationId,
+      messageId: messageIds[0],
+    });
   }
   return delivered;
 };

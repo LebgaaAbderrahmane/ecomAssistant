@@ -12,17 +12,34 @@
     "confirmed": "Confirmed",
     "cancelled": "Cancelled",
     "total": "Total",
-    "since": "Customer since"
+    "since": "Customer since",
+    "actions": "Actions",
+    "phone": "Phone",
+    "status": "Status"
   },
   "actions": {
     "viewOrders": "View orders",
     "block": "Block",
-    "unblock": "Unblock"
+    "unblock": "Unblock",
+    "menu": "Actions",
+    "selectCustomer": "Select {{name}}"
   },
   "blocked": "Blocked",
   "toast": {
     "blocked": "{{count}} customer(s) blocked",
     "unblocked": "{{count}} customer(s) unblocked",
     "newOrder": "New order received"
-  }
+  },
+  "emptyDescription": "Customers will appear here after their first order.",
+  "paginationEnd": "All customers loaded ({{total}}).",
+  "confirm": {
+    "blockTitle": "Block {{count}} customer(s)?",
+    "unblockTitle": "Unblock {{count}} customer(s)?",
+    "blockDescription": "Blocked customers will no longer receive replies from the agent.",
+    "unblockDescription": "Unblocked customers will receive agent replies again."
+  },
+  "drawer": {
+    "description": "Customer details and actions"
+  },
+  "active": "Active"
 }

@@ -36,6 +36,7 @@ import {
   Switch,
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableContainer,
   TableHead,
@@ -93,7 +94,7 @@ export function Design() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+      <main id="main-content" className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
         <Card>
           <CardHeader title="Tokens" description="Light and dark swap through variables only." />
           <Swatches />
@@ -136,9 +137,9 @@ export function Design() {
             <Badge variant="warning">Warning</Badge>
             <Badge variant="danger">Danger</Badge>
             <Badge variant="info">Info</Badge>
-            <StatusBadge status="confirmed" label="Confirmée" />
+            <StatusBadge status="confirmed" label="Confirmed" />
             <StatusBadge status="pending" label="En attente" />
-            <StatusBadge status="cancelled" label="Annulée" />
+            <StatusBadge status="cancelled" label="Cancelled" />
           </div>
         </Card>
 
@@ -148,7 +149,7 @@ export function Design() {
             <div className="space-y-4">
               <Input label="Shop name" placeholder="Ma boutique" hint="Shown in customer replies." />
               <Input label="Email" placeholder="you@shop.dz" error="Enter a valid email address." />
-              <Textarea label="Confirmation message" placeholder="Bonjour {clientName}…" />
+              <Textarea label="Confirmation message" placeholder="Hello {clientName}…" />
               <Select value={select} onValueChange={setSelect}>
                 <SelectTrigger aria-label="Status">
                   <SelectValue />
@@ -195,6 +196,7 @@ export function Design() {
           />
           <TableContainer>
             <Table>
+              <TableCaption className="sr-only">Design system table</TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead>Order</TableHead>
@@ -261,7 +263,7 @@ export function Design() {
             <Button variant="ghost"><Info className="size-4" aria-hidden /> Info</Button>
           </div>
         </Card>
-      </div>
+      </main>
     </div>
   )
 }

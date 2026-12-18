@@ -6,7 +6,8 @@ import { BillingSchema } from '../../validators/billing.validator';
 
 const router: Router = express.Router();
 
-router.get('/webhook', controller.connect);
+router.get('/summary', authenticate, controller.summary);
+router.post('/webhook', controller.webhook);
 router.get('/payment/success', controller.paymentSuccess);
 router.get('/payment/failure', controller.paymentFailure);
 router.post('/checkout', authenticate, validate(BillingSchema), controller.createCheckout);

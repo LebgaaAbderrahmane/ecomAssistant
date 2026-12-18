@@ -83,6 +83,14 @@ export default {
           accent: v('sidebar-accent'),
         },
         'tabs-active': v('tabs-active'),
+        chart: {
+          received: v('chart-received'),
+          confirmed: v('chart-confirmed'),
+          pending: v('chart-pending'),
+          shipped: v('chart-shipped'),
+          delivered: v('chart-delivered'),
+          cancelled: v('chart-cancelled'),
+        },
       },
       fontFamily: {
         sans: ['IBM Plex Sans', 'IBM Plex Sans Arabic', 'system-ui', 'sans-serif'],

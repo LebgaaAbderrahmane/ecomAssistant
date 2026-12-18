@@ -1,229 +1,68 @@
 import { Worker, Job } from "bullmq";
 import { redisConnection } from "../config";
 import { VerificationEmailJob } from "../queues/email.queue";
-import sgMail from "@sendgrid/mail";
+import { createMailService } from "../modules/mail/mail.service";
+import { readMailCode, clearMailCode } from "../modules/mail/mail-code";
+import { maskEmail } from "../modules/mail/mail.helpers";
+import {
+  renderResetPasswordEmail,
+  renderVerificationEmail,
+} from "../modules/mail/mail.templates";
 
-if (!process.env.EMAIL_PROVIDER_API_KEY) {
-  throw new Error("Email provider API key cannot be undefined!");
+const mailer = createMailService();
+console.log(`[EmailWorker] Transport: ${mailer.transport}`);
+
+function describeMailError(error: unknown): string {
+  if (typeof error === "object" && error !== null) {
+    const response = (error as { response?: { body?: unknown } }).response;
+    if (response?.body) {
+      return typeof response.body === "string" ? response.body : JSON.stringify(response.body);
+    }
+    if ("message" in error && typeof (error as { message?: unknown }).message === "string") {
+      return (error as { message: string }).message;
+    }
+  }
+  return String(error);
 }
 
-if (!process.env.EMAIL_FROM) {
-  throw new Error("EMAIL_FROM cannot be undefined!");
-}
-
-sgMail.setApiKey(process.env.EMAIL_PROVIDER_API_KEY);
-
-
-async function sendVerificationEmail(
-  job: Job<VerificationEmailJob>
+async function deliverEmail(
+  job: Job<VerificationEmailJob>,
+  kind: "verification" | "reset",
 ) {
-  const { to, shopName, code } = job.data;
+  const { to, shopName, codeRef, language } = job.data;
+  const code = await readMailCode(codeRef);
+  if (!code) throw new Error("Email code expired before delivery");
+
+  const template =
+    kind === "verification"
+      ? renderVerificationEmail({ shopName, code, language })
+      : renderResetPasswordEmail({ shopName, code, language });
 
   try {
-    const result = await sgMail.send({
+    await mailer.send({
       to,
-      from: {
-        email: process.env.EMAIL_FROM!,
-        name: shopName,
-      },
-      subject: "Verify your email address",
-      html: buildVerificationEmailHtml({ shopName, code }),
+      subject: template.subject,
+      html: template.html,
+      text: template.text,
     });
-
+    await clearMailCode(codeRef);
     console.log(
-      `[EmailWorker] Verification email sent to ${to}`,
-      result[0].statusCode
+      `[EmailWorker] ${kind} email sent to ${maskEmail(to)} via ${mailer.transport}`,
     );
-  } catch (error: any) {
+  } catch (error) {
     console.error(
-      `[EmailWorker] Failed sending email to ${to}`,
-      error.response?.body ?? error.message
+      `[EmailWorker] Failed sending ${kind} email to ${maskEmail(to)} via ${mailer.transport}: ${describeMailError(error)}`,
     );
     throw error;
   }
 }
 
-async function sendResetPassword(job: Job<VerificationEmailJob>) {
-  const { to, shopName, code } = job.data;
-
-  try {
-    const result = await sgMail.send({
-      to,
-      from: {
-        email: process.env.EMAIL_FROM!,
-        name: shopName,
-      },
-      subject: "Reset your password",
-      html: buildResetPasswordEmailHtml({ shopName, code }),
-    });
-
-    console.log(
-      `[EmailWorker] Reset password email sent to ${to}`,
-      result[0].statusCode
-    );
-  } catch (error: any) {
-    console.error(
-      `[EmailWorker] Failed sending reset password email to ${to}`,
-      error.response?.body ?? error.message
-    );
-    throw error;
-  }
-}
-
-
-function buildVerificationEmailHtml({
-  shopName,
-  code,
-}: {
-  shopName: string;
-  code: string;
-}): string {
-
-  return `
-    <div style="
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      max-width: 500px;
-      margin: 40px auto;
-      padding: 40px 24px;
-      background: #ffffff;
-      color: #1a1a1a;
-    ">
-      
-      <h2 style="
-        font-size: 20px;
-        font-weight: 600;
-        margin-bottom: 24px;
-        color: #000000;
-      ">
-        Verify your account
-      </h2>
-
-
-      <p style="
-        font-size: 14px;
-        line-height: 1.6;
-        color: #444444;
-        margin-bottom: 32px;
-      ">
-        Thanks for signing up, 
-        <strong>${shopName}</strong>.
-        Please use the following code to verify your email.
-      </p>
-
-
-      <div style="
-        margin: 32px 0;
-        padding: 20px;
-        text-align: center;
-        font-family: monospace;
-        font-size: 32px;
-        letter-spacing: 4px;
-        font-weight: 700;
-        background: #f4f4f5;
-        border-radius: 6px;
-      ">
-        ${code}
-      </div>
-
-
-      <p style="
-        font-size: 13px;
-        color: #666666;
-        margin-bottom: 40px;
-      ">
-        This code is valid for 
-        <strong>10 minutes</strong>.
-      </p>
-
-
-      <hr style="
-        border: 0;
-        border-top: 1px solid #e4e4e7;
-      "/>
-
-
-      <p style="
-        font-size: 12px;
-        color: #888888;
-      ">
-        If you didn't request this email, ignore it.
-      </p>
-
-    </div>
-  `;
-}
-
-
-function buildResetPasswordEmailHtml({
-  shopName,
-  code,
-}: {
-  shopName: string;
-  code: string;
-}): string {
-  return `
-    <div style="
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      max-width: 500px;
-      margin: 40px auto;
-      padding: 40px 24px;
-      background: #ffffff;
-      color: #1a1a1a;
-    ">
-
-      <h2 style="
-        font-size: 20px;
-        font-weight: 600;
-        margin-bottom: 24px;
-        color: #000000;
-      ">
-        Reset your password
-      </h2>
-
-      <p style="
-        font-size: 14px;
-        line-height: 1.6;
-        color: #444444;
-        margin-bottom: 32px;
-      ">
-        Hello <strong>${shopName}</strong>,
-        please use the following code to reset your password.
-      </p>
-
-      <div style="
-        margin: 32px 0;
-        padding: 20px;
-        text-align: center;
-        font-family: monospace;
-        font-size: 32px;
-        letter-spacing: 4px;
-        font-weight: 700;
-        background: #f4f4f5;
-        border-radius: 6px;
-      ">
-        ${code}
-      </div>
-
-      <p style="
-        font-size: 13px;
-        color: #666666;
-        margin-bottom: 40px;
-      ">
-        This code is valid for <strong>10 minutes</strong>.
-      </p>
-
-      <hr style="border: 0; border-top: 1px solid #e4e4e7;" />
-
-      <p style="font-size: 12px; color: #888888;">
-        If you didn't request this, ignore it.
-      </p>
-    </div>
-  `;
-}
-
-const handler: Record<string, (job: Job<VerificationEmailJob>) => Promise<void>> = {
-  "send-verification": sendVerificationEmail,
-  "send-reset-password": sendResetPassword,
+const handler: Record<
+  string,
+  (job: Job<VerificationEmailJob>) => Promise<void>
+> = {
+  "send-verification": (job) => deliverEmail(job, "verification"),
+  "send-reset-password": (job) => deliverEmail(job, "reset"),
 };
 
 // Worker starts automatically when imported
@@ -231,26 +70,19 @@ export const emailWorker = new Worker<VerificationEmailJob>(
   "email",
   (job) => {
     const fn = handler[job.name];
-    if (!fn) throw new Error(`Unknown job name: ${job.name}`);
+    if (!fn) throw new Error(`Unknown email job: ${job.name}`);
     return fn(job);
   },
   {
     connection: redisConnection,
     concurrency: 5,
-  }
+  },
 );
 
-
 emailWorker.on("completed", (job) => {
-  console.log(
-    `[EmailWorker] Job ${job.id} completed`
-  );
+  console.log(`[EmailWorker] Job ${job.id} completed`);
 });
 
-
 emailWorker.on("failed", (job, err) => {
-  console.error(
-    `[EmailWorker] Job ${job?.id} failed:`,
-    err.message
-  );
+  console.error(`[EmailWorker] Job ${job?.id} failed:`, err.message);
 });

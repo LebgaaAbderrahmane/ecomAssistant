@@ -1,5 +1,94 @@
 {
   "title": "Facturation",
-  "subtitle": "Gérez votre abonnement et vos moyens de paiement",
-  "section": "Abonnement et facturation"
+  "subtitle": "Gérez votre abonnement, suivez votre utilisation et retrouvez vos factures.",
+  "loadError": "Impossible de charger les informations de facturation.",
+  "status": {
+    "trialTitle": "Essai gratuit",
+    "trialDescription": "Il vous reste {{days}} jour(s) d'essai. Votre essai se termine le {{date}}.",
+    "activeTitle": "Abonnement actif",
+    "activeDescription": "Vous êtes sur le plan {{plan}}. Prochaine échéance le {{date}}.",
+    "pastDueTitle": "Paiement en retard",
+    "pastDueDescription": "Votre abonnement a dépassé sa date de renouvellement. Choisissez un plan pour régulariser votre situation.",
+    "expiredTitle": "Essai expiré",
+    "expiredDescription": "Votre essai gratuit est terminé. Choisissez un plan pour continuer à utiliser EcomAssistant.",
+    "canceledTitle": "Abonnement annulé",
+    "canceledDescription": "Votre abonnement est annulé. Vous pouvez choisir un nouveau plan à tout moment."
+  },
+  "pendingTitle": "Paiement en attente",
+  "pendingDescription": "Une commande de paiement pour le plan {{plan}} est en cours de confirmation.",
+  "notices": {
+    "checkoutSuccessTitle": "Paiement reçu",
+    "checkoutSuccessDescription": "Merci ! Votre abonnement sera activé dès confirmation du paiement.",
+    "checkoutFailedTitle": "Paiement non finalisé",
+    "checkoutFailedDescription": "Le paiement n'a pas abouti. Vous pouvez réessayer."
+  },
+  "usage": {
+    "title": "Utilisation",
+    "period": "Période : {{start}} — {{end}}",
+    "orders": "Commandes",
+    "conversations": "Conversations",
+    "messages": "Messages"
+  },
+  "plans": {
+    "title": "Choisir un plan",
+    "description": "Changez de plan à tout moment. Le paiement est sécurisé par Chargily.",
+    "current": "Plan actuel",
+    "choose": "Choisir ce plan",
+    "perMonth": "/ mois",
+    "checkoutError": "Impossible de démarrer le paiement.",
+    "recommended": "Recommandé",
+    "unlimitedOrders": "Commandes illimitées",
+    "unlimitedConversations": "Conversations illimitées",
+    "ordersPerMonth": "Jusqu'à {{count}} commandes / mois",
+    "conversationsPerMonth": "Jusqu'à {{count}} conversations / mois",
+    "taglines": {
+      "base": "Pour lancer votre boutique et automatiser la confirmation des commandes.",
+      "max": "Pour les boutiques en croissance qui gèrent plus de conversations.",
+      "entreprise": "Pour les volumes élevés avec un accompagnement dédié."
+    },
+    "features": {
+      "aiAgent": "Agent IA WhatsApp 24/7",
+      "followUps": "Relances automatiques",
+      "deliveryPricing": "Frais de livraison par wilaya",
+      "emailSupport": "Support par e-mail",
+      "inbox": "Boîte de réception et prise en charge humaine",
+      "deliveryCarriers": "Intégration des transporteurs",
+      "prioritySupport": "Support prioritaire",
+      "dedicatedSupport": "Support dédié",
+      "customOnboarding": "Accompagnement à la configuration"
+    }
+  },
+  "invoices": {
+    "title": "Factures",
+    "empty": "Aucune facture",
+    "emptyDescription": "Vos factures apparaîtront ici après votre premier paiement.",
+    "number": "Numéro",
+    "date": "Date",
+    "plan": "Plan",
+    "amount": "Montant",
+    "status": "Statut",
+    "statusPaid": "Payée",
+    "statusFailed": "Échouée",
+    "statusPending": "En attente"
+  },
+  "payment": {
+    "title": "Moyen de paiement",
+    "description": "Les paiements sont traités par Chargily. EcomAssistant n'enregistre aucune carte bancaire."
+  },
+  "sidebar": {
+    "trial": "Essai · {{days}} j",
+    "plan": "Plan {{plan}}",
+    "pastDue": "Paiement en retard",
+    "expired": "Essai expiré",
+    "canceled": "Abonnement annulé"
+  },
+  "notice": {
+    "trialEndingTitle": "Votre essai se termine bientôt",
+    "trialEndingDescription": "Il reste {{days}} jour(s). Choisissez un plan pour éviter toute interruption.",
+    "pastDueTitle": "Paiement en retard",
+    "pastDueDescription": "Mettez à jour votre abonnement pour continuer.",
+    "expiredTitle": "Essai expiré",
+    "expiredDescription": "Choisissez un plan pour continuer à utiliser EcomAssistant.",
+    "action": "Voir la facturation"
+  }
 }

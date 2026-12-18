@@ -6,6 +6,14 @@ const localeFor = (language?: string) => {
   return 'fr-DZ'
 }
 
+export function formatNumber(
+  value: number,
+  language?: string,
+  options: Intl.NumberFormatOptions = { maximumFractionDigits: 0 },
+): string {
+  return new Intl.NumberFormat(localeFor(language), options).format(value)
+}
+
 export function formatCurrency(amount: number, language?: string): string {
   return new Intl.NumberFormat(localeFor(language), {
     style: 'currency',
@@ -54,4 +62,10 @@ export function formatPhone(phone: string): string {
   const clean = phone.replace(/\s+/g, '')
   if (clean.startsWith('+')) return clean.replace(/(\+\d{3})(\d{2,3})(\d{2,3})(\d{2,3})/, '$1 $2 $3 $4')
   return clean
+}
+
+export function formatTime(value: string | Date, language?: string): string {
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat(localeFor(language), { timeStyle: 'short' }).format(date)
 }

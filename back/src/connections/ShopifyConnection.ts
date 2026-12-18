@@ -4,6 +4,7 @@ import prisma from "../config/db.config";
 import { OrderStatus } from "@prisma/client";
 import { redis } from "../config";
 import { decryptToken, encryptToken } from "../lib/crypto";
+import { mapShopifyOrderStatus } from "./shopifyOrderStatus";
 import {
   AbstractStoreConnection,
   OrderDetails,
@@ -347,6 +348,11 @@ export class ShopifyConnection extends AbstractStoreConnection {
 
   async upsertOrders(orders: any[]): Promise<{ id: string; merchantId: string; customerId: string; customerName: string; customerPhone: string; productName: string; platformOrderId: string; totalAmount: number; wilaya: string }[]> {
     const saved: { id: string; merchantId: string; customerId: string; customerName: string; customerPhone: string; productName: string; platformOrderId: string; totalAmount: number; wilaya: string }[] = [];
+    const settings = await prisma.shopifyConnection.findUnique({
+      where: { storeConnectionId: this.storeConnectionId },
+      select: { defaultOrderStatus: true },
+    });
+    const defaultOrderStatus = settings?.defaultOrderStatus ?? "PENDING";
 
     for (const o of orders) {
       const existing = await prisma.order.findFirst({
@@ -356,7 +362,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
       if (existing) {
         await prisma.order.update({
           where: { id: existing.id },
-          data: { status: this.mapFinancialStatus(o.financial_status) },
+          data: { status: mapShopifyOrderStatus(o.financial_status, defaultOrderStatus) },
         });
         continue;
       }
@@ -413,7 +419,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
             productName: firstItem.title,
             quantity: firstItem.quantity,
             totalAmount: parseFloat(o.total_price),
-            status: this.mapFinancialStatus(o.financial_status),
+            status: mapShopifyOrderStatus(o.financial_status, defaultOrderStatus),
           },
         });
       } catch (err: any) {
@@ -438,18 +444,6 @@ export class ShopifyConnection extends AbstractStoreConnection {
     }
 
     return saved;
-  }
-
-  private mapFinancialStatus(status: string): OrderStatus {
-    const map: Record<string, OrderStatus> = {
-      pending: "PENDING",
-      authorized: "PENDING",
-      paid: "CONFIRMED",
-      partially_paid: "PENDING",
-      refunded: "CANCELLED",
-      voided: "CANCELLED",
-    };
-    return map[status] ?? "PENDING";
   }
 
   private extractNextPageUrl(linkHeader: string | undefined): string | null {

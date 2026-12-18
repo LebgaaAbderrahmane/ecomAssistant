@@ -4,7 +4,9 @@ import { redisConnection } from "../config";
 export interface VerificationEmailJob {
   to: string;
   shopName: string;
-  code: string;
+  // Short-lived Redis reference; the OTP itself is never stored in the job payload.
+  codeRef: string;
+  language?: string;
 }
 
 // One queue for all outgoing emails — job name distinguishes the type

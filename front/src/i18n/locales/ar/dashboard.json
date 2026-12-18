@@ -1,21 +1,117 @@
 {
   "title": "لوحة التحكم",
-  "subtitle": "نظرة عامة على أداء وكيل واتساب بالذكاء الاصطناعي",
+  "loading": "جارٍ تحميل لوحة التحكم…",
+  "greeting": "مرحباً، {{name}}",
+  "greetingFallback": "مرحباً",
+  "refresh": "تحديث",
+  "agentStatus": {
+    "active": "الوكيل نشط",
+    "paused": "الوكيل متوقف مؤقتاً",
+    "disconnected": "واتساب غير متصل",
+    "unknown": "الحالة غير متاحة"
+  },
+  "attention": {
+    "title": "يحتاج انتباهك الآن",
+    "description": "العناصر التي تنتظر إجراءً منك.",
+    "count": "{{count}} بانتظارك",
+    "emptyTitle": "لا شيء يحتاج انتباهك",
+    "emptyDescription": "يتولى الوكيل الطابور. ستظهر هنا العناصر التي تحتاج إلى تدخلك.",
+    "viewAll": "عرض {{count}} عناصر",
+    "showLess": "عرض أقل",
+    "severity": {
+      "danger": "حرج",
+      "warning": "تنبيه",
+      "info": "معلومة"
+    },
+    "actions": {
+      "escalation": "معالجة التصعيد",
+      "whatsapp": "إعادة ربط واتساب",
+      "order": "فتح الطلب",
+      "failedTurn": "عرض الفشل",
+      "open": "فتح"
+    }
+  },
+  "pulse": {
+    "title": "نبض الوكيل",
+    "confirmedToday": "المؤكدة اليوم",
+    "waitingOnCustomer": "بانتظار العميل",
+    "escalations": "التصعيدات المفتوحة",
+    "medianResponse": "وسيط الرد",
+    "hints": {
+      "confirmedToday": "الطلبات المؤكدة منذ منتصف الليل.",
+      "waitingOnCustomer": "الطلبات التي تنتظر رد العميل.",
+      "escalations": "التصعيدات المفتوحة غير المحلولة.",
+      "medianResponse": "الوسيط الزمني بين رسالة العميل ورد الوكيل."
+    },
+    "empty": "لا توجد إحصائيات متاحة حالياً.",
+    "duration": {
+      "hours": "{{value}} س",
+      "minutes": "{{value}} د",
+      "seconds": "{{value}} ث"
+    }
+  },
+  "recentOrders": {
+    "title": "الطلبات الأخيرة",
+    "description": "آخر 8 طلبات.",
+    "caption": "آخر 8 طلبات",
+    "viewAll": "كل الطلبات",
+    "columns": {
+      "order": "الطلب",
+      "customer": "العميل",
+      "product": "المنتج",
+      "total": "الإجمالي",
+      "status": "الحالة",
+      "age": "الاستلام"
+    },
+    "empty": "لا توجد طلبات بعد.",
+    "status": {
+      "PENDING": "قيد الانتظار",
+      "CONFIRMED": "مؤكد",
+      "CANCELLED": "ملغى",
+      "SHIPPED": "تم الشحن",
+      "DELIVERED": "تم التسليم"
+    }
+  },
+  "newAccount": {
+    "title": "مرحباً بك في مكتب الإرسال",
+    "description": "خطوتان ليبدأ وكيلك بتأكيد طلباتك.",
+    "connectWhatsapp": "ربط واتساب",
+    "connectWhatsappHint": "امسح رمز QR لربط رقم واتساب للأعمال.",
+    "importCatalog": "استيراد الكتالوج",
+    "importCatalogHint": "اربط متجرك أو أضف منتجاتك ليجيب الوكيل.",
+    "connected": "واتساب متصل"
+  },
+  "error": {
+    "title": "تعذر تحميل لوحة التحكم",
+    "description": "ملخص النشاط غير متاح. تحقق من اتصالك ثم أعد المحاولة.",
+    "retry": "إعادة المحاولة"
+  },
   "kpi": {
-    "ordersThisMonth": "طلبات هذا الشهر",
-    "confirmationRate": "نسبة التأكيد",
-    "avgDelay": "متوسط التأخير",
-    "noAnswer": "بدون رد"
+    "noData": "—"
   },
-  "chart": {
-    "title": "ال confirmations مقابل الإلغاءات",
-    "period": "آخر 14 يوم",
-    "confirmed": "مؤكدة",
-    "cancelled": "ملغاة"
-  },
-  "recentEscalations": "التصعيدات الأخيرة",
-  "viewAll": "عرض الكل",
-  "noEscalations": "لا توجد تصعيدات مفتوحة",
-  "escalated": "تم التصعيد",
-  "recentOrders": "الطلبات الأخيرة"
+  "charts": {
+    "activity": {
+      "title": "نشاط الطلبات",
+      "description": "الطلبات المستلمة والمؤكدة خلال آخر 14 يوماً.",
+      "aria": "رسم بياني للطلبات المستلمة والمؤكدة خلال آخر 14 يوماً",
+      "empty": "لا توجد طلبات خلال آخر 14 يوماً",
+      "legend": {
+        "received": "المستلمة",
+        "confirmed": "مؤكدة"
+      },
+      "tooltip": {
+        "created": "المستلمة",
+        "confirmed": "مؤكدة",
+        "pending": "قيد الانتظار",
+        "cancelled": "ملغاة"
+      }
+    },
+    "status": {
+      "title": "توزيع الحالات",
+      "description": "جميع الطلبات حسب الحالة الحالية.",
+      "aria": "توزيع جميع الطلبات حسب الحالة",
+      "empty": "لا توجد طلبات للعرض",
+      "total": "طلبات"
+    }
+  }
 }

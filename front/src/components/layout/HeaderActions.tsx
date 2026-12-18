@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Bell, Check, Globe, Monitor, Moon, Sun, AlertTriangle, CheckCircle2 } from 'lucide-react'
@@ -19,9 +20,9 @@ import {
 } from '../primitives/index.js'
 
 const languages = [
-  { value: 'fr', label: 'Français' },
-  { value: 'en', label: 'English' },
-  { value: 'ar', label: 'العربية' },
+  { value: 'fr', labelKey: 'topbar.languages.fr' },
+  { value: 'en', labelKey: 'topbar.languages.en' },
+  { value: 'ar', labelKey: 'topbar.languages.ar' },
 ] as const
 
 const themes = [
@@ -33,22 +34,20 @@ const themes = [
 function NotificationsMenu() {
   const { t, i18n } = useTranslation('layout')
   const navigate = useNavigate()
-  const { notifications, unreadCount, markAsRead, markAllAsRead, whatsappConnected } = useNotifications()
+  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications()
+  const [open, setOpen] = useState(false)
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <IconButton
           aria-label={t('topbar.notifications')}
           title={t('topbar.notifications')}
           size="icon-sm"
-          variant="ghost"
-          className="relative"
+          variant="secondary"
+          className="relative size-9"
         >
           <Bell aria-hidden />
-          {!whatsappConnected && whatsappConnected !== undefined && (
-            <span className="absolute end-1.5 top-1.5 size-2 rounded-full bg-danger ring-2 ring-canvas" aria-hidden />
-          )}
           {unreadCount > 0 && (
             <span className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">
               {unreadCount > 9 ? '9+' : unreadCount}
@@ -85,6 +84,7 @@ function NotificationsMenu() {
                   type="button"
                   onClick={() => {
                     void markAsRead(notif.id)
+                    setOpen(false)
                     if (notif.link) navigate(notif.link)
                   }}
                   className={cn(
@@ -115,9 +115,16 @@ function NotificationsMenu() {
           )}
         </div>
         <div className="border-t border-line p-1">
-          <DropdownMenuItem onSelect={() => navigate('/dashboard/notifications')}>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false)
+              navigate('/dashboard/notifications')
+            }}
+            className="flex w-full items-center rounded-btn px-2.5 py-2 text-start text-sm text-ink transition-colors hover:bg-surface-sunken"
+          >
             {t('topbar.viewAll')}
-          </DropdownMenuItem>
+          </button>
         </div>
       </PopoverContent>
     </Popover>
@@ -125,20 +132,26 @@ function NotificationsMenu() {
 }
 
 function LanguageMenu() {
-  const { i18n } = useTranslation('layout')
+  const { t, i18n } = useTranslation('layout')
   const current = (i18n.language || 'fr').split('-')[0]
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton aria-label="Language" title="Language" size="icon-sm" variant="ghost">
+        <IconButton
+          aria-label={t('topbar.language')}
+          title={t('topbar.language')}
+          size="icon-sm"
+          variant="secondary"
+          className="size-9"
+        >
           <Globe aria-hidden />
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuLabel>Language</DropdownMenuLabel>
+        <DropdownMenuLabel>{t('topbar.language')}</DropdownMenuLabel>
         {languages.map((language) => (
           <DropdownMenuItem key={language.value} onSelect={() => void i18n.changeLanguage(language.value)}>
-            <span className="flex-1">{language.label}</span>
+            <span className="flex-1">{t(language.labelKey)}</span>
             {current === language.value && <Check className="size-4 text-brand-600" aria-hidden />}
           </DropdownMenuItem>
         ))}
@@ -153,7 +166,7 @@ function ThemeMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton aria-label={t('topbar.theme')} title={t('topbar.theme')} size="icon-sm" variant="ghost">
+        <IconButton aria-label={t('topbar.theme')} title={t('topbar.theme')} size="icon-sm" variant="secondary" className="size-9">
           <Sun className="hidden dark:block" aria-hidden />
           <Moon className="dark:hidden" aria-hidden />
         </IconButton>

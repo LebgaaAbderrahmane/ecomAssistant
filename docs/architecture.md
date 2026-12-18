@@ -41,7 +41,7 @@ File paths are relative to the repo root. Facts were checked against the code on
 
 **Multi-tenant.** One deployment serves many merchants. Every row in the database belongs to a `merchantId`.
 
-**What is built and what is not.** The message loop works end to end. Confirmation messages are sent. Human takeover works as an on/off switch. The conversation inbox, real billing and the KPI dashboard are not built. See [section 13](#13-known-gaps).
+**What is built and what is not.** The message loop works end to end. Confirmation messages are sent. Human takeover works as an on/off switch. The Overview uses real summary data (KPIs, charts, needs-attention queue, recent orders). The Inbox covers conversation history, takeover/handback and merchant replies; Billing covers trial/subscription state, Chargily checkout and invoice history (plan-limit enforcement is not built). See [section 13](#13-known-gaps).
 
 ---
 
@@ -116,7 +116,7 @@ Facts to know:
 
 ### 4.1 Stack
 
-Node 22, Express 4, TypeScript, Prisma 5 on Postgres, BullMQ 5 on Redis, `@grpc/grpc-js`, zod, pino, passport (Google), bcrypt, SendGrid.
+Node 22, Express 4, TypeScript, Prisma 5 on Postgres, BullMQ 5 on Redis, `@grpc/grpc-js`, zod, pino, passport (Google), bcrypt, Nodemailer (SMTP) with optional SendGrid fallback.
 It runs with `tsx`. Tests use the built-in `node:test` runner.
 
 ### 4.2 Boot sequence (`back/src/index.ts`)
@@ -126,7 +126,7 @@ It runs with `tsx`. Tests use the built-in `node:test` runner.
 3. `app.listen(PORT)`. `PORT` comes from `process.env.PORT`, default 3000. `config.port` (from `API_PORT`) is defined but nothing uses it, so setting `API_PORT` has no effect.
 4. `startToolServer()` starts the gRPC `ToolService` on `0.0.0.0:50051`. A failure here is logged and does not stop the API.
 
-`email.worker.ts` throws at import if the SendGrid key is missing. So the API cannot start without it.
+`email.worker.ts` builds the mail service at import. It uses SMTP when SMTP env vars are set, otherwise SendGrid when `EMAIL_PROVIDER_API_KEY` is set, and otherwise a development log transport. Production throws if no transport is configured; development no longer needs SendGrid to start.
 
 ### 4.3 HTTP pipeline (`back/src/app.ts`)
 
@@ -150,26 +150,41 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 
 | Prefix | Module | Main routes | Auth |
 |---|---|---|---|
-| `/auth` | `modules/auth` | `signup`, `verify-email`, `login`, `refresh`, `forgot-password`, `reset-password`, `logout`, `logout-all`, `GET /me`, `PATCH /me` (shop name), `google` | mixed |
-| `/orders` | `modules/orders` | `GET /` (filters: `status`, `search`, `dateRange`, `noAnswer=true`), `GET /ids`, `PATCH /bulk-status`, `/bulk-hold`, `/bulk-tracking`, `POST /simulate-order` | all except `simulate-order` |
+| `/auth` | `modules/auth` | `signup`, `verify-email`, `login`, `refresh`, `forgot-password`, `reset-password`, `logout`, `logout-all`, `GET /me`, `PATCH /me` (shop name), `PATCH /me/preferences` (dashboard language), `google` | mixed |
+| `/orders` | `modules/orders` | `GET /` (filters: `status`, `search`, `dateRange`, `noAnswer=true`), `GET /ids`, `GET /:id`, `PATCH /bulk-status`, `/bulk-hold`, `/bulk-tracking`, `POST /simulate-order` | all except `simulate-order` |
 | `/store-connection` | `modules/storeConnections` | `GET /status`, then `/shopify/*`: OAuth, order and product webhooks, sync, settings | mixed |
-| `/whatsapp` | `modules/whatsapp` | `POST /webhook`, session create, pairing code, reconnect, disconnect, status, `GET /events` (SSE), notifications | all except `webhook` |
+| `/whatsapp` | `modules/whatsapp` | `POST /webhook`, session create, pairing code, reconnect, disconnect, status, `GET /session/qr` (current QR, no session recreate), `GET /events` (SSE), notifications | all except `webhook` |
 | `/agent-config` | `modules/agent-config` | `GET /`, `PUT /`, `POST /activate` | yes |
 | `/products` | `modules/products` | `GET /`, `GET /ids`, `PATCH /bulk-agent` | yes |
 | `/customers` | `modules/customers` | `GET /`, `GET /ids`, `PATCH /bulk-block` | yes |
 | `/escalations` | `modules/escalations` | `GET /`, `POST /:id/resolve`, `POST /resolve-all` | yes |
 | `/messages` | `modules/fakeMessages` | `POST /fake-messages` | none |
-| `/billing` | `modules/billing` | `POST /checkout`, `GET /webhook`, `GET /payment/success`, `GET /payment/failure` | `checkout` only |
-| `/delivery` | `modules/delivery` | `status`, `providers`, `config`, `connect`, `disconnect`, `ship-order/:orderId`, `parcels`, `tracking/:number`, `POST /webhook/:provider` | all except `webhook` |
+| `/billing` | `modules/billing` | `GET /summary`, `POST /checkout`, `POST /webhook`, `GET /payment/success`, `GET /payment/failure` | `summary` and `checkout` only |
+| `/conversations` | `modules/inbox` | `GET /` (filters: `filter`: `all`, `needs_human`, `escalated`, `mine`; `search`; cursor), `GET /:id/messages`, `POST /:id/messages`, `POST /:id/messages/:messageId/retry`, `POST /:id/takeover`, `POST /:id/handback`, `POST /:id/read`, `POST /:id/unread` | yes |
+| `/delivery` | `modules/delivery` | `status`, `providers`, `config`, `connect`, `disconnect`, `GET/PUT /wilaya-costs`, `ship-order/:orderId`, `parcels`, `tracking/:number`, `POST /webhook/:provider` | all except `webhook` |
+| `/dashboard` | `modules/dashboard` | `GET /summary` | yes |
+| `/onboarding` | `modules/onboarding` | `GET /status` (store, WhatsApp, agent and catalog checklist state, `nextStep`, `complete`) | yes |
 
 Each module follows the same layout: `*.routes.ts` (paths and middleware), `*.controller.ts` (HTTP), `*.service.ts` (logic and Prisma).
 Lists use cursor pagination (`types/pagination.types.ts`).
+
+`GET /orders/:id` returns one order scoped to the merchant (404 when absent) in the same shape as `/orders` rows. Both use `orders/serializeOrder.ts` (`customer` `{id,name,phone}`, `conversation` `{takenOverByHuman}` or null, all order fields plus `customerName`/`customerPhone`).
+
+`GET /dashboard/summary` returns `DashboardSummary` for the logged-in merchant:
+- `attention`: open escalations, disconnected WhatsApp session, and `PENDING` orders marked `noAnswerAt` or older than 24 h. Items have `kind` `escalation`, `whatsapp` or `order`, sorted by severity then oldest age.
+- `pulse`: `confirmedToday` (CONFIRMED orders updated since local midnight), `waitingOnCustomer` (PENDING orders), `escalations` (open escalated conversations), `medianResponseSeconds` (customer message to next AI reply over the last 7 days, latest 5000 messages; null when no pair).
+- `charts.orderTrend`: 14 local-day buckets ending today with `date`, `created`, `confirmed` (CONFIRMED/SHIPPED/DELIVERED) and `cancelled` counts. `charts.statusBreakdown`: all-time order count per status (all five statuses, zeros included).
+- `recentOrders`: latest 8 orders, same row shape as `/orders`.
+
+Metric definitions are in `docs/metrics/README.md`.
+
+`GET /onboarding/status` reads live state rather than a separate progress table: store connection, WhatsApp session (and whether it is pending), agent config and catalog product count. `nextStep` prioritises an in-progress WhatsApp session, then store, WhatsApp, agent and activation; `complete` becomes true once the agent is activated. The same state drives the onboarding layout step badges, the `/onboarding` index resume redirect and the activation checklist.
 
 ### 4.5 Authentication and security middleware
 
 - **Tokens.** `login` sets an access token in an `accessToken` cookie (httpOnly, `sameSite: strict`). The `authenticate` middleware also accepts `Authorization: Bearer`. A refresh token cookie is scoped to `/auth`. Refresh tokens are kept in Redis.
 - **Revocation.** `authenticate` checks two Redis keys: `jwt-blacklist:<jti>` (one token) and `revoke-before:<merchantId>` (all tokens issued before a time). It then checks that the merchant still exists.
-- **CSRF.** Double submit. The server sets a readable `csrf-token` cookie. The browser sends it back in `X-CSRF-Token`. The check runs on non-GET requests that carry an access cookie. The paths `/whatsapp/webhook` and `/delivery/webhook` are skipped.
+- **CSRF.** Double submit. The server sets a readable `csrf-token` cookie. The browser sends it back in `X-CSRF-Token`. The check runs on non-GET requests that carry an access cookie. The paths `/whatsapp/webhook`, `/delivery/webhook` and `/billing/webhook` are skipped.
 - **Rate limits.** `express-rate-limit` on signup (5), login (10) and OTP routes (10), each per 15 minutes per IP. `trust proxy` is not set.
 - **Sign-up.** Email and password, then a 6-digit code sent by email (queue `email`). Google OAuth is also available.
 - **Validation.** `validate(schema, "body" | "query")` with zod schemas from `validators/`.
@@ -181,10 +196,12 @@ Lists use cursor pagination (`types/pagination.types.ts`).
 | `message` | WhatsApp webhook, fake messages; website orders, `bulk-hold` resume and escalation resolve (agent events) | `relay.worker.ts` (concurrency 5) | Calls the agent for one message (see section 8.1), or tells it about `order_created` / `handback` (8.2, 8.4) | 5, backoff 1 s exponential |
 | `order-confirmation` | `orders.service.ts::ingestOrder` | `order.worker.ts` (concurrency 5) | Sends the confirmation text for an order. It skips an order that is not `PENDING` | 3, backoff 2 s exponential |
 | `follow-up` | `followUps.plan.ts::planFollowUpsFor`, after every agent reply and after the COD confirmation text | `followUp.worker.ts` (concurrency 5) | A delayed job per wait time. Sends one Follow-up (see section 8.6) | 3, backoff 5 s exponential |
-| `email` | auth service | `email.worker.ts` | Sends verification and reset emails | with backoff |
+| `email` | auth service | `email.worker.ts` | Sends localized verification/reset emails through the configured mail transport (SMTP, SendGrid or dev log). Job payloads carry a short-lived Redis `codeRef`, never the plaintext code | with backoff |
 
 Queue names and options are in `back/src/queues/`.
 `follow-up` is the only queue with delayed jobs.
+
+Email delivery lives in `back/src/modules/mail/`. `resolveMailTransport` selects SMTP, SendGrid or the development log transport; SMTP uses Nodemailer with Gmail defaults (`smtp.gmail.com:465`, implicit TLS) and the `EMAIL_*` variables also used by `usthb-mosque-platform`. Templates are FR/EN/AR with escaped HTML and RTL Arabic; the auth service stores the OTP transiently in Redis (`mail-code:<ref>`, 15 min) and passes only `codeRef` to BullMQ.
 
 ### 4.7 Events and live updates
 
@@ -217,18 +234,20 @@ erDiagram
 
 | Model | Purpose |
 |---|---|
-| `Merchant` | The account. Email, password hash, shop name, Google id, verified flag. |
+| `Merchant` | The account. Email, password hash, shop name, preferred dashboard language (`fr`, `en`, `ar`), Google id, verified flag. |
 | `StoreConnection`, `ShopifyConnection` | The link to the shop: source, domain, encrypted token. |
 | `AgentConfig` | Per-merchant settings: language, tone, follow-up wait times (`followUpDelays`) and on/off switch (`followUpsEnabled`), templates, `isActive`. |
 | `Product` | Synced catalog item. Price, currency, stock status, category, variants, and an `agentEnabled` flag. |
 | `Customer` | A buyer. Unique on `(merchantId, phone)`. Has `waJid`, `language`, `blocked`, wilaya, commune. |
 | `Order` | A COD order. Product snapshot, quantity, totals, delivery cost, wilaya, commune, street address, status, tracking number, `noAnswerAt` (the "No answer" mark, see section 8.6). |
-| `Conversation` | One per `(merchantId, customerId)`. Holds `state`, `currentOrderId`, `currentProductId`, `takenOverByHuman`, `escalatedAt`, `memory`. |
-| `Message` | One WhatsApp message. Direction `IN` or `OUT`, sender `CUSTOMER`, `AI` or `MERCHANT`, text, media fields, `whatsappMessageId`. |
+| `Conversation` | One per `(merchantId, customerId)`. Holds `state`, `currentOrderId`, `currentProductId`, `takenOverByHuman`, `escalatedAt`, `escalationReason`, `lastReadMessageAt`, `memory`. |
+| `Message` | One WhatsApp message. Direction `IN` or `OUT`, sender `CUSTOMER`, `AI` or `MERCHANT`, text, media fields, `whatsappMessageId`, `deliveryStatus` (`queued`, `sent`, `failed`) and `deliveryError` for merchant replies. |
 | `WilayaDeliveryCost` | Delivery price per wilaya per merchant. |
 | `WhatsAppSession` | One OpenWA session per merchant: session id, status, phone number. |
 | `DeliveryProviderConfig` | The merchant's carrier and credentials. One per merchant. |
 | `Notification` | Dashboard notifications (escalations, disconnects). |
+| `Subscription`, `Invoice` | Per-merchant trial/subscription status, current plan and period, pending Chargily checkout, and paid invoice history. |
+| `Subscription`, `Invoice` | Per-merchant trial/subscription status, current plan and period, pending Chargily checkout, and paid invoice history. |
 | `Commune` | Reference list of communes. |
 | `SuggestedIntent` | Unused. |
 
@@ -293,21 +312,36 @@ Rules the layer enforces:
 - Connect: `GET /store-connection/shopify/authenticate` starts OAuth with a random nonce. `GET .../callback` finishes it.
 - The access token is encrypted with `lib/crypto.ts`. **The key is hardcoded in that file today.**
 - Webhooks from Shopify go to `/store-connection/shopify/webhooks/orders` and `/products`. Both check the Shopify HMAC on `req.rawBody`.
+- `GET/PATCH /store-connection/shopify/store-settings` reads and saves the connection's `currency` and `defaultOrderStatus` (`PENDING` or `CONFIRMED`). The dashboard edits the default order status; it decides the status of imported Shopify orders whose financial status is neither `paid` (always `CONFIRMED`) nor `refunded`/`voided` (always `CANCELLED`).
 - On a new order, `ShopifyConnection.upsertOrders` saves the order. The controller then calls `sendOrderNotification`, which creates or updates the conversation and sends a confirmation message. It also emits `order.created`.
 - Catalog sync: `sync-all` and `sync-orders`.
+
+### 4.10.1 Inbox
+
+- `GET /conversations` returns the merchant's conversations, newest activity first, with customer, last message and unread count. Cursor pagination (`cursor`, `limit`) and filters `all`, `needs_human`, `escalated`, `mine`; `search` matches customer name/phone or message text.
+- `GET /conversations/:id/messages` returns the conversation, full message history and context: customer, current order (or latest order), recent orders, products discussed and escalation reason. Every query is scoped by `merchantId`.
+- `POST /conversations/:id/messages` accepts `{ text }` only when a human owns the chat (`takenOverByHuman`) and WhatsApp is connected. It saves the message as `OUT`/`MERCHANT` with `deliveryStatus: queued`, sends through OpenWA and updates it to `sent` or `failed` with `deliveryError`. A failed send is returned as a 201 message row so the UI can show Retry; `POST /conversations/:id/messages/:messageId/retry` re-sends it.
+- `POST /conversations/:id/takeover` sets `takenOverByHuman: true`; `handback` releases it, clears escalation state and queues `TRIGGER_HANDBACK`. `read`/`unread` update `lastReadMessageAt`.
+- Real-time: the `inboxEvents` emitter feeds `message.created` and `conversation.updated` SSE frames through `/whatsapp/events` (the dashboard invalidates Inbox queries); the Inbox also polls every 5 seconds as a fallback.
 
 ### 4.11 Delivery
 
 - Pattern: `AbstractDeliveryProvider` with four drivers (`Yalidine`, `Procolis`, `Noest`, `Maystro`), created by `ProviderFactory`.
 - A merchant connects one carrier with an id and token. `connect()` tests the credentials first. They are stored in `DeliveryProviderConfig`. **They are stored in plain text today.**
+- `GET /delivery/wilaya-costs` lists the merchant's saved per-wilaya fees. `PUT /delivery/wilaya-costs` replaces them in one transaction from `{ costs: [{ wilayaCode, cost }] }`; codes must exist in the shared `WILAYAS` list and costs must be non-negative numbers.
 - `POST /delivery/ship-order/:orderId` builds a parcel from the order and calls the carrier. The tracking number is saved on the order.
 - `POST /delivery/webhook/:provider` receives carrier events. It tries each connected merchant of that provider, parses the event, updates the order status, and sends a WhatsApp message on `shipped` and `delivered`.
 - Nothing calls `shipOrder` when an order is confirmed. Shipping is manual.
 
 ### 4.12 Billing
 
-`modules/billing` has one working route, `POST /checkout`, which creates a Chargily checkout for a plan. `config/plans.ts` lists three plans (Base 10 000, Max 30 000, Entreprise 100 000 DZD).
-There is no subscription model, no trial, no plan limits, and the webhook handler only logs. It is registered as `GET`, but Chargily sends `POST`.
+`modules/billing` owns the billing page data. `config/plans.ts` is the source of truth for the three plans (Base 10 000, Max 30 000, Entreprise 100 000 DZD) shown in the UI; no plan price is hardcoded in the frontend.
+
+- `GET /billing/summary` (authenticated, tenant-scoped) lazily creates a `Subscription` row with a 14-day trial from the merchant's `createdAt`, derives `trialing` → `expired` or `active` → `past_due` from dates, and returns the plans, subscription state, usage counts (orders, conversations, messages in the current billing period) and invoices.
+- `POST /billing/checkout` creates a Chargily checkout for a plan with `metadata: { merchantId, plan }`, stores the pending plan/checkout on the subscription, and returns the checkout URL. Success/failure URLs return to `/dashboard/billing?checkout=success|failed`.
+- `POST /billing/webhook` verifies the Chargily HMAC over `req.rawBody`, parses `checkout.paid` / failed events, activates the subscription for one month on payment and records an `Invoice` (unique by Chargily checkout id); failed events clear the pending checkout. The route is exempt from CSRF.
+- The sidebar secondary nav always contains Billing after onboarding, the account area shows the real trial/plan/overdue status once loaded, and the shell shows a notice for trial ending in ≤3 days or past-due/expired accounts.
+- Not built yet: plan-limit enforcement, stored payment methods (Chargily hosted checkout only), and cancel/reactivate actions.
 
 ### 4.13 Media
 
@@ -337,7 +371,8 @@ Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOST
 
 - `WhatsAppSession` has a unique `merchantId` and a unique `sessionId`.
 - `POST /whatsapp/session` creates an OpenWA session, waits up to 30 s for a QR code, and registers the webhook `http://back:3000/whatsapp/webhook` for `message.received`, `message.sent` and `session.status`.
-- The dashboard shows the QR and polls status. A pairing-code route exists but has no screen.
+- `GET /whatsapp/session/qr` returns the current OpenWA QR without recreating the session, `202 {pending:true}` while no QR is ready (including an authenticating scan), or `409` when the session is unavailable. It lets the onboarding page refresh the QR and resume a pending session after a page reload.
+- Onboarding shows the QR with a 20 s countdown, refreshes it before expiry, recreates the session when a code stays stale, and polls status with backoff, a 120 s timeout and cleanup on success/timeout/unmount. The pairing-code tab uses the same polling lifecycle.
 - All merchants use one OpenWA admin key (`OPENWA_API_KEY`).
 - Sessions do not restart by themselves after `openwa` restarts (`AUTO_START_SESSIONS` is off).
 
@@ -377,7 +412,7 @@ Order confirmations and delivery notices follow the same rule: the row is create
 1. If `data.id` is already in `Message.whatsappMessageId`, it is our own send: stop, answered with `duplicate`.
 2. Find the conversation by phone, then by LID jid.
 3. Unknown recipient: upsert the customer on `(merchantId, phone)` (keeping the LID jid and push name) and create the conversation.
-4. If the id is unknown, look for an own outgoing row (`direction OUT`, `sender != MERCHANT`) with the same content in that conversation, created in the last 2 minutes. A hit is still our own send (the id the send API returned and the id on the webhook can disagree) and is answered with `duplicate`. The window is measured against our clock, not the webhook timestamp, and MERCHANT rows are excluded so a merchant repeating their own text is stored.
+4. If the id is unknown, look for an own outgoing row (`direction OUT`, either `sender != MERCHANT` or a dashboard send with a `deliveryStatus`) with the same content in that conversation, created in the last 2 minutes. A hit is still our own send (the id the send API returned and the id on the webhook can disagree) and is answered with `duplicate`. The window is measured against our clock, not the webhook timestamp, and MERCHANT rows are excluded so a merchant repeating their own text is stored.
 5. Store the message as `OUT`, `MERCHANT` with the WhatsApp id, and update `lastMessageAt`.
 
 A logged out session produces no `message.sent` at all: with no live Baileys connection nothing the merchant types on the phone is observed, and no row is created. Re-pairing the session is the only fix for that case.
@@ -656,21 +691,24 @@ Server state uses TanStack Query (`front/src/api/queries.ts`); accessible primit
 | Path | Page | Notes |
 |---|---|---|
 | `/login`, `/signup` | auth pages | Sign-up leads to email code verification |
-| `/onboarding/store` | Shopify connect | WooCommerce card only moves to the next step |
-| `/onboarding/whatsapp` | QR pairing | |
-| `/onboarding/agent` | agent settings | |
-| `/onboarding/activate` | activation | |
-| `/dashboard` | home | Uses fake data |
-| `/dashboard/orders` | orders table | Filters (also "No answer", `?noAnswer=true`), bulk status, hold agent, ship |
+| `/onboarding` | resume | Redirects to the server-derived `nextStep` from `/onboarding/status`, or `/dashboard` when onboarding is complete |
+| `/onboarding/store` | Shopify connect | Real store status, disconnect, re-register webhooks; specific error fixes with retry |
+| `/onboarding/whatsapp` | QR pairing | QR countdown and auto-refresh before expiry, manual refresh, pending-session resume after reload, polling with backoff/120 s timeout/unmount cleanup, "still waiting" hint, pairing-code tab |
+| `/onboarding/agent` | agent settings | Saves shop name and config; sample preview uses fixed language/tone copy (no LLM call) |
+| `/onboarding/activate` | activation | Checklist from `/onboarding/status`: store, WhatsApp, catalog product count and saved agent config; missing rows link to their step; activation error retry |
+| `/dashboard` | Overview | Real KPIs, order activity chart, needs-attention queue beside it, recent orders |
+| `/dashboard/orders` | orders ledger | URL state (filters, sort, columns), infinite cursor scroll, `?order=<id>` detail drawer, bulk actions, ship |
 | `/dashboard/customers` | customers | Bulk block |
 | `/dashboard/catalog` | products | Toggle agent per product |
 | `/dashboard/escalations` | escalations | Links to `wa.me` to reply from a phone |
-| `/dashboard/settings` | settings | Tabs: agent, store, WhatsApp, wilaya prices (placeholder), delivery |
-| `/dashboard/billing` | — | Redirects to `/dashboard` until billing is built |
+| `/dashboard/settings` | settings | Routed sections `/agent`, `/store`, `/whatsapp`, `/wilaya`, `/delivery`, `/account`; legacy `?tab=` links redirect |
+| `/dashboard/billing` | `pages/dashboard/Billing.tsx` | Trial/subscription status, plans from `config/plans.ts`, usage counters, invoices, Chargily checkout; sidebar bottom nav + account link; legacy `/dashboard/settings/billing` and `?tab=billing` redirect here |
 | `/design` | design system | Primitives and token reference |
 | `/dashboard/notifications`, `/dashboard/profile` | | |
 
-There is no conversation inbox. A route to `/forgot-password` is linked but does not exist.
+The Inbox route `/dashboard/inbox` covers conversations and takeover. Forgot/reset password routes exist at `/forgot-password` and `/reset-password`.
+
+Layout routes (`AppLayout`, `OnboardingLayout`, `SettingsLayout`) are imported eagerly so the shell and the settings inner sidebar stay mounted while child pages change. Each lazy page route has its own `<Suspense>` boundary and a page-specific skeleton (`components/layout/PageSkeletons.tsx`, `pages/onboarding/OnboardingSkeletons.tsx`, `pages/dashboard/settings/SettingsSkeletons.tsx`), so onboarding no longer shows the dashboard fallback and settings section switches keep the inner navigation stable.
 
 ### 9.3 How it talks to the backend
 
@@ -680,11 +718,10 @@ There is no conversation inbox. A route to `/forgot-password` is linked but does
 - On `401` it calls `POST /auth/refresh` once, shared between parallel requests, then retries. If that fails it raises an `auth:expired` event.
 - Tokens are never in JavaScript. Only a small `user` object is kept in `localStorage`.
 - `lib/notifications.tsx` opens the SSE stream at `/whatsapp/events`.
-- `lib/auth.tsx` falls back to a fake dev login when the backend is down. This is a bug (see the report).
 
 ### 9.4 i18n
 
-Locale files: `front/src/i18n/locales/{fr,en,ar}/*.json`, 13 files each, same keys. Some texts are still hardcoded in French. Arabic is selectable but the layout is not right-to-left.
+Locale files: `front/src/i18n/locales/{fr,en,ar}/*.json`, same keys across all three locales, enforced by a copy-parity test. French, English and Arabic are localized, dates/numbers/currency use `Intl` helpers in `lib/format.ts`, and Arabic sets `<html lang="ar" dir="rtl">` with logical Tailwind utilities and an Arabic font. The pseudo-locale `ar-XB` checks key coverage. New UI copy goes in locale files; sample agent replies for the onboarding preview live in `pages/onboarding/agentPreview.ts` because they show the configured customer language rather than the dashboard locale.
 
 ---
 
@@ -727,9 +764,9 @@ Variables by owner:
 | LLM (back) | `GEMINI_API_KEY_1..6` | back media and catalog tools |
 | Shopify | `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `SHOPIFY_SCOPES` | back |
 | Billing | `CHARGILY_*` | back |
-| Email | `EMAIL_PROVIDER_API_KEY`, `EMAIL_FROM` | back |
+| Email | `EMAIL_TRANSPORT` (optional), `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASSWORD`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, optional `EMAIL_PROVIDER_API_KEY` | back |
 
-`back/src/config/index.ts` throws at start if a required variable is missing. These have no fallback: `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CHARGILY_BASE_URL`, `CHARGILY_PUBLIC_KEY`, `CHARGILY_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. The email worker also needs `EMAIL_PROVIDER_API_KEY` and `EMAIL_FROM`, and the Gemini client needs at least one Gemini key. So `back` cannot start without payment, Google, email and Gemini settings, even for local work.
+`back/src/config/index.ts` throws at start if a required variable is missing. These have no fallback: `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CHARGILY_BASE_URL`, `CHARGILY_PUBLIC_KEY`, `CHARGILY_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. The Gemini client needs at least one Gemini key. Email is not required to start in development: the mail service logs messages when no SMTP or SendGrid credentials are set. Production requires either SMTP (`EMAIL_USER` and `EMAIL_PASSWORD`, optionally `EMAIL_HOST`/`EMAIL_PORT`) or `EMAIL_PROVIDER_API_KEY`.
 It has silent fallbacks for `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET` and `INTERNAL_API_KEY`, and `NODE_ENV` defaults to `development`.
 `.env.example` still lists `MESSAGE_HANDLER` and `LANGSMITH_*`, which no code reads.
 
@@ -811,13 +848,11 @@ Grouped by what they block.
 | Gap | Evidence | Where to look |
 |---|---|---|
 | Unsafe to expose to a network | no-login routes, webhook bypass, open ports, hardcoded key | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
-| No conversation inbox or in-app takeover | no `/conversations` routes, no page | [roadmap.md](roadmap.md) |
 | Confirmed orders are not shipped | `confirmOrder` only changes status | [roadmap.md](roadmap.md) |
-| Delivery price table cannot be edited | placeholder tab, no routes | [roadmap.md](roadmap.md) |
 | The agent does not stop when `back` cuts the call | the customer message call has a 90 s deadline, but the agent never checks `context.is_active()` and has no graceful shutdown (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | Not deployable | dev-mode images, `db push`, CI has no lint, Docker build or migration check | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | The agent cannot match a product photo to the catalog | back only writes a text caption | [roadmap.md](roadmap.md) |
-| Real billing, KPIs, WooCommerce, official WhatsApp API | stubs and placeholders | [roadmap.md](roadmap.md) |
+| Plan-limit enforcement, WooCommerce, official WhatsApp API | billing limits are configured/displayed but not enforced; WooCommerce and Cloud API are later items | [roadmap.md](roadmap.md) |
 
 
 ---

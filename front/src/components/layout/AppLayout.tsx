@@ -1,10 +1,26 @@
-import { Outlet } from 'react-router-dom'
+import { useCallback, useState } from 'react'
+import { Outlet, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { SidebarProvider } from '../../lib/sidebar.js'
 import { Sidebar } from './Sidebar.js'
+import { AppHeader } from './AppHeader.js'
+import { CommandPalette, useCommandPalette } from './CommandPalette.js'
+import { BillingNotice } from './BillingNotice.js'
+import { PageChromeContext } from './pageChrome.js'
 
 export function AppLayout() {
   const { t } = useTranslation('layout')
+  const location = useLocation()
+  const palette = useCommandPalette()
+  const [chrome, setChrome] = useState({ path: '', title: '' })
+  const [actionsTarget, setActionsTarget] = useState<HTMLDivElement | null>(null)
+  const [descriptionTarget, setDescriptionTarget] = useState<HTMLDivElement | null>(null)
+  const setTitle = useCallback(
+    (title: string) => setChrome({ path: location.pathname, title }),
+    [location.pathname],
+  )
+  const pageTitle = chrome.path === location.pathname ? chrome.title : ''
+
   return (
     <SidebarProvider>
       <a
@@ -16,11 +32,21 @@ export function AppLayout() {
       <div className="flex h-dvh overflow-hidden bg-canvas text-ink">
         <Sidebar />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <main id="main-content" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <Outlet />
-          </main>
+          <PageChromeContext.Provider value={{ setTitle, actionsTarget, descriptionTarget }}>
+            <AppHeader
+              title={pageTitle}
+              actionsTarget={setActionsTarget}
+              descriptionTarget={setDescriptionTarget}
+              onOpenSearch={() => palette.setOpen(true)}
+            />
+            <main id="main-content" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+              <BillingNotice />
+              <Outlet />
+            </main>
+          </PageChromeContext.Provider>
         </div>
       </div>
+      <CommandPalette open={palette.open} onOpenChange={palette.setOpen} />
     </SidebarProvider>
   )
 }

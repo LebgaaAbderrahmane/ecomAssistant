@@ -1,5 +1,6 @@
 import prisma from "../../config/db.config";
 import { conversationService } from "./conversation.service";
+import { inboxEvents } from "../inbox/inboxEvents";
 
 export interface MerchantMessageInput {
   merchantId: string;
@@ -77,8 +78,11 @@ const defaultDeps: MerchantMessageDeps = {
         conversationId,
         content,
         direction: "OUT",
-        sender: { not: "MERCHANT" },
         createdAt: { gte: since },
+        OR: [
+          { sender: { not: "MERCHANT" } },
+          { deliveryStatus: { not: null } },
+        ],
       },
       select: { id: true },
     }),
@@ -160,13 +164,18 @@ export const persistMerchantMessage = async (
     return "duplicate";
   }
 
-  await deps.addMessage(conversation.id, content, {
+  const stored = await deps.addMessage(conversation.id, content, {
     direction: "OUT",
     sender: "MERCHANT",
     contentType: input.contentType,
     rawPayload,
     createdAt: input.createdAt,
     ...(input.waMessageId ? { whatsappMessageId: input.waMessageId } : {}),
+  });
+  inboxEvents.emitMessage({
+    merchantId: input.merchantId,
+    conversationId: conversation.id,
+    messageId: stored.id,
   });
 
   return "stored";

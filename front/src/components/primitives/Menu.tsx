@@ -11,17 +11,20 @@ export function DropdownMenuContent({
   children,
   className,
   align = 'end',
+  side = 'bottom',
   sideOffset = 6,
 }: {
   children: ReactNode
   className?: string
   align?: 'start' | 'center' | 'end'
+  side?: 'top' | 'bottom' | 'left' | 'right'
   sideOffset?: number
 }) {
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         align={align}
+        side={side}
         sideOffset={sideOffset}
         className={cn(
           'z-50 min-w-48 rounded-card border border-line bg-surface p-1 text-sm text-ink shadow-pop animate-fade-in',
@@ -52,7 +55,7 @@ export function DropdownMenuItem({
       disabled={disabled}
       onSelect={onSelect}
       className={cn(
-        'flex cursor-default select-none items-center gap-2 rounded-btn px-2.5 py-2 outline-none transition-colors data-[highlighted]:bg-surface-sunken data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+        'flex cursor-default select-none items-center gap-2 rounded-btn px-2.5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 data-[highlighted]:bg-surface-sunken data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
         danger && 'text-danger data-[highlighted]:bg-danger-soft',
         className,
       )}

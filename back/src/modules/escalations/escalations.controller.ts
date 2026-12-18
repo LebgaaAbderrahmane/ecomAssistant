@@ -1,16 +1,35 @@
 import { Response } from "express";
-import { getEscalations, resolveEscalation, resolveAllEscalations } from "./escalations.service";
+import { getEscalations, listEscalationIds, resolveEscalation, resolveAllEscalations } from "./escalations.service";
 import { AuthenticatedRequest } from "../../middlwares/auth.middlware";
 
 export const listEscalations = async (req: AuthenticatedRequest, res: Response) => {
   try {
     const merchantId = req.merchant!.merchantId;
-    const { cursor, limit } = req.query as { cursor?: string; limit?: string };
+    const { cursor, limit, search, filter } = req.query as {
+      cursor?: string;
+      limit?: string;
+      search?: string;
+      filter?: string;
+    };
+    const safeFilter = filter === "taken_over" || filter === "pending" ? filter : undefined;
 
-    const result = await getEscalations({ merchantId, cursor, limit });
+    const result = await getEscalations({ merchantId, cursor, limit, search, filter: safeFilter });
     return res.status(200).json(result);
   } catch (err: any) {
     console.error("[Escalations] listEscalations error:", err.message || err);
+    return res.status(500).json({ message: err.message || "Internal server error" });
+  }
+};
+
+export const listEscalationIdsHandler = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const merchantId = req.merchant!.merchantId;
+    const { search, filter } = req.query as { search?: string; filter?: string };
+    const safeFilter = filter === "taken_over" || filter === "pending" ? filter : undefined;
+    const ids = await listEscalationIds(merchantId, search, safeFilter);
+    return res.status(200).json({ ids });
+  } catch (err: any) {
+    console.error("[Escalations] listEscalationIds error:", err.message || err);
     return res.status(500).json({ message: err.message || "Internal server error" });
   }
 };

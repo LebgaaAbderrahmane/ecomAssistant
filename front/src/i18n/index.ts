@@ -10,8 +10,8 @@ import frCatalog from './locales/fr/catalog.json'
 import frDashboard from './locales/fr/dashboard.json'
 import frEscalations from './locales/fr/escalations.json'
 import frNotifications from './locales/fr/notifications.json'
+import frInbox from './locales/fr/inbox.json'
 import frSettings from './locales/fr/settings.json'
-import frProfile from './locales/fr/profile.json'
 import frBilling from './locales/fr/billing.json'
 import frAuth from './locales/fr/auth.json'
 import frOnboarding from './locales/fr/onboarding.json'
@@ -24,8 +24,8 @@ import enCatalog from './locales/en/catalog.json'
 import enDashboard from './locales/en/dashboard.json'
 import enEscalations from './locales/en/escalations.json'
 import enNotifications from './locales/en/notifications.json'
+import enInbox from './locales/en/inbox.json'
 import enSettings from './locales/en/settings.json'
-import enProfile from './locales/en/profile.json'
 import enBilling from './locales/en/billing.json'
 import enAuth from './locales/en/auth.json'
 import enOnboarding from './locales/en/onboarding.json'
@@ -38,8 +38,8 @@ import arCatalog from './locales/ar/catalog.json'
 import arDashboard from './locales/ar/dashboard.json'
 import arEscalations from './locales/ar/escalations.json'
 import arNotifications from './locales/ar/notifications.json'
+import arInbox from './locales/ar/inbox.json'
 import arSettings from './locales/ar/settings.json'
-import arProfile from './locales/ar/profile.json'
 import arBilling from './locales/ar/billing.json'
 import arAuth from './locales/ar/auth.json'
 import arOnboarding from './locales/ar/onboarding.json'
@@ -58,8 +58,8 @@ i18n
         dashboard: frDashboard,
         escalations: frEscalations,
         notifications: frNotifications,
+        inbox: frInbox,
         settings: frSettings,
-        profile: frProfile,
         billing: frBilling,
         auth: frAuth,
         onboarding: frOnboarding,
@@ -73,8 +73,8 @@ i18n
         dashboard: enDashboard,
         escalations: enEscalations,
         notifications: enNotifications,
+        inbox: enInbox,
         settings: enSettings,
-        profile: enProfile,
         billing: enBilling,
         auth: enAuth,
         onboarding: enOnboarding,
@@ -88,8 +88,8 @@ i18n
         dashboard: arDashboard,
         escalations: arEscalations,
         notifications: arNotifications,
+        inbox: arInbox,
         settings: arSettings,
-        profile: arProfile,
         billing: arBilling,
         auth: arAuth,
         onboarding: arOnboarding,
@@ -97,7 +97,7 @@ i18n
     },
     fallbackLng: 'fr',
     defaultNS: 'common',
-    ns: ['common', 'layout', 'orders', 'customers', 'catalog', 'dashboard', 'escalations', 'notifications', 'settings', 'profile', 'billing', 'auth', 'onboarding'],
+    ns: ['common', 'layout', 'orders', 'customers', 'catalog', 'dashboard', 'escalations', 'notifications', 'inbox', 'settings', 'billing', 'auth', 'onboarding'],
     detection: {
       order: ['localStorage', 'navigator'],
       lookupLocalStorage: 'language',

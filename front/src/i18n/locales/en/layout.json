@@ -16,9 +16,7 @@
     "settingsWilaya": "Wilaya",
     "settingsDelivery": "Delivery",
     "billing": "Billing",
-    "planGrowth": "Growth Plan",
-    "expiresAt": "Expires on Jul 11, 2026",
-    "manageSubscription": "Manage subscription"
+    "inbox": "Inbox"
   },
   "topbar": {
     "theme": "Theme",
@@ -34,7 +32,13 @@
     "settings": "Settings",
     "billing": "Billing",
     "logout": "Logout",
-    "mySpace": "My Space"
+    "mySpace": "My Space",
+    "language": "Language",
+    "languages": {
+      "fr": "Français",
+      "en": "English",
+      "ar": "العربية"
+    }
   },
   "nav": {
     "main": "Main menu",

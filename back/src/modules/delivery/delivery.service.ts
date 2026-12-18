@@ -1,11 +1,43 @@
 import prisma from '../../config/db.config.js'
 import { ProviderFactory } from './providers/ProviderFactory.js'
 import type { ParcelInput, ShipOrderInput, WebhookEvent } from './providers/types.js'
+import type { WilayaCostRow } from './wilayaCosts.js'
 import { sendDeliveryStatusNotification } from '../whatsapp/whatsapp.controller.js'
 
 export const deliveryService = {
   async getConfig(merchantId: string) {
     return prisma.deliveryProviderConfig.findUnique({ where: { merchantId } })
+  },
+
+  async listWilayaCosts(merchantId: string) {
+    return prisma.wilayaDeliveryCost.findMany({
+      where: { merchantId },
+      orderBy: { wilayaCode: 'asc' },
+      select: { wilayaCode: true, wilaya: true, cost: true },
+    })
+  },
+
+  async replaceWilayaCosts(merchantId: string, rows: WilayaCostRow[]) {
+    await prisma.$transaction(async (tx) => {
+      if (rows.length === 0) {
+        await tx.wilayaDeliveryCost.deleteMany({ where: { merchantId } })
+        return
+      }
+      await tx.wilayaDeliveryCost.deleteMany({
+        where: {
+          merchantId,
+          wilayaCode: { notIn: rows.map((row) => row.wilayaCode) },
+        },
+      })
+      for (const row of rows) {
+        await tx.wilayaDeliveryCost.upsert({
+          where: { merchantId_wilayaCode: { merchantId, wilayaCode: row.wilayaCode } },
+          update: { wilaya: row.wilaya, cost: row.cost },
+          create: { merchantId, ...row },
+        })
+      }
+    })
+    return rows
   },
 
   async connectProvider(merchantId: string, provider: string, apiId: string, apiToken: string) {

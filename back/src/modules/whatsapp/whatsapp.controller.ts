@@ -8,6 +8,7 @@ import { config } from "../../config";
 import { openwaService } from "./whatsapp.service";
 import { conversationService } from "./conversation.service";
 import { persistMerchantMessage } from "./merchantMessage.service";
+import { inboxEvents } from "../inbox/inboxEvents";
 import { notificationService } from "./notification.service";
 import { AuthenticatedRequest } from "../../middlwares/auth.middlware";
 import { enqueueMessageJob, enqueueOrderCreatedEvent } from "../../queues/message.queue";
@@ -15,6 +16,7 @@ import { buildOrderMessage } from "./orderMessage";
 import { mayMessageCustomer } from "../ai/agent.bridge";
 import { transcribeAudio } from "../ai/media/transcription.service";
 import { captionImage } from "../ai/media/imageCaption.service";
+import { extractQrBase64, isWhatsAppConnected, normalizeWhatsAppStatus } from "./whatsapp.helpers";
 
 const MEDIA_DIR = path.resolve("/app/uploads/media");
 
@@ -315,6 +317,12 @@ export async function handleWebhook(
           }
         }
 
+        inboxEvents.emitMessage({
+          merchantId: waSession.merchantId,
+          conversationId: conversation.id,
+          messageId: savedMessage.id,
+        });
+
         enqueueMessageJob(savedMessage.id).catch((err) => {
           console.error(`[WhatsApp] Failed to enqueue message ${savedMessage.id} for agent:`, err);
         });
@@ -575,6 +583,77 @@ export async function getSessionStatus(
       phoneNumber: waSession.phoneNumber,
       hasSession: true,
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getSessionQr(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const merchantId = req.merchant!.merchantId;
+    const waSession = await prisma.whatsAppSession.findUnique({
+      where: { merchantId },
+    });
+    if (!waSession) {
+      return res.status(404).json({ message: "No active session", status: "disconnected" });
+    }
+
+    let remoteStatus = normalizeWhatsAppStatus(waSession.status);
+    try {
+      const remote = await openwaService.getSession(waSession.sessionId);
+      remoteStatus = normalizeWhatsAppStatus(remote.status);
+      if (isWhatsAppConnected(remote.status)) {
+        await prisma.whatsAppSession.update({
+          where: { id: waSession.id },
+          data: {
+            status: "connected",
+            ...(remote.phone && remote.phone !== waSession.phoneNumber
+              ? { phoneNumber: remote.phone }
+              : {}),
+          },
+        });
+        return res.json({ connected: true, status: "connected" });
+      }
+      if (remote.status !== waSession.status) {
+        await prisma.whatsAppSession.update({
+          where: { id: waSession.id },
+          data: {
+            status: remoteStatus,
+            ...(remote.phone && remote.phone !== waSession.phoneNumber
+              ? { phoneNumber: remote.phone }
+              : {}),
+          },
+        });
+      }
+    } catch {
+      await prisma.whatsAppSession
+        .update({ where: { id: waSession.id }, data: { status: "disconnected" } })
+        .catch(() => {});
+      return res.status(409).json({
+        message: "WhatsApp session is not available. Generate a new QR code.",
+        status: "disconnected",
+      });
+    }
+
+    try {
+      const qr = await openwaService.getQR(waSession.sessionId);
+      const qrBase64 = extractQrBase64(qr);
+      await redis.set(`whatsapp:qr:${merchantId}`, qrBase64, { EX: 300 });
+      return res.json({ qrBase64 });
+    } catch {
+      if (remoteStatus === "disconnected" || remoteStatus === "failed") {
+        return res.status(409).json({
+          message: "WhatsApp session is not available. Generate a new QR code.",
+          status: "disconnected",
+        });
+      }
+      // QR not emitted yet, or the phone is still authenticating after a scan.
+      return res.status(202).json({ pending: true, status: remoteStatus });
+    }
   } catch (err) {
     next(err);
   }

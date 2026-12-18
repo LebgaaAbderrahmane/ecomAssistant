@@ -60,7 +60,7 @@ How the system works is in [architecture.md](architecture.md).
 ### Done
 
 - [x] **Sign up and log in.** Email with a code, or Google. Log out on one or all devices.
-- [x] **Onboarding pages.** Store, WhatsApp, agent settings, activation.
+- [x] **Onboarding pages.** Store, WhatsApp, agent settings, activation. QR auto-refreshes with a countdown, polling backs off and times out, steps resume from server state, the agent preview reflects language and tone, and the activation checklist uses real store, WhatsApp, catalog and config state.
 - [x] **Connect Shopify.** Login with Shopify, then products and orders come in by webhook.
 - [x] **Connect WhatsApp.** One number per merchant. The merchant scans a QR code.
 - [x] **Receive WhatsApp messages.** Text, voice notes (turned into text) and images (described in text).
@@ -75,27 +75,27 @@ How the system works is in [architecture.md](architecture.md).
 - [x] **Delivery updates.** The carrier sends a status and the customer gets a WhatsApp message.
 - [x] **Agent settings.** Language, tone, follow-up delays and message templates are saved.
 - [x] **Dashboard in three languages.** French, English and Arabic.
-- [x] **Start a payment.** The backend creates a Chargily checkout for a plan. There is no billing page yet.
+- [x] **Arabic right-to-left dashboard.** Arabic sets RTL, logical layout, per-merchant language preference survives re-login.
+- [x] **Start a payment.** The backend creates a Chargily checkout for a plan and the Billing page exposes plans, trial/subscription status, usage and invoices; the webhook activates the plan and records an invoice.
 - [x] **Save the delivery address on the order.** The customer gives a street address and it is stored with the order.
 
 ### Next
 
-- [ ] **Conversations page.** See all chats with the full message history.
-- [ ] **Take over from the dashboard.** The merchant writes a reply that goes to WhatsApp, then hands the chat back to the agent.
-- [ ] **Save messages the merchant sends from the phone.** Store them in `Message` with `sender: MERCHANT`, so the agent and the dashboard see them.
+- [x] **Conversations page.** See all chats with the full message history.
+- [x] **Take over from the dashboard.** The merchant writes a reply that goes to WhatsApp, then hands the chat back to the agent.
+- [x] **Save messages the merchant sends from the phone.** Store them in `Message` with `sender: MERCHANT`, so the agent and the dashboard see them.
 - [x] **Follow-up scheduler.** Send the reminders at the times the merchant chose. Stop when the customer answers.
 - [x] **Mark the order "No answer" after the last Follow-up.** A mark on the order, with a filter on the Orders page and a count on the home page.
 - [ ] **Ship when the order is confirmed.** Create the parcel at the carrier and send the tracking number to the customer.
-- [ ] **Delivery price table.** The merchant edits the price for each of the 58 wilayas. A default table comes with a new account.
+- [x] **Delivery price table.** The merchant edits the price for each of the 58 wilayas. A default table comes with a new account.
 - [ ] **Real numbers on the home page.** Confirmation rate, average time to confirm, pending follow-ups, failed orders, and the latest escalations.
 - [ ] **Subscriptions.** Plans, a 14-day free trial, limits, upgrade and downgrade, and the billing page.
 - [ ] **Forgot and reset password pages.**
 - [ ] **Try the agent before going live.** The merchant chats with the agent on their own catalog.
-- [ ] **Save onboarding progress.** The merchant continues where they stopped.
+- [x] **Save onboarding progress.** The merchant continues where they stopped.
 
 ### Later
 
-- [ ] **Arabic right-to-left dashboard.**
 - [ ] **Connect WooCommerce.**
 - [ ] **Official WhatsApp Cloud API.** An option next to the QR code, with approved message templates.
 - [ ] **Pairing code login.** Link WhatsApp with a code as an alternative to the QR code.

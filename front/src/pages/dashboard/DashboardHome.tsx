@@ -1,180 +1,708 @@
-import { ShoppingCart, CheckCircle, Clock, Bell, ArrowUp, AlertTriangle, MessageSquare } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../../lib/api.js'
-import { Badge } from '../../components/ui/Badge.js'
-import { Page } from '../../components/layout/Page.js'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
+import { useQuery } from '@tanstack/react-query'
+import {
+  Activity,
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Info,
+  Package,
+  PackageOpen,
+  Smartphone,
+  type LucideIcon,
+} from 'lucide-react'
+import { api } from '../../lib/api.js'
+import { useAuth } from '../../lib/auth.js'
+import { cn } from '../../lib/cn.js'
+import {
+  formatCurrency,
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  formatPhone,
+  formatRelativeTime,
+} from '../../lib/format.js'
+import {
+  queryKeys,
+  useAgentConfig,
+  useProducts,
+  useWhatsAppStatus,
+} from '../../api/queries.js'
+import type { DashboardAttentionItem, DashboardSummary, Order } from '../../api/types.js'
+import { OrderActivityChart } from '../../components/charts/index.js'
+import { Page } from '../../components/layout/Page.js'
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  ErrorState,
+  Skeleton,
+  StatusBadge,
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '../../components/primitives/index.js'
 
-const recentOrders = [
-  { id: '#0047', customer: 'Karim Bensalah', product: 'Montre Connectée SmartFit Pro', total: '12 900 DA', status: 'confirmed' as const },
-  { id: '#0046', customer: 'Amina Zoubiri', product: 'Casque Bluetooth Sans Fil', total: '8 900 DA', status: 'pending' as const },
-  { id: '#0045', customer: 'Yassine Hamidi', product: 'Chargeur Rapide USB-C 65W', total: '3 500 DA', status: 'pending' as const },
-  { id: '#0044', customer: 'Sofiane Merabet', product: 'Support Téléphone Voiture Magnétique', total: '1 800 DA', status: 'cancelled' as const },
-  { id: '#0043', customer: 'Fatima Djellali', product: 'Enceinte Portable Bluetooth', total: '5 200 DA', status: 'confirmed' as const },
-]
+const severityOrder: Record<string, number> = { danger: 0, warning: 1, info: 2 }
 
-const statusLabels: Record<string, string> = {
-  confirmed: 'Confirmée',
-  pending: 'En attente',
-  cancelled: 'Annulée',
+const severityIcon: Record<string, LucideIcon> = {
+  danger: AlertTriangle,
+  warning: AlertCircle,
+  info: Info,
 }
 
-const statusVariant: Record<string, 'success' | 'warning' | 'neutral'> = {
-  confirmed: 'success',
-  pending: 'warning',
-  cancelled: 'neutral',
+function severityTone(severity: DashboardAttentionItem['severity']): string {
+  if (severity === 'danger') return 'bg-danger-soft text-danger'
+  if (severity === 'info') return 'bg-info-soft text-info'
+  return 'bg-signal-soft text-signal'
 }
 
-const escalations = [
-  { customer: 'Yassine Hamidi', product: 'Chargeur Rapide USB-C 65W' },
-  { customer: 'Rachid Mokhtari', product: 'Montre Connectée SmartFit Pro' },
-]
+function attentionActionKey(kind: string): string {
+  const normalized = kind.toLowerCase()
+  if (normalized.includes('escalat')) return 'escalation'
+  if (normalized.includes('whatsapp') || normalized.includes('session')) return 'whatsapp'
+  if (normalized.includes('turn') || normalized.includes('fail') || normalized.includes('error')) return 'failedTurn'
+  if (normalized.includes('order') || normalized.includes('pending') || normalized.includes('answer')) return 'order'
+  return 'open'
+}
 
-export function DashboardHome() {
-  const { t } = useTranslation('dashboard')
-  const [noAnswerCount, setNoAnswerCount] = useState<number | null>(null)
+function orderHref(order: Order): string {
+  return `/dashboard/orders?search=${encodeURIComponent(order.platformOrderId || order.id)}`
+}
 
-  useEffect(() => {
-    // limit=1: only the total is needed. The server scopes it to the merchant.
-    api.get<{ pagination: { total: number } }>('/orders?noAnswer=true&limit=1')
-      .then((res) => setNoAnswerCount(res.pagination.total))
-      .catch(() => setNoAnswerCount(null))
-  }, [])
+function formatCount(value: number, language: string | undefined): string {
+  return formatNumber(value, language)
+}
 
-  const kpis = [
-    { label: t('kpi.ordersThisMonth'), value: '47', delta: '+12% vs mois dernier', deltaType: 'positive', icon: ShoppingCart },
-    { label: t('kpi.confirmationRate'), value: '72%', delta: '+5% vs mois dernier', deltaType: 'positive', icon: CheckCircle },
-    { label: t('kpi.avgDelay'), value: '4h 23m', delta: '-45m vs mois dernier', deltaType: 'positive', icon: Clock },
-    { label: t('kpi.noAnswer'), value: noAnswerCount === null ? '-' : String(noAnswerCount), delta: '', deltaType: 'none', icon: Bell, to: '/dashboard/orders?noAnswer=true' },
-  ]
+function formatDuration(seconds: number, language: string | undefined, t: TFunction): string {
+  const total = Math.max(0, Math.round(seconds))
+  if (total >= 3600) {
+    const hours = formatNumber(total / 3600, language, { maximumFractionDigits: 1 })
+    return t('pulse.duration.hours', { value: hours })
+  }
+  if (total >= 60) {
+    return t('pulse.duration.minutes', { value: formatCount(total / 60, language) })
+  }
+  return t('pulse.duration.seconds', { value: formatCount(total, language) })
+}
 
+function OverviewSkeleton({ label }: { label: string }) {
   return (
-    <Page title={t('title')} description={t('subtitle')}>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {kpis.map((kpi) => {
-          const cardClass = 'relative rounded-lg border border-on bg-surface p-4 sm:p-5'
-          const card = (
-            <>
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-50 absolute top-4 right-4">
-              <kpi.icon className="h-[18px] w-[18px] text-brand-600" />
+    <div role="status" aria-live="polite" className="space-y-6">
+      <span className="sr-only">{label}</span>
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((card) => (
+          <Card key={card} className="space-y-3 p-4 sm:p-5">
+            <Skeleton className="h-4 w-28" />
+            <div className="flex items-end justify-between gap-3">
+              <Skeleton className="h-8 w-16" />
+              <Skeleton className="size-9 rounded-card" />
             </div>
-            <p className="text-[13px] text-on-muted">{kpi.label}</p>
-            <p className="mt-1 text-2xl sm:text-[28px] font-bold text-on">{kpi.value}</p>
-            <div className={`mt-1 flex items-center gap-1 text-xs font-medium ${
-              kpi.deltaType === 'positive' ? 'text-green-600' : 'text-amber-600'
-            }`}>
-              {kpi.deltaType === 'positive' && <ArrowUp className="h-3 w-3" />}
-              {kpi.deltaType === 'warning' && <AlertTriangle className="h-3 w-3" />}
-              <span className="truncate">{kpi.delta}</span>
-            </div>
-            </>
-          )
-          return kpi.to ? (
-            <Link key={kpi.label} to={kpi.to} className={`${cardClass} hover:bg-surface-secondary`}>{card}</Link>
-          ) : (
-            <div key={kpi.label} className={cardClass}>{card}</div>
-          )
-        })}
+          </Card>
+        ))}
       </div>
-
-      <div className="mt-6 grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4">
-        <div className="rounded-lg border border-on bg-surface p-4 sm:p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-base font-semibold text-on">{t('chart.title')}</h3>
-            <span className="text-xs text-on-muted">{t('chart.period')}</span>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <Card>
+          <div className="mb-4 space-y-1.5">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-3 w-64 max-w-full" />
           </div>
-          <div className="flex items-end gap-2 h-[200px]">
-            {Array.from({ length: 14 }, (_, i) => (
-              <div key={i} className="flex-1 flex flex-col items-center gap-0.5 justify-end h-full">
-                <div className="w-full bg-red-400 rounded-t" style={{ height: `${Math.random() * 40 + 10}%` }} />
-                <div className="w-full bg-brand-500 rounded-t" style={{ height: `${Math.random() * 60 + 20}%` }} />
-              </div>
-            ))}
+          <Skeleton className="h-56 w-full rounded-card" />
+        </Card>
+        <Card>
+          <div className="mb-4 space-y-1.5">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-3 w-48 max-w-full" />
           </div>
-          <div className="flex justify-center gap-4 mt-3">
-            <span className="flex items-center gap-1.5 text-xs text-on-muted">
-              <span className="h-2.5 w-2.5 rounded-sm bg-brand-500" />
-              {t('chart.confirmed')}
-            </span>
-            <span className="flex items-center gap-1.5 text-xs text-on-muted">
-              <span className="h-2.5 w-2.5 rounded-sm bg-red-400" />
-              {t('chart.cancelled')}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-on bg-surface p-4 sm:p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-base font-semibold text-on">{t('recentEscalations')}</h3>
-            <button className="text-[13px] font-medium text-brand-600 hover:underline">{t('viewAll')}</button>
-          </div>
-          {escalations.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-[200px] text-on-faint">
-              <CheckCircle className="h-8 w-8 mb-2 text-green-500" />
-              <p className="text-sm">{t('noEscalations')}</p>
-            </div>
-          ) : (
-            <div className="space-y-0">
-              {escalations.map((esc, i) => (
-                <div key={i} className="flex items-start gap-3 py-3 border-b border-on-light last:border-0">
-                  <AlertTriangle className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-on">{esc.customer}</p>
-                    <p className="text-[13px] text-on-muted truncate">{esc.product}</p>
-                  </div>
-                  <Badge variant="danger" className="shrink-0 ml-auto">{t('escalated')}</Badge>
-                </div>
+          <div className="flex flex-col items-center gap-4 sm:flex-row">
+            <Skeleton className="size-36 shrink-0 rounded-full" />
+            <div className="w-full flex-1 space-y-2.5">
+              {[0, 1, 2, 3].map((row) => (
+                <Skeleton key={row} className="h-4 w-full" />
               ))}
             </div>
-          )}
-        </div>
+          </div>
+        </Card>
       </div>
-
-      <div className="mt-6 rounded-lg border border-on bg-surface p-4 sm:p-5">
-        <h3 className="text-base font-semibold text-on mb-4">{t('recentOrders')}</h3>
-
-        <div className="hidden lg:block">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-on">
-                <th className="pb-3 text-left text-[13px] font-medium text-on-muted">Commande</th>
-                <th className="pb-3 text-left text-[13px] font-medium text-on-muted">Client</th>
-                <th className="pb-3 text-left text-[13px] font-medium text-on-muted">Produit</th>
-                <th className="pb-3 text-right text-[13px] font-medium text-on-muted">Total</th>
-                <th className="pb-3 text-left text-[13px] font-medium text-on-muted">Statut</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recentOrders.map((order) => (
-                <tr key={order.id} className="border-b border-on-light last:border-0 hover:bg-surface-secondary">
-                  <td className="py-3 text-sm text-on">{order.id}</td>
-                  <td className="py-3 text-sm text-on">{order.customer}</td>
-                  <td className="py-3 text-sm text-brand-600">{order.product}</td>
-                  <td className="py-3 text-right text-sm text-on">{order.total}</td>
-                  <td className="py-3">
-                    <Badge variant={statusVariant[order.status]}>{statusLabels[order.status]}</Badge>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <Card className="p-0">
+        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
+          <div className="space-y-1.5">
+            <Skeleton className="h-5 w-40" />
+            <Skeleton className="h-3 w-56" />
+          </div>
+          <Skeleton className="h-5 w-20 rounded-full" />
         </div>
-
-        <div className="lg:hidden space-y-3">
-          {recentOrders.map((order) => (
-            <div key={order.id} className="rounded-lg border border-on-light p-3">
-              <div className="flex items-center justify-between mb-1">
-                <p className="text-sm font-medium text-on">{order.id}</p>
-                <Badge variant={statusVariant[order.status]}>{statusLabels[order.status]}</Badge>
+        <div className="space-y-4 p-4 sm:p-5">
+          {[0, 1, 2].map((row) => (
+            <div key={row} className="flex items-center gap-3">
+              <Skeleton className="size-7 shrink-0 rounded-full" />
+              <div className="flex-1 space-y-1.5">
+                <Skeleton className="h-4 w-2/3 max-w-xs" />
+                <Skeleton className="h-3 w-1/2 max-w-48" />
               </div>
-              <p className="text-sm text-on-secondary">{order.customer}</p>
-              <p className="text-xs text-brand-600 mt-1 truncate">{order.product}</p>
-              <p className="text-sm font-medium text-on mt-1 text-right">{order.total}</p>
+              <Skeleton className="h-8 w-24 shrink-0" />
             </div>
           ))}
         </div>
+      </Card>
+      <Card>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <Skeleton className="h-5 w-36" />
+          <Skeleton className="h-4 w-24" />
+        </div>
+        <div className="space-y-3">
+          {[0, 1, 2, 3, 4].map((row) => (
+            <div key={row} className="flex items-center gap-4">
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-4 flex-1" />
+              <Skeleton className="h-4 flex-1" />
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-5 w-20 rounded-full" />
+            </div>
+          ))}
+        </div>
+      </Card>
+    </div>
+  )
+}
+
+function AttentionCard({
+  items,
+  showAll,
+  onToggle,
+  language,
+  t,
+}: {
+  items: DashboardAttentionItem[]
+  showAll: boolean
+  onToggle: () => void
+  language: string | undefined
+  t: TFunction
+}) {
+  const visible = showAll ? items : items.slice(0, 4)
+  const hasMore = items.length > 4
+  const hasDanger = items.some((item) => item.severity === 'danger')
+
+  return (
+    <Card className="flex h-full flex-col p-4 sm:p-5">
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line pb-3">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-ink">{t('attention.title')}</h2>
+          <p className="mt-0.5 text-[13px] text-ink-muted">{t('attention.description')}</p>
+        </div>
+        {items.length > 0 && (
+          <Badge variant={hasDanger ? 'danger' : 'warning'} className="shrink-0">
+            {t('attention.count', { count: items.length })}
+          </Badge>
+        )}
       </div>
+
+      {items.length === 0 ? (
+        <EmptyState
+          icon={<CheckCircle2 className="size-5" />}
+          title={t('attention.emptyTitle')}
+          description={t('attention.emptyDescription')}
+          className="py-8"
+        />
+      ) : (
+        <>
+          <ul className="min-h-0 flex-1">
+            {visible.map((item) => {
+              const Icon = severityIcon[item.severity] ?? Info
+              const ageIso =
+                typeof item.ageSeconds === 'number'
+                  ? new Date(Date.now() - item.ageSeconds * 1000).toISOString()
+                  : null
+              return (
+                <li
+                  key={item.id}
+                  className="border-b border-line-light py-3 last:border-0"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <span
+                      className={cn(
+                        'mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full',
+                        severityTone(item.severity),
+                      )}
+                    >
+                      <Icon className="size-4" aria-hidden />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="truncate text-sm font-medium text-ink">{item.title}</p>
+                        <span className="sr-only">{t(`attention.severity.${item.severity}`)}</span>
+                      </div>
+                      {item.context && (
+                        <p className="mt-0.5 line-clamp-2 text-xs text-ink-muted">{item.context}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between gap-2 ps-[38px]">
+                    {ageIso ? (
+                      <time
+                        dateTime={ageIso}
+                        title={formatDateTime(ageIso, language)}
+                        className="font-mono text-xs text-ink-faint"
+                      >
+                        {formatRelativeTime(ageIso, language)}
+                      </time>
+                    ) : (
+                      <span />
+                    )}
+                    <Button asChild variant="secondary" size="sm" className="h-8">
+                      <Link to={item.href || '/dashboard'}>
+                        {t(`attention.actions.${attentionActionKey(item.kind)}`)}
+                        <ChevronRight className="rtl:rotate-180" aria-hidden />
+                      </Link>
+                    </Button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+          {hasMore && (
+            <div className="shrink-0 border-t border-line pt-2">
+              <Button variant="ghost" size="sm" onClick={onToggle} aria-expanded={showAll}>
+                {showAll
+                  ? t('attention.showLess')
+                  : t('attention.viewAll', { count: items.length })}
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  )
+}
+
+function KpiCard({
+  icon: Icon,
+  label,
+  hint,
+  value,
+  tone,
+}: {
+  icon: LucideIcon
+  label: string
+  hint: string
+  value: string
+  tone: 'brand' | 'signal' | 'danger' | 'info'
+}) {
+  const toneClasses = {
+    brand: 'bg-brand-soft text-brand-700 dark:text-brand-300',
+    signal: 'bg-signal-soft text-signal',
+    danger: 'bg-danger-soft text-danger',
+    info: 'bg-info-soft text-info',
+  } as const
+
+  return (
+    <Card className="flex flex-col justify-between gap-2 p-3.5 sm:p-4">
+      <div className="flex items-start justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink-muted">
+          {label}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={hint}
+                className="inline-flex rounded-full text-ink-faint transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+              >
+                <Info className="size-3.5" aria-hidden />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{hint}</TooltipContent>
+          </Tooltip>
+        </p>
+        <span
+          className={cn(
+            'flex size-8 shrink-0 items-center justify-center rounded-card',
+            toneClasses[tone],
+          )}
+          aria-hidden
+        >
+          <Icon className="size-4" />
+        </span>
+      </div>
+      <p className="font-mono text-2xl font-semibold leading-none tabular-nums text-ink">
+        {value}
+      </p>
+    </Card>
+  )
+}
+
+function KpiGrid({
+  pulse,
+  language,
+  t,
+}: {
+  pulse: DashboardSummary['pulse'] | undefined
+  language: string | undefined
+  t: TFunction
+}) {
+  const empty = t('kpi.noData')
+  const valueOrEmpty = (value: number | null | undefined) =>
+    typeof value === 'number' ? formatCount(value, language) : empty
+  const duration =
+    typeof pulse?.medianResponseSeconds === 'number'
+      ? formatDuration(pulse.medianResponseSeconds, language, t)
+      : empty
+
+  return (
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <KpiCard
+        icon={CheckCircle2}
+        tone="brand"
+        label={t('pulse.confirmedToday')}
+        hint={t('pulse.hints.confirmedToday')}
+        value={valueOrEmpty(pulse?.confirmedToday)}
+      />
+      <KpiCard
+        icon={Clock}
+        tone="signal"
+        label={t('pulse.waitingOnCustomer')}
+        hint={t('pulse.hints.waitingOnCustomer')}
+        value={valueOrEmpty(pulse?.waitingOnCustomer)}
+      />
+      <KpiCard
+        icon={AlertTriangle}
+        tone="danger"
+        label={t('pulse.escalations')}
+        hint={t('pulse.hints.escalations')}
+        value={valueOrEmpty(pulse?.escalations)}
+      />
+      <KpiCard
+        icon={Activity}
+        tone="info"
+        label={t('pulse.medianResponse')}
+        hint={t('pulse.hints.medianResponse')}
+        value={duration}
+      />
+    </div>
+  )
+}
+
+function RecentOrdersCard({
+  orders,
+  language,
+  t,
+}: {
+  orders: Order[]
+  language: string | undefined
+  t: TFunction
+}) {
+  return (
+    <Card>
+      <CardHeader
+        title={t('recentOrders.title')}
+        description={t('recentOrders.description')}
+        action={
+          <Button asChild variant="link" size="sm">
+            <Link to="/dashboard/orders">
+              {t('recentOrders.viewAll')}
+              <ChevronRight className="rtl:rotate-180" aria-hidden />
+            </Link>
+          </Button>
+        }
+      />
+
+      {orders.length === 0 ? (
+        <p className="py-8 text-center text-sm text-ink-muted">{t('recentOrders.empty')}</p>
+      ) : (
+        <>
+          <TableContainer className="hidden md:block">
+            <Table>
+              <TableCaption className="sr-only">{t('recentOrders.caption')}</TableCaption>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>{t('recentOrders.columns.order')}</TableHead>
+                  <TableHead>{t('recentOrders.columns.customer')}</TableHead>
+                  <TableHead>{t('recentOrders.columns.product')}</TableHead>
+                  <TableHead className="text-end">{t('recentOrders.columns.total')}</TableHead>
+                  <TableHead>{t('recentOrders.columns.status')}</TableHead>
+                  <TableHead className="text-end">{t('recentOrders.columns.age')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {orders.map((order) => (
+                  <TableRow key={order.id}>
+                    <TableCell className="font-mono text-[13px]">
+                      <Link
+                        to={orderHref(order)}
+                        className="text-brand-700 underline-offset-4 hover:underline dark:text-brand-300"
+                      >
+                        {order.platformOrderId}
+                      </Link>
+                    </TableCell>
+                    <TableCell>
+                      <span className="block text-sm text-ink">{order.customerName}</span>
+                      <span className="block font-mono text-xs text-ink-faint">
+                        {formatPhone(order.customerPhone)}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <span className="block max-w-56 truncate text-sm text-ink">
+                        {order.productName}
+                      </span>
+                      {order.quantity > 1 && (
+                        <span className="block text-xs text-ink-faint">
+                          ×{formatCount(order.quantity, language)}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-end font-mono tabular-nums">
+                      {formatCurrency(order.totalAmount, language)}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge
+                        status={order.status}
+                        label={t(`recentOrders.status.${order.status}`, { defaultValue: order.status })}
+                      />
+                    </TableCell>
+                    <TableCell className="text-end">
+                      <time
+                        dateTime={order.createdAt}
+                        title={formatDateTime(order.createdAt, language)}
+                        className="font-mono text-xs text-ink-muted"
+                      >
+                        {formatRelativeTime(order.createdAt, language)}
+                      </time>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+
+          <ul className="divide-y divide-line-light md:hidden">
+            {orders.map((order) => (
+              <li key={order.id} className="py-3 first:pt-0 last:pb-0">
+                <div className="flex items-start justify-between gap-2">
+                  <Link
+                    to={orderHref(order)}
+                    className="font-mono text-[13px] font-medium text-brand-700 underline-offset-4 hover:underline dark:text-brand-300"
+                  >
+                    {order.platformOrderId}
+                  </Link>
+                  <StatusBadge
+                    status={order.status}
+                    label={t(`recentOrders.status.${order.status}`, { defaultValue: order.status })}
+                  />
+                </div>
+                <p className="mt-1 text-sm text-ink">
+                  {order.customerName}
+                  <span className="ms-2 font-mono text-xs text-ink-faint">
+                    {formatPhone(order.customerPhone)}
+                  </span>
+                </p>
+                <p className="mt-0.5 truncate text-[13px] text-ink-muted">{order.productName}</p>
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <time
+                    dateTime={order.createdAt}
+                    title={formatDateTime(order.createdAt, language)}
+                    className="font-mono text-xs text-ink-faint"
+                  >
+                    {formatRelativeTime(order.createdAt, language)}
+                  </time>
+                  <span className="font-mono text-sm font-medium tabular-nums text-ink">
+                    {formatCurrency(order.totalAmount, language)}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Card>
+  )
+}
+
+function NewAccountCard({
+  whatsappConnected,
+  t,
+}: {
+  whatsappConnected: boolean
+  t: TFunction
+}) {
+  const stepClass =
+    'rounded-card border border-line bg-surface p-3 transition-colors hover:border-line-strong hover:bg-surface-sunken/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500'
+
+  return (
+    <Card>
+      <EmptyState
+        icon={<PackageOpen className="size-5" />}
+        title={t('newAccount.title')}
+        description={t('newAccount.description')}
+        className="pb-4"
+      />
+      <div className="mx-auto grid max-w-2xl gap-3 pb-2 sm:grid-cols-2">
+        <Link to="/dashboard/settings?tab=whatsapp" className={stepClass}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2 text-sm font-medium text-ink">
+              <Smartphone className="size-4 text-brand-600" aria-hidden />
+              {t('newAccount.connectWhatsapp')}
+            </span>
+            {whatsappConnected ? (
+              <Badge variant="success">{t('newAccount.connected')}</Badge>
+            ) : (
+              <ChevronRight className="size-4 text-ink-faint rtl:rotate-180" aria-hidden />
+            )}
+          </div>
+          <p className="mt-1.5 text-[13px] text-ink-muted">{t('newAccount.connectWhatsappHint')}</p>
+        </Link>
+        <Link to="/dashboard/catalog" className={stepClass}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2 text-sm font-medium text-ink">
+              <Package className="size-4 text-brand-600" aria-hidden />
+              {t('newAccount.importCatalog')}
+            </span>
+            <ChevronRight className="size-4 text-ink-faint rtl:rotate-180" aria-hidden />
+          </div>
+          <p className="mt-1.5 text-[13px] text-ink-muted">{t('newAccount.importCatalogHint')}</p>
+        </Link>
+      </div>
+    </Card>
+  )
+}
+
+export function DashboardHome() {
+  const { t, i18n } = useTranslation('dashboard')
+  const { user } = useAuth()
+  const language = i18n.language
+  const [showAllAttention, setShowAllAttention] = useState(false)
+
+  const summaryQuery = useQuery({
+    queryKey: queryKeys.dashboardSummary(),
+    queryFn: () => api.get<DashboardSummary>('/dashboard/summary'),
+  })
+  const agentConfigQuery = useAgentConfig()
+  const whatsappQuery = useWhatsAppStatus()
+
+  const summary = summaryQuery.data
+  const noRecentOrders = summaryQuery.isSuccess && summary?.recentOrders.length === 0
+  const productsQuery = useProducts({ limit: 1 }, noRecentOrders)
+  const isNewAccount =
+    noRecentOrders &&
+    productsQuery.isSuccess &&
+    productsQuery.data.data.length === 0
+
+  const attention = useMemo(() => {
+    const items = summary?.attention ?? []
+    return [...items].sort((a, b) => {
+      const bySeverity = (severityOrder[a.severity] ?? 3) - (severityOrder[b.severity] ?? 3)
+      if (bySeverity !== 0) return bySeverity
+      return (b.ageSeconds ?? 0) - (a.ageSeconds ?? 0)
+    })
+  }, [summary])
+
+  const whatsappConnected = whatsappQuery.data?.status === 'connected'
+  const agentState =
+    whatsappQuery.data && !whatsappConnected
+      ? 'disconnected'
+      : agentConfigQuery.data?.isActive === false
+        ? 'paused'
+        : whatsappConnected
+          ? 'active'
+          : 'unknown'
+  const statusLoading = agentConfigQuery.isPending || whatsappQuery.isPending
+
+  const displayName = user?.name?.trim() || user?.email?.split('@')[0]
+  const title = displayName ? t('greeting', { name: displayName }) : t('greetingFallback')
+  const dateLabel = formatDate(new Date(), language, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+
+  return (
+    <Page
+      title={title}
+      description={dateLabel}
+      actions={
+        statusLoading ? (
+          <Skeleton className="h-5 w-32 rounded-full" />
+        ) : (
+          <StatusBadge status={agentState} label={t(`agentStatus.${agentState}`)} />
+        )
+      }
+    >
+      {summaryQuery.isPending && <OverviewSkeleton label={t('loading')} />}
+
+      {summaryQuery.isError && (
+        <Card>
+          <div role="alert">
+            <ErrorState
+              title={t('error.title')}
+              description={t('error.description')}
+              onRetry={() => void summaryQuery.refetch()}
+              retryLabel={t('error.retry')}
+            />
+          </div>
+        </Card>
+      )}
+
+      {summaryQuery.isSuccess && summary && isNewAccount && (
+        <NewAccountCard whatsappConnected={whatsappConnected} t={t} />
+      )}
+
+      {summaryQuery.isSuccess && summary && !isNewAccount && (
+        <>
+          <KpiGrid pulse={summary.pulse} language={language} t={t} />
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+            <Card className="flex h-full min-w-0 flex-col">
+              <CardHeader
+                title={t('charts.activity.title')}
+                description={t('charts.activity.description')}
+              />
+              <OrderActivityChart
+                data={summary.charts?.orderTrend ?? []}
+                title={t('charts.activity.title')}
+                emptyLabel={t('charts.activity.empty')}
+                ariaLabel={t('charts.activity.aria')}
+                legend={{
+                  received: t('charts.activity.legend.received'),
+                  confirmed: t('charts.activity.legend.confirmed'),
+                }}
+                tooltip={{
+                  created: t('charts.activity.tooltip.created'),
+                  confirmed: t('charts.activity.tooltip.confirmed'),
+                  pending: t('charts.activity.tooltip.pending'),
+                  cancelled: t('charts.activity.tooltip.cancelled'),
+                }}
+                formatDate={(date) =>
+                  formatDate(new Date(`${date}T12:00:00`), language, {
+                    day: '2-digit',
+                    month: '2-digit',
+                  })
+                }
+                formatNumber={(value) => formatNumber(value, language)}
+              />
+            </Card>
+            <AttentionCard
+              items={attention}
+              showAll={showAllAttention}
+              onToggle={() => setShowAllAttention((value) => !value)}
+              language={language}
+              t={t}
+            />
+          </div>
+          <RecentOrdersCard orders={summary.recentOrders} language={language} t={t} />
+        </>
+      )}
     </Page>
   )
 }

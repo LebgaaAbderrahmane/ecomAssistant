@@ -9,7 +9,8 @@
     "client": "العميل",
     "lastMessage": "آخر رسالة",
     "status": "الحالة",
-    "since": "منذ"
+    "since": "منذ",
+    "phone": "الهاتف"
   },
   "status": {
     "takenOver": "تمت المتابعة",
@@ -17,5 +18,25 @@
   },
   "resolve": "حل",
   "empty": "لا توجد تصعيدات",
-  "emptyDescription": "ستظهر هنا المحادثات التي تحتاج إلى انتباهك"
+  "emptyDescription": "ستظهر هنا المحادثات التي تحتاج إلى انتباهك",
+  "paginationEnd": "تم تحميل جميع التصعيدات ({{total}}).",
+  "columns.actions": "إجراءات",
+  "filters": {
+    "label": "الفلاتر",
+    "searchLabel": "ابحث في التصعيدات",
+    "searchPlaceholder": "العميل، الهاتف، الرسالة...",
+    "status": "الحالة",
+    "all": "الكل",
+    "pending": "قيد الانتظار",
+    "takenOver": "تمت المتابعة"
+  },
+  "actions": {
+    "resolveSelected": "حل المحدد",
+    "selectEscalation": "تحديد {{name}}"
+  },
+  "bulkResolved": "تم حل {{count}} تصعيد",
+  "bulkError": "تعذر حل بعض التصعيدات",
+  "drawer": {
+    "description": "تفاصيل التصعيد"
+  }
 }

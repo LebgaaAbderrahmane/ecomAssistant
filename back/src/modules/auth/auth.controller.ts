@@ -41,6 +41,19 @@ export async function updateMe(req: AuthenticatedRequest, res: Response, next: N
   }
 }
 
+export async function updatePreferences(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    res.json(
+      await authService.updatePreferredLanguage(
+        req.merchant!.merchantId,
+        req.body.preferredLanguage,
+      ),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
 export const signup = async (
   req: Request,
   res: Response,

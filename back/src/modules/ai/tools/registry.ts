@@ -737,7 +737,7 @@ const escalateConversation: ToolHandler = async (entities) => {
   await prisma.conversation.update({
     where: { id: conversationId },
     // A chat resolved before must show on the Escalations page again.
-    data: { takenOverByHuman: true, escalatedAt: new Date(), status: 'ACTIVE' },
+    data: { takenOverByHuman: true, escalatedAt: new Date(), status: 'ACTIVE', escalationReason: reason },
   });
 
   const customer = await prisma.customer.findUnique({

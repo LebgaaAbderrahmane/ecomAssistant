@@ -9,6 +9,12 @@
     <script>
       ;(function () {
         try {
+          var savedLanguage = (localStorage.getItem('language') || 'fr').split('-')[0]
+          var lang = savedLanguage === 'ar' ? 'ar' : savedLanguage === 'en' ? 'en' : 'fr'
+          document.documentElement.lang = lang
+          document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
+        } catch (_) {}
+        try {
           var theme = localStorage.getItem('theme') || 'system'
           var dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
           if (dark) document.documentElement.classList.add('dark')

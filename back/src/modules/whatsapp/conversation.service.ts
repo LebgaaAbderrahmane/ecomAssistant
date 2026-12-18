@@ -46,6 +46,8 @@ export const conversationService = {
       filePath?: string;
       createdAt?: Date;
       whatsappMessageId?: string;
+      deliveryStatus?: string;
+      deliveryError?: string;
     } = {},
   ) => {
     const now = opts.createdAt ?? new Date();
@@ -65,6 +67,8 @@ export const conversationService = {
           messageType: opts.messageType ?? "text",
           filePath: opts.filePath ?? null,
           whatsappMessageId: opts.whatsappMessageId ?? null,
+          deliveryStatus: opts.deliveryStatus ?? null,
+          deliveryError: opts.deliveryError ?? null,
           createdAt: now,
         },
       }),

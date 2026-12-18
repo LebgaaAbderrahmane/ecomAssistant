@@ -70,6 +70,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         prev.map((n) => (n.id === id ? { ...n, read: true } : n)),
       );
       setUnreadCount((prev) => Math.max(0, prev - 1));
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
     } catch {
       /* ignore */
     }
@@ -80,6 +81,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       await api.post("/whatsapp/notifications/read-all", {});
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
       setUnreadCount(0);
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
     } catch {
       /* ignore */
     }
@@ -100,6 +102,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
         if (data.type === "session.status") {
           const newStatus = data.status === "ready" ? "connected" : data.status;
+          void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+          void queryClient.invalidateQueries({ queryKey: ["whatsapp", "status"] });
           setWhatsappStatus((prev) => {
             if (prev !== "unknown" && prev !== newStatus) {
               if (newStatus === "disconnected" || newStatus === "logout") {
@@ -135,8 +139,20 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           window.dispatchEvent(new CustomEvent("products:synced", { detail: data }));
         }
 
+        if (data.type === "message.created" || data.type === "conversation.updated") {
+          void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+          if (data.conversationId) {
+            void queryClient.invalidateQueries({
+              queryKey: ["conversation-messages", data.conversationId],
+            });
+          }
+          void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+          window.dispatchEvent(new CustomEvent("inbox:updated", { detail: data }));
+        }
+
         if (data.type === "notification") {
           void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+          void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
         }
 
         reconnectDelay.current = 1000;
