@@ -1434,7 +1434,7 @@ export function Settings() {
   return (
     <Page title={t('title')} description={t('subtitle')}>
       <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-6">
-        <aside className="min-w-0 lg:sticky lg:top-0 lg:self-start">
+        <aside className="min-w-0 lg:sticky lg:top-5 lg:self-start">
           <nav
             aria-label={t('sectionNavLabel')}
             className="scrollbar-thin flex gap-1 overflow-x-auto rounded-card border border-line bg-surface-sunken p-1 lg:flex-col lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0"
