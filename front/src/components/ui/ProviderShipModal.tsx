@@ -1,149 +1,270 @@
-import { useState, useEffect } from 'react'
-import { Truck, X, Loader2 } from 'lucide-react'
-import { Button } from './Button.js'
-import { api } from '../../lib/api.js'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Truck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { getProviderMeta } from '@ecomassistant/shared'
-
-interface ProviderInfo {
-  key: string
-  connected: boolean
-  available: boolean
-}
+import { getProviderMeta, type DeliveryProviderKey } from '@ecomassistant/shared'
+import { useDeliveryProviders, useShipOrder } from '../../api/queries.js'
+import {
+  Banner,
+  Button,
+  buttonVariants,
+  Dialog,
+  DialogContent,
+  EmptyState,
+  ErrorState,
+  Input,
+  Spinner,
+} from '../primitives/index.js'
 
 interface ProviderShipModalProps {
   open: boolean
   onClose: () => void
   orderIds: string[]
+  orderLabels?: Record<string, string>
   onComplete: () => void
 }
 
-export function ProviderShipModal({ open, onClose, orderIds, onComplete }: ProviderShipModalProps) {
+export function ProviderShipModal({
+  open,
+  onClose,
+  orderIds,
+  orderLabels,
+  onComplete,
+}: ProviderShipModalProps) {
   const { t } = useTranslation('orders')
-  const [providers, setProviders] = useState<ProviderInfo[]>([])
+  const providersQuery = useDeliveryProviders(open)
+  const shipOrder = useShipOrder()
+
   const [selectedProvider, setSelectedProvider] = useState<string | null>(null)
   const [weight, setWeight] = useState('0.5')
-  const [loading, setLoading] = useState(false)
-  const [fetching, setFetching] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [failedIds, setFailedIds] = useState<string[]>([])
 
   useEffect(() => {
     if (open) {
-      setFetching(true)
       setSelectedProvider(null)
       setWeight('0.5')
-      api.get<ProviderInfo[]>('/delivery/providers')
-        .then(setProviders)
-        .catch(() => setProviders([]))
-        .finally(() => setFetching(false))
+      setBusy(false)
+      setFailedIds([])
     }
   }, [open])
 
-  const handleShip = async () => {
-    if (!selectedProvider) return
-    setLoading(true)
-    let success = 0
-    let errors = 0
-    for (const id of orderIds) {
-      try {
-        await api.post(`/delivery/ship-order/${id}`, { provider: selectedProvider, weight: parseFloat(weight) || 0.5 })
-        success++
-      } catch {
-        errors++
-      }
-    }
-    setLoading(false)
-    if (success > 0) toast.success(t('toast.shipSuccess', { count: success }))
-    if (errors > 0) toast.error(t('toast.shipError'))
-    onComplete()
-    onClose()
+  const weightValue = Number(weight)
+  const weightInvalid = !weight || Number.isNaN(weightValue) || weightValue <= 0
+
+  const handleClose = () => {
+    if (!busy) onClose()
   }
 
-  if (!open) return null
+  const shipOrders = async (ids: string[]) => {
+    if (!selectedProvider || weightInvalid || ids.length === 0) return
+    const provider = selectedProvider
+    const parsedWeight = weightValue
+    setBusy(true)
 
-  const hasSelection = selectedProvider !== null
+    const succeeded: string[] = []
+    const failed: string[] = []
+    for (const id of ids) {
+      try {
+        await shipOrder.mutateAsync({ orderId: id, provider, weight: parsedWeight })
+        succeeded.push(id)
+      } catch {
+        failed.push(id)
+      }
+    }
+
+    setBusy(false)
+    const remaining = failedIds.filter((id) => !ids.includes(id))
+    setFailedIds([...remaining, ...failed])
+
+    if (succeeded.length > 0) {
+      onComplete()
+      toast.success(t('toast.shipSuccess', { count: succeeded.length }))
+    }
+    if (failed.length > 0) {
+      toast.error(t('toast.shipPartial', { success: succeeded.length, failed: failed.length }), {
+        description: t('shipModal.failedDescription'),
+      })
+    }
+    if (remaining.length === 0 && failed.length === 0) {
+      onClose()
+    }
+  }
+
+  const providers = providersQuery.data ?? []
+  const connectedProviders = providers.filter((provider) => provider.connected && provider.available)
+  const hasFailures = failedIds.length > 0
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center">
-      <div className="fixed inset-0 bg-black/50" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-lg rounded-xl bg-surface p-6 shadow-xl border border-on">
-        <button onClick={onClose} className="absolute top-4 right-4 text-on-faint hover:text-on">
-          <X className="h-5 w-5" />
-        </button>
-
-        <h2 className="text-lg font-semibold text-on">{t('actions.ship')}</h2>
-        <p className="mt-1 text-sm text-on-muted">{t('shipModal.selectProvider')}</p>
-
-        {fetching ? (
-          <div className="flex justify-center py-8">
-            <Loader2 className="h-6 w-6 animate-spin text-on-faint" />
+    <Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
+      <DialogContent
+        title={t('shipModal.title', { count: orderIds.length })}
+        description={t('shipModal.description')}
+      >
+        {providersQuery.isPending ? (
+          <div className="flex justify-center py-10">
+            <Spinner />
           </div>
+        ) : providersQuery.isError ? (
+          <ErrorState
+            title={t('shipModal.providersError')}
+            onRetry={() => void providersQuery.refetch()}
+            retryLabel={t('actions.retry')}
+          />
+        ) : providers.length === 0 ? (
+          <EmptyState title={t('shipModal.providersEmpty')} />
         ) : (
-          <>
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              {providers.map((p) => {
-                const meta = getProviderMeta(p.key as any)
-                const isActive = p.connected && p.available
-                const isSelected = selectedProvider === p.key
-
-                return (
-                  <button
-                    key={p.key}
-                    onClick={() => isActive && setSelectedProvider(p.key)}
-                    disabled={!isActive}
-                    className={`relative flex flex-col items-center gap-2 rounded-lg border p-4 transition-all ${
-                      isSelected
-                        ? 'border-brand-600 ring-2 ring-brand-600 bg-brand-50/50'
-                        : isActive
-                          ? 'border-on hover:border-brand-600 hover:shadow-sm cursor-pointer'
-                          : 'border-on-light opacity-50 cursor-not-allowed'
-                    }`}
+          <div className="space-y-4">
+            {connectedProviders.length === 0 && !hasFailures && (
+              <Banner
+                tone="warning"
+                title={t('shipModal.noConnected')}
+                action={
+                  <Link
+                    to="/dashboard/settings"
+                    onClick={onClose}
+                    className={buttonVariants({ variant: 'secondary', size: 'sm' })}
                   >
-                    {meta?.logo ? (
-                      <img src={meta.logo} alt={meta.name} className="h-12 w-36 object-contain" />
-                    ) : (
-                      <div className="h-12 w-12 rounded-xl bg-surface-secondary flex items-center justify-center">
-                        <Truck className="h-6 w-6 text-on-faint" />
-                      </div>
-                    )}
-                    <span className="text-sm font-medium text-on">{meta?.name ?? p.key}</span>
-                    {!isActive && (
-                      <span className="text-xs text-on-faint">
-                        {p.available ? t('shipModal.notConnected') : t('shipModal.notAvailable')}
-                      </span>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
+                    {t('shipModal.goToDelivery')}
+                  </Link>
+                }
+              />
+            )}
 
-            {hasSelection && (
-              <div className="mt-4 space-y-3">
-                <div>
-                  <label className="block text-sm font-medium text-on-secondary mb-1">{t('shipModal.weight')}</label>
-                  <input
+            {!hasFailures && (
+              <>
+                <div className="space-y-2">
+                  <p className="text-[13px] font-medium text-ink">{t('shipModal.selectProvider')}</p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {providers.map((provider) => {
+                      const meta = getProviderMeta(provider.key as DeliveryProviderKey)
+                      const active = provider.connected && provider.available
+                      const selected = selectedProvider === provider.key
+
+                      return (
+                        <button
+                          key={provider.key}
+                          type="button"
+                          aria-pressed={selected}
+                          disabled={!active || busy}
+                          onClick={() => active && setSelectedProvider(provider.key)}
+                          className={`flex items-center gap-3 rounded-card border p-3 text-start transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                            selected
+                              ? 'border-brand-600 bg-brand-soft ring-2 ring-brand-600'
+                              : active
+                                ? 'border-line bg-surface hover:border-brand-600 hover:bg-surface-sunken'
+                                : 'border-line-light bg-surface'
+                          }`}
+                        >
+                          {meta?.logo ? (
+                            <img
+                              src={meta.logo}
+                              alt=""
+                              className="h-10 w-24 shrink-0 object-contain"
+                              aria-hidden
+                            />
+                          ) : (
+                            <span className="flex size-10 shrink-0 items-center justify-center rounded-btn bg-surface-sunken text-ink-faint">
+                              <Truck className="size-5" aria-hidden />
+                            </span>
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium text-ink">
+                              {meta?.name ?? provider.key}
+                            </span>
+                            {!active && (
+                              <span className="block text-xs text-ink-faint">
+                                {provider.available
+                                  ? t('shipModal.notConnected')
+                                  : t('shipModal.notAvailable')}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {selectedProvider && (
+                  <Input
                     type="number"
                     step="0.1"
                     min="0.1"
+                    label={t('shipModal.weight')}
+                    hint={t('shipModal.weightHint')}
+                    error={weightInvalid ? t('shipModal.weightInvalid') : undefined}
                     value={weight}
-                    onChange={(e) => setWeight(e.target.value)}
-                    className="block w-full h-10 rounded-md border border-on bg-surface px-3 text-sm text-on placeholder:text-on-faint focus:outline-none focus:ring-2 focus:ring-brand-600"
+                    onChange={(event) => setWeight(event.target.value)}
+                    className="max-w-40"
                   />
+                )}
+
+                {!selectedProvider && connectedProviders.length > 0 && (
+                  <p className="text-xs text-ink-faint">{t('shipModal.noSelection')}</p>
+                )}
+              </>
+            )}
+
+            {hasFailures && (
+              <div className="space-y-3 rounded-card border border-danger/20 bg-danger-soft p-3 text-danger">
+                <div>
+                  <p className="text-sm font-medium">
+                    {t('shipModal.failedTitle', { count: failedIds.length })}
+                  </p>
+                  <p className="mt-0.5 text-[13px]">{t('shipModal.failedDescription')}</p>
                 </div>
+                <ul className="space-y-2">
+                  {failedIds.map((id) => (
+                    <li key={id} className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate font-mono text-xs tabular" dir="ltr">
+                        {orderLabels?.[id] ?? id}
+                      </span>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        loading={busy}
+                        disabled={busy}
+                        onClick={() => void shipOrders([id])}
+                      >
+                        {t('shipModal.retry')}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                {failedIds.length > 1 && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={busy}
+                    disabled={busy}
+                    onClick={() => void shipOrders(failedIds)}
+                  >
+                    {t('shipModal.retryAll')}
+                  </Button>
+                )}
               </div>
             )}
 
-            <div className="mt-6 flex justify-end gap-3">
-              <Button variant="secondary" size="sm" onClick={onClose} disabled={loading}>
-                {t('cancel', { ns: 'common' })}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="secondary" size="sm" onClick={handleClose} disabled={busy}>
+                {hasFailures ? t('shipModal.close') : t('shipModal.cancel')}
               </Button>
-              <Button size="sm" onClick={handleShip} loading={loading} disabled={!hasSelection || !weight || parseFloat(weight) <= 0}>
-                {t('shipModal.confirm')}
-              </Button>
+              {!hasFailures && (
+                <Button
+                  size="sm"
+                  loading={busy}
+                  disabled={!selectedProvider || weightInvalid}
+                  onClick={() => void shipOrders(orderIds)}
+                >
+                  {t('shipModal.confirm')}
+                </Button>
+              )}
             </div>
-          </>
+          </div>
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

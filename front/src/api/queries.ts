@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api.js'
 import type {
   AgentConfig,
+  BulkMutationResult,
   Customer,
+  DeliveryProviderInfo,
   DeliveryStatus,
   Escalation,
   ListResponse,
@@ -36,6 +38,7 @@ export const queryKeys = {
   storeStatus: () => ['store-connection', 'status'] as const,
   whatsappStatus: () => ['whatsapp', 'status'] as const,
   deliveryStatus: () => ['delivery', 'status'] as const,
+  deliveryProviders: () => ['delivery', 'providers'] as const,
   dashboardSummary: () => ['dashboard', 'summary'] as const,
 }
 
@@ -124,13 +127,22 @@ export function useDeliveryStatus() {
   })
 }
 
+export function useDeliveryProviders(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.deliveryProviders(),
+    enabled,
+    queryFn: () => api.get<DeliveryProviderInfo[]>('/delivery/providers'),
+  })
+}
+
 export function useBulkOrderStatus() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (body: { orderIds: string[]; status: string }) =>
-      api.patch<{ count: number }>('/orders/bulk-status', body),
+      api.patch<BulkMutationResult>('/orders/bulk-status', body),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['orders'] })
+      void client.invalidateQueries({ queryKey: ['order'] })
       void client.invalidateQueries({ queryKey: ['dashboard'] })
     },
   })
@@ -140,8 +152,38 @@ export function useBulkOrderHold() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (body: { orderIds: string[]; hold: boolean }) =>
-      api.patch<{ count: number }>('/orders/bulk-hold', body),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ['orders'] }),
+      api.patch<BulkMutationResult>('/orders/bulk-hold', body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['orders'] })
+      void client.invalidateQueries({ queryKey: ['order'] })
+      void client.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+  })
+}
+
+export function useBulkOrderTracking() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { orderIds: string[]; trackingNumber: string; deliveryProvider: string }) =>
+      api.patch<BulkMutationResult>('/orders/bulk-tracking', body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['orders'] })
+      void client.invalidateQueries({ queryKey: ['order'] })
+      void client.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+  })
+}
+
+export function useShipOrder() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ orderId, provider, weight }: { orderId: string; provider: string; weight: number }) =>
+      api.post<unknown>(`/delivery/ship-order/${orderId}`, { provider, weight }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['orders'] })
+      void client.invalidateQueries({ queryKey: ['order'] })
+      void client.invalidateQueries({ queryKey: ['dashboard'] })
+    },
   })
 }
 
