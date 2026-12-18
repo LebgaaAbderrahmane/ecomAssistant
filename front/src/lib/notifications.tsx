@@ -100,6 +100,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
         if (data.type === "session.status") {
           const newStatus = data.status === "ready" ? "connected" : data.status;
+          void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+          void queryClient.invalidateQueries({ queryKey: ["whatsapp", "status"] });
           setWhatsappStatus((prev) => {
             if (prev !== "unknown" && prev !== newStatus) {
               if (newStatus === "disconnected" || newStatus === "logout") {
@@ -137,6 +139,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
         if (data.type === "notification") {
           void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+          void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
         }
 
         reconnectDelay.current = 1000;
