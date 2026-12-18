@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Bell, Check, Globe, Monitor, Moon, Sun, AlertTriangle, CheckCircle2 } from 'lucide-react'
@@ -34,9 +35,10 @@ function NotificationsMenu() {
   const { t, i18n } = useTranslation('layout')
   const navigate = useNavigate()
   const { notifications, unreadCount, markAsRead, markAllAsRead, whatsappConnected } = useNotifications()
+  const [open, setOpen] = useState(false)
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <IconButton
           aria-label={t('topbar.notifications')}
@@ -85,6 +87,7 @@ function NotificationsMenu() {
                   type="button"
                   onClick={() => {
                     void markAsRead(notif.id)
+                    setOpen(false)
                     if (notif.link) navigate(notif.link)
                   }}
                   className={cn(
@@ -115,9 +118,16 @@ function NotificationsMenu() {
           )}
         </div>
         <div className="border-t border-line p-1">
-          <DropdownMenuItem onSelect={() => navigate('/dashboard/notifications')}>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false)
+              navigate('/dashboard/notifications')
+            }}
+            className="flex w-full items-center rounded-btn px-2.5 py-2 text-start text-sm text-ink transition-colors hover:bg-surface-sunken"
+          >
             {t('topbar.viewAll')}
-          </DropdownMenuItem>
+          </button>
         </div>
       </PopoverContent>
     </Popover>
