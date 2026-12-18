@@ -26,12 +26,12 @@ export function SettingsLayout() {
   const { t } = useTranslation('settings')
 
   return (
-    <Page title={t('title')} description={t('subtitle')}>
-      <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-6">
-        <aside className="min-w-0 lg:sticky lg:top-5 lg:self-start">
+    <Page title={t('title')} description={t('subtitle')} fill>
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+        <aside className="flex min-h-0 min-w-0 flex-col border-b border-line p-2 lg:border-b-0 lg:border-e lg:p-3">
           <nav
             aria-label={t('sectionNavLabel')}
-            className="scrollbar-thin flex gap-1 overflow-x-auto rounded-card border border-line bg-surface-sunken p-1 lg:flex-col lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0"
+            className="scrollbar-thin flex gap-1 overflow-x-auto rounded-card border border-line bg-surface-sunken p-1 lg:flex-1 lg:flex-col lg:overflow-y-auto lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0"
           >
             {tabItems.map((item) => {
               const Icon = item.icon
@@ -56,7 +56,7 @@ export function SettingsLayout() {
           </nav>
         </aside>
 
-        <section className="min-w-0">
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden">
           <Outlet />
         </section>
       </div>

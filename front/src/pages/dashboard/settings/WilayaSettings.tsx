@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { RotateCcw, Save } from 'lucide-react'
 import { toast } from 'sonner'
 import { WILAYAS } from '@ecomassistant/shared'
 import { api } from '../../../lib/api.js'
@@ -21,6 +20,8 @@ import {
   TableHeader,
   TableRow,
 } from '../../../components/primitives/index.js'
+import { SettingsSaveBar } from './components/SettingsSaveBar.js'
+import { SettingsSection } from './components/SettingsSection.js'
 
 interface WilayaCost {
   wilayaCode: number
@@ -153,10 +154,28 @@ export function WilayaSettings() {
   const wilayaName = (wilaya: (typeof WILAYAS)[number]) =>
     language.startsWith('ar') ? wilaya.nameAr : wilaya.name
 
+  const ready = !loading && !loadError
+
   return (
-    <div className="space-y-5 pb-2">
+    <SettingsSection
+      footer={
+        ready ? (
+          <SettingsSaveBar
+            dirty={dirty}
+            invalid={invalid}
+            invalidMessage={t('wilaya.invalidCost')}
+            message={dirty ? t('wilaya.saveBar', { count: changedCount }) : t('wilaya.upToDate')}
+            saving={saving}
+            resetLabel={t('reset', { ns: 'common' })}
+            saveLabel={t('save', { ns: 'common' })}
+            onReset={handleReset}
+            onSave={() => void handleSave()}
+          />
+        ) : undefined
+      }
+    >
       <div>
-        <h1 className="text-2xl font-bold text-ink">{t('tabs.wilaya')}</h1>
+        <h2 className="text-2xl font-bold text-ink">{t('tabs.wilaya')}</h2>
         <p className="mt-1 text-sm text-ink-muted">{t('wilaya.description')}</p>
       </div>
 
@@ -276,36 +295,8 @@ export function WilayaSettings() {
               </div>
             )}
           </Card>
-
-          <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface/95 p-3 shadow-pop backdrop-blur">
-            <p className="text-sm text-ink-muted" aria-live="polite">
-              {invalid
-                ? t('wilaya.invalidCost')
-                : dirty
-                  ? t('wilaya.saveBar', { count: changedCount })
-                  : t('wilaya.upToDate')}
-            </p>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                onClick={handleReset}
-                disabled={!dirty || saving}
-              >
-                <RotateCcw className="size-4" aria-hidden />
-                {t('wilaya.reset')}
-              </Button>
-              <Button
-                onClick={() => void handleSave()}
-                disabled={!dirty || invalid}
-                loading={saving}
-              >
-                <Save className="size-4" aria-hidden />
-                {t('save', { ns: 'common' })}
-              </Button>
-            </div>
-          </div>
         </>
       )}
-    </div>
+    </SettingsSection>
   )
 }

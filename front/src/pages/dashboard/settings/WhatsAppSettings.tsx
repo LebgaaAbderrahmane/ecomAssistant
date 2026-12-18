@@ -30,6 +30,7 @@ import { useAuth } from "../../../lib/auth.js";
 import { useNotifications } from "../../../lib/notifications.js";
 import { useTranslation } from 'react-i18next';
 import { DELIVERY_PROVIDERS, getProviderMeta, DeliveryProviderKey } from '@ecomassistant/shared';
+import { SettingsSection } from './components/SettingsSection.js';
 
 export function WhatsAppSettings() {
   const { t } = useTranslation('settings');
@@ -159,11 +160,15 @@ export function WhatsAppSettings() {
   };
 
   if (loading)
-    return <div className="text-sm text-on-muted py-4">{t('loading', { ns: 'common' })}</div>;
+    return (
+      <SettingsSection>
+        <div className="text-sm text-on-muted py-4">{t('loading', { ns: 'common' })}</div>
+      </SettingsSection>
+    );
 
   if (qrBase64) {
     return (
-      <div className="space-y-6">
+      <SettingsSection>
         <div>
           <h1 className="text-2xl font-bold text-on">{t('tabs.whatsapp')}</h1>
           <p className="mt-1 text-sm text-on-muted">{t('whatsapp.description')}</p>
@@ -181,12 +186,12 @@ export function WhatsAppSettings() {
             </Button>
           </div>
         </Card>
-      </div>
+      </SettingsSection>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <SettingsSection>
       <div>
         <h1 className="text-2xl font-bold text-on">{t('tabs.whatsapp')}</h1>
         <p className="mt-1 text-sm text-on-muted">{t('whatsapp.description')}</p>
@@ -300,6 +305,6 @@ export function WhatsAppSettings() {
           </div>
         </div>
       )}
-    </div>
+    </SettingsSection>
   );
 }

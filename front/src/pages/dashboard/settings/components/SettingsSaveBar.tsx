@@ -23,7 +23,7 @@ export function SettingsSaveBar({
   onSave: () => void
 }) {
   return (
-    <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface/95 p-3 shadow-pop backdrop-blur">
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm text-ink-muted" aria-live="polite">
         {invalid ? invalidMessage : message}
       </p>

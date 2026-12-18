@@ -30,6 +30,7 @@ import { useAuth } from "../../../lib/auth.js";
 import { useNotifications } from "../../../lib/notifications.js";
 import { useTranslation } from 'react-i18next';
 import { DELIVERY_PROVIDERS, getProviderMeta, DeliveryProviderKey } from '@ecomassistant/shared';
+import { SettingsSection } from './components/SettingsSection.js';
 
 export function DeliverySettings() {
   const { t } = useTranslation('settings');
@@ -86,7 +87,7 @@ export function DeliverySettings() {
 
   if (loading) {
     return (
-      <div className="space-y-6">
+      <SettingsSection>
         <div>
           <h1 className="text-2xl font-bold text-on">{t('tabs.delivery')}</h1>
           <p className="mt-1 text-sm text-on-muted">{t('delivery.description')}</p>
@@ -94,12 +95,12 @@ export function DeliverySettings() {
         <div className="flex items-center justify-center py-12">
           <Loader2 className="h-6 w-6 animate-spin text-on-faint" />
         </div>
-      </div>
+      </SettingsSection>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <SettingsSection>
       <div>
         <h1 className="text-2xl font-bold text-on">{t('tabs.delivery')}</h1>
         <p className="mt-1 text-sm text-on-muted">{t('delivery.description')}</p>
@@ -206,6 +207,6 @@ export function DeliverySettings() {
           </div>
         </div>
       )}
-    </div>
+    </SettingsSection>
   );
 }

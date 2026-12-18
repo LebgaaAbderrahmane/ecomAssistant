@@ -30,6 +30,7 @@ import { useAuth } from "../../../lib/auth.js";
 import { useNotifications } from "../../../lib/notifications.js";
 import { useTranslation } from 'react-i18next';
 import { DELIVERY_PROVIDERS, getProviderMeta, DeliveryProviderKey } from '@ecomassistant/shared';
+import { SettingsSection } from './components/SettingsSection.js';
 
 interface ShopInfo {
   name: string;
@@ -242,11 +243,15 @@ export function StoreSettings() {
   };
 
   if (loading)
-    return <div className="text-sm text-on-muted py-4">{t('loading', { ns: 'common' })}</div>;
+    return (
+      <SettingsSection>
+        <div className="text-sm text-on-muted py-4">{t('loading', { ns: 'common' })}</div>
+      </SettingsSection>
+    );
 
   if (!store?.connected) {
     return (
-      <div className="space-y-6">
+      <SettingsSection>
         <div>
           <h1 className="text-2xl font-bold text-on">{t('tabs.store')}</h1>
           <p className="mt-1 text-sm text-on-muted">{t('store.description')}</p>
@@ -273,7 +278,7 @@ export function StoreSettings() {
             </div>
           </div>
         )}
-      </div>
+      </SettingsSection>
     );
   }
 
@@ -284,7 +289,7 @@ export function StoreSettings() {
   );
 
   return (
-    <div className="space-y-6">
+    <SettingsSection>
       <div>
         <h1 className="text-2xl font-bold text-on">{t('tabs.store')}</h1>
         <p className="mt-1 text-sm text-on-muted">{t('store.description')}</p>
@@ -479,7 +484,7 @@ export function StoreSettings() {
           </div>
         )}
       </Card>
-    </div>
+    </SettingsSection>
   );
 }
 

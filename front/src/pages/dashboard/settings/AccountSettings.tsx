@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../../lib/auth.js'
 import { Badge } from '../../../components/ui/Badge.js'
 import { Card } from '../../../components/ui/Card.js'
+import { SettingsSection } from './components/SettingsSection.js'
 
 export function AccountSettings() {
   const { user } = useAuth()
@@ -9,7 +10,7 @@ export function AccountSettings() {
   const { t: ts } = useTranslation('settings')
 
   return (
-    <div className="space-y-6">
+    <SettingsSection>
       <div>
         <h1 className="text-2xl font-bold text-on">{ts('tabs.account')}</h1>
         <p className="mt-1 text-sm text-on-muted">{t('subtitle')}</p>
@@ -47,6 +48,6 @@ export function AccountSettings() {
           </div>
         </div>
       </Card>
-    </div>
+    </SettingsSection>
   )
 }

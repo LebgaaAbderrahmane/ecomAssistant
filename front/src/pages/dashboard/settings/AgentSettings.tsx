@@ -15,6 +15,7 @@ import {
 } from '../../../components/primitives/index.js'
 import { SettingsHeader } from './components/SettingsHeader.js'
 import { SettingsSaveBar } from './components/SettingsSaveBar.js'
+import { SettingsSection } from './components/SettingsSection.js'
 import { DEFAULT_TEMPLATES, TemplateEditor } from './components/TemplateEditor.js'
 import { languageOptions, toneOptions, useAgentConfigForm } from './useAgentConfigForm.js'
 
@@ -25,19 +26,19 @@ export function AgentSettings() {
 
   if (form.loading) {
     return (
-      <div className="space-y-5">
+      <SettingsSection>
         <SettingsHeader title={t('tabs.agent')} description={t('agent.description')} />
         <div className="space-y-4">
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-36 w-full" />
         </div>
-      </div>
+      </SettingsSection>
     )
   }
 
   if (form.loadFailed) {
     return (
-      <div className="space-y-5">
+      <SettingsSection>
         <SettingsHeader title={t('tabs.agent')} description={t('agent.description')} />
         <Card>
           <ErrorState
@@ -46,12 +47,26 @@ export function AgentSettings() {
             retryLabel={tc('retry')}
           />
         </Card>
-      </div>
+      </SettingsSection>
     )
   }
 
   return (
-    <div className="space-y-5 pb-2">
+    <SettingsSection
+      footer={
+        <SettingsSaveBar
+          dirty={form.dirty}
+          invalid={form.hasInvalid}
+          invalidMessage={t('agent.fixErrors')}
+          message={form.dirty ? t('agent.unsaved') : t('agent.upToDate')}
+          saving={form.saving}
+          resetLabel={tc('reset')}
+          saveLabel={tc('save')}
+          onReset={form.handleReset}
+          onSave={() => void form.handleSave()}
+        />
+      }
+    >
       <SettingsHeader title={t('tabs.agent')} description={t('agent.description')} />
 
       <Card className="space-y-4">
@@ -194,17 +209,6 @@ export function AgentSettings() {
         />
       </Card>
 
-      <SettingsSaveBar
-        dirty={form.dirty}
-        invalid={form.hasInvalid}
-        invalidMessage={t('agent.fixErrors')}
-        message={form.dirty ? t('agent.unsaved') : t('agent.upToDate')}
-        saving={form.saving}
-        resetLabel={tc('reset')}
-        saveLabel={tc('save')}
-        onReset={form.handleReset}
-        onSave={() => void form.handleSave()}
-      />
-    </div>
+    </SettingsSection>
   )
 }
