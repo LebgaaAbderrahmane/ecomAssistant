@@ -505,7 +505,8 @@ export function Catalog() {
         />
       ) : (
         <>
-          <DataTable
+                    <DataTable
+            caption={t('title')}
             columns={columns}
             rows={sortedProducts}
             getRowId={(product) => product.id}

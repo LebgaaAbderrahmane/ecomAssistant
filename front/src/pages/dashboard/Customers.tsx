@@ -416,7 +416,8 @@ export function Customers() {
         />
       ) : (
         <>
-          <DataTable
+                    <DataTable
+            caption={t('title')}
             columns={columns}
             rows={sortedCustomers}
             getRowId={(customer) => customer.id}

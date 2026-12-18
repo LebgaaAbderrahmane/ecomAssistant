@@ -52,7 +52,7 @@ export function DropdownMenuItem({
       disabled={disabled}
       onSelect={onSelect}
       className={cn(
-        'flex cursor-default select-none items-center gap-2 rounded-btn px-2.5 py-2 outline-none transition-colors data-[highlighted]:bg-surface-sunken data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+        'flex cursor-default select-none items-center gap-2 rounded-btn px-2.5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 data-[highlighted]:bg-surface-sunken data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
         danger && 'text-danger data-[highlighted]:bg-danger-soft',
         className,
       )}

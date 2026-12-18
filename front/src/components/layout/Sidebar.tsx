@@ -213,9 +213,11 @@ function SidebarBody({
 
 export function Sidebar() {
   const { collapsed, mobileOpen, closeMobile } = useSidebar()
+  const { t } = useTranslation('layout')
   return (
     <>
       <aside
+        aria-label={t('sidebar.menu')}
         className={cn(
           'hidden h-full shrink-0 flex-col bg-canvas transition-[width] duration-200 lg:flex',
           collapsed ? 'w-[80px]' : 'w-[220px]',

@@ -109,7 +109,7 @@ describe('Notifications page', () => {
   it('filters unread notifications and shows the empty unread state', async () => {
     mockQuery(notifications.filter((item) => !item.read))
     renderPage()
-    const unreadTab = screen.getByRole('tab', { name: 'Unread' })
+    const unreadTab = screen.getByRole('button', { name: 'Unread' })
     fireEvent.mouseDown(unreadTab)
     fireEvent.click(unreadTab)
 
@@ -149,11 +149,11 @@ describe('Notifications page', () => {
       refetch,
     }))
     renderPage()
-    const unreadTab = screen.getByRole('tab', { name: 'Unread' })
+    const unreadTab = screen.getByRole('button', { name: 'Unread' })
     fireEvent.mouseDown(unreadTab)
     fireEvent.click(unreadTab)
     await waitFor(() => expect(screen.getByText('No unread notifications')).toBeInTheDocument())
-    expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'All' })).toHaveLength(2)
   })
 
   it('renders an error state with retry', async () => {

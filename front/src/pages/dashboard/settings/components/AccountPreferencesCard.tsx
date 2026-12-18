@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { useTheme } from '../../../../lib/theme.js'
-import { Card, Label, Tabs, TabsList, TabsTrigger } from '../../../../components/primitives/index.js'
+import { Card, Label, SegmentedControl } from '../../../../components/primitives/index.js'
 
 const languageOptions = [
   { value: 'fr', labelKey: 'account.languageFr' },
@@ -31,36 +31,28 @@ export function AccountPreferencesCard() {
 
       <div className="space-y-2">
         <Label>{t('account.language')}</Label>
-        <Tabs
+        <SegmentedControl
           value={currentLanguage}
           onValueChange={(value) => void i18n.changeLanguage(value)}
           aria-label={t('account.language')}
-        >
-          <TabsList>
-            {languageOptions.map((option) => (
-              <TabsTrigger key={option.value} value={option.value}>
-                {t(option.labelKey)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+          options={languageOptions.map((option) => ({
+            value: option.value,
+            label: t(option.labelKey),
+          }))}
+        />
       </div>
 
       <div className="space-y-2">
         <Label>{t('account.theme')}</Label>
-        <Tabs
+        <SegmentedControl
           value={theme}
           onValueChange={(value) => setTheme(value as 'light' | 'dark' | 'system')}
           aria-label={t('account.theme')}
-        >
-          <TabsList>
-            {themeOptions.map((option) => (
-              <TabsTrigger key={option.value} value={option.value}>
-                {t(option.labelKey)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+          options={themeOptions.map((option) => ({
+            value: option.value,
+            label: t(option.labelKey),
+          }))}
+        />
       </div>
     </Card>
   )

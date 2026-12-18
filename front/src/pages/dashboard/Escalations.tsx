@@ -342,7 +342,8 @@ export function Escalations() {
         />
       ) : (
         <>
-          <DataTable
+                    <DataTable
+            caption={t('title')}
             columns={columns}
             rows={escalations}
             getRowId={(escalation) => escalation.id}

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Card, Tabs, TabsList, TabsTrigger, Textarea } from '../../../../components/primitives/index.js'
+import { Button, Card, SegmentedControl, Textarea } from '../../../../components/primitives/index.js'
 
 const VARIABLES = [
   { key: 'clientName', token: '{clientName}', labelKey: 'agent.placeholderClientName', sample: 'Ahmed Benali' },
@@ -82,15 +82,15 @@ export function TemplateEditor({
     <Card className="space-y-4">
       <h3 className="text-sm font-semibold text-ink">{t('agent.messageTemplates')}</h3>
 
-      <Tabs value={activeTemplate} onValueChange={setActiveTemplate}>
-        <TabsList>
-          {TEMPLATE_KEYS.map((item) => (
-            <TabsTrigger key={item.key} value={item.key}>
-              {t(item.labelKey)}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      <SegmentedControl
+        value={activeTemplate}
+        onValueChange={setActiveTemplate}
+        aria-label={t('agent.messageTemplates')}
+        options={TEMPLATE_KEYS.map((item) => ({
+          value: item.key,
+          label: t(item.labelKey),
+        }))}
+      />
 
       <div>
         <p className="mb-2 text-xs font-medium text-ink-muted">{t('agent.placeholders')}</p>

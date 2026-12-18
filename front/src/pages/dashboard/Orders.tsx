@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { MouseEvent as ReactMouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -54,6 +53,7 @@ import {
   StatusBadge,
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableContainer,
   TableHead,
@@ -461,7 +461,7 @@ export function Orders() {
     mutateParams((next) => next.delete('order'), { replace: true })
   }
 
-  const handleRowActivate = (event: ReactMouseEvent<HTMLElement>, id: string) => {
+  const handleRowActivate = (event: { target: EventTarget | null }, id: string) => {
     const target = event.target as HTMLElement | null
     if (target?.closest('a, button, input, [role="checkbox"], [role="menuitem"]')) return
     openOrder(id)
@@ -977,11 +977,8 @@ export function Orders() {
           <div className="flex flex-wrap items-center gap-2">
             <Popover>
               <PopoverTrigger asChild>
-                <Button
-                  variant="secondary"
-                  aria-label={t('filters.status')}
-                  className="justify-between font-normal"
-                >
+                <Button variant="secondary" className="justify-between font-normal">
+                  <span className="sr-only">{t('filters.status')} : </span>
                   <span className="truncate">
                     {selectedStatuses.length === 0
                       ? t('filters.allStatuses')
@@ -1124,6 +1121,7 @@ export function Orders() {
           <div className="rounded-card border border-line bg-surface">
             <TableContainer className="hidden xl:block xl:overflow-x-visible">
               <Table className="w-full table-fixed border-separate border-spacing-0 text-[13px]">
+                <TableCaption className="sr-only">{t('title')}</TableCaption>
                 <TableHeader className="[&_th]:sticky [&_th]:top-3 [&_th]:z-20 [&_th]:border-b [&_th]:border-line [&_th]:bg-surface-sunken sm:[&_th]:top-4 lg:[&_th]:top-5">
                   <tr>
                     <TableHead className="w-[4%] px-2">
@@ -1143,7 +1141,15 @@ export function Orders() {
                   {sortedOrders.map((order) => (
                     <TableRow
                       key={order.id}
+                      tabIndex={0}
                       onClick={(event) => handleRowActivate(event, order.id)}
+                      onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget) return
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          handleRowActivate(event, order.id)
+                        }
+                      }}
                       className={cn(
                         'cursor-pointer',
                         selectedOrders.has(order.id) && 'bg-brand-soft/40 hover:bg-brand-soft/60',
@@ -1192,9 +1198,18 @@ export function Orders() {
               {sortedOrders.map((order) => (
                 <div
                   key={order.id}
+                  role="group"
+                  tabIndex={0}
                   onClick={(event) => handleRowActivate(event, order.id)}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      handleRowActivate(event, order.id)
+                    }
+                  }}
                   className={cn(
-                    'cursor-pointer rounded-card border border-line bg-surface p-3 transition-colors',
+                    'cursor-pointer rounded-card border border-line bg-surface p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
                     selectedOrders.has(order.id) && 'border-brand-600 bg-brand-soft/30',
                   )}
                 >

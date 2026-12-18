@@ -22,7 +22,7 @@ export {
   TooltipContent,
 } from './Menu.js'
 export { Select, SelectValue, SelectTrigger, SelectContent, SelectItem } from './Select.js'
-export { Checkbox, Switch, Tabs, TabsList, TabsTrigger, TabsContent } from './Controls.js'
+export { Checkbox, Switch, Tabs, TabsList, TabsTrigger, TabsContent, SegmentedControl } from './Controls.js'
 export { Skeleton, Spinner, Banner, EmptyState, ErrorState } from './Feedback.js'
 export {
   TableContainer,

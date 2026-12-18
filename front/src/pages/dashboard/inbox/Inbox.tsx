@@ -259,7 +259,7 @@ export function Inbox() {
   return (
     <Page title={t('title')} description={t('subtitle')} fill>
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[250px_minmax(0,1fr)_260px] xl:grid-cols-[300px_minmax(0,1fr)_320px]">
-        <aside
+        <div
           className={cn(
             'min-h-0 min-w-0 flex-col overflow-hidden lg:flex lg:border-e lg:border-line',
             selectedId ? 'hidden' : 'flex',
@@ -286,7 +286,7 @@ export function Inbox() {
             searchInput={searchInput}
             onSearchInputChange={setSearchInput}
           />
-        </aside>
+        </div>
 
         <section
           className={cn(
@@ -322,7 +322,7 @@ export function Inbox() {
           )}
         </section>
 
-        <aside className="hidden min-h-0 min-w-0 flex-col overflow-hidden border-s border-line lg:flex">
+        <div className="hidden min-h-0 min-w-0 flex-col overflow-hidden border-s border-line lg:flex">
           <div className="shrink-0 border-b border-line px-4 py-3">
             <h2 className="text-sm font-semibold text-ink">{t('context.title')}</h2>
           </div>
@@ -332,7 +332,7 @@ export function Inbox() {
               loading={Boolean(selectedId) && detailQuery.isPending}
             />
           </div>
-        </aside>
+        </div>
       </div>
 
       <Dialog open={contextOpen} onOpenChange={setContextOpen}>

@@ -97,3 +97,48 @@ export function TabsContent({ value, children, className }: { value: string; chi
     </TabsPrimitive.Content>
   )
 }
+
+export function SegmentedControl({
+  value,
+  onValueChange,
+  options,
+  'aria-label': ariaLabel,
+  className,
+}: {
+  value: string
+  onValueChange: (value: string) => void
+  options: Array<{ value: string; label: ReactNode }>
+  'aria-label': string
+  className?: string
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      className={cn(
+        'inline-flex flex-wrap items-center gap-1 rounded-card bg-surface-sunken p-1',
+        className,
+      )}
+    >
+      {options.map((option) => {
+        const selected = option.value === value
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => onValueChange(option.value)}
+            className={cn(
+              'rounded-btn px-3 py-1.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+              selected
+                ? 'bg-surface text-ink shadow-sm'
+                : 'text-ink-muted hover:text-ink',
+            )}
+          >
+            {option.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}

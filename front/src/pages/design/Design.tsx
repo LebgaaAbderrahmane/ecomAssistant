@@ -36,6 +36,7 @@ import {
   Switch,
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableContainer,
   TableHead,
@@ -93,7 +94,7 @@ export function Design() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+      <main id="main-content" className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
         <Card>
           <CardHeader title="Tokens" description="Light and dark swap through variables only." />
           <Swatches />
@@ -195,6 +196,7 @@ export function Design() {
           />
           <TableContainer>
             <Table>
+              <TableCaption className="sr-only">Design system table</TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead>Order</TableHead>
@@ -261,7 +263,7 @@ export function Design() {
             <Button variant="ghost"><Info className="size-4" aria-hidden /> Info</Button>
           </div>
         </Card>
-      </div>
+      </main>
     </div>
   )
 }

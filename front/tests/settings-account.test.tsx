@@ -60,14 +60,12 @@ describe('AccountSettings', () => {
     expect(screen.getAllByText('Demo Shop').length).toBeGreaterThan(0)
     expect(screen.getAllByText('demo@example.test').length).toBeGreaterThan(0)
 
-    const darkTab = screen.getByRole('tab', { name: 'Dark' })
-    fireEvent.mouseDown(darkTab)
-    fireEvent.click(darkTab)
+    const darkButton = screen.getByRole('button', { name: 'Dark' })
+    fireEvent.click(darkButton)
     await waitFor(() => expect(themeMock.setTheme).toHaveBeenCalledWith('dark'))
 
-    const frenchTab = screen.getByRole('tab', { name: 'Français' })
-    fireEvent.mouseDown(frenchTab)
-    fireEvent.click(frenchTab)
+    const frenchButton = screen.getByRole('button', { name: 'Français' })
+    fireEvent.click(frenchButton)
     await waitFor(() => expect(i18n.language).toBe('fr'))
   })
 

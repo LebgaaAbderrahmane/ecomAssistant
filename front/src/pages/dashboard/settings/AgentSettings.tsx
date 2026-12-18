@@ -7,11 +7,9 @@ import {
   ErrorState,
   Input,
   Label,
+  SegmentedControl,
   Skeleton,
   Switch,
-  Tabs,
-  TabsList,
-  TabsTrigger,
 } from '../../../components/primitives/index.js'
 import { SettingsHeader } from './components/SettingsHeader.js'
 import { SettingsSaveBar } from './components/SettingsSaveBar.js'
@@ -99,27 +97,27 @@ export function AgentSettings() {
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label>{t('agent.language')}</Label>
-            <Tabs value={form.language} onValueChange={form.setLanguage} aria-label={t('agent.language')}>
-              <TabsList>
-                {languageOptions.map((option) => (
-                  <TabsTrigger key={option.value} value={option.value}>
-                    {t(option.labelKey)}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
+            <SegmentedControl
+              value={form.language}
+              onValueChange={form.setLanguage}
+              aria-label={t('agent.language')}
+              options={languageOptions.map((option) => ({
+                value: option.value,
+                label: t(option.labelKey),
+              }))}
+            />
           </div>
           <div className="space-y-2">
             <Label>{t('agent.tone')}</Label>
-            <Tabs value={form.tone} onValueChange={form.setTone} aria-label={t('agent.tone')}>
-              <TabsList>
-                {toneOptions.map((option) => (
-                  <TabsTrigger key={option.value} value={option.value}>
-                    {t(option.labelKey)}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
+            <SegmentedControl
+              value={form.tone}
+              onValueChange={form.setTone}
+              aria-label={t('agent.tone')}
+              options={toneOptions.map((option) => ({
+                value: option.value,
+                label: t(option.labelKey),
+              }))}
+            />
           </div>
         </div>
       </Card>

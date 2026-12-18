@@ -59,10 +59,9 @@ describe('AgentSettings', () => {
     expect(screen.getByText('No changes')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
 
-    const formal = screen.getByRole('tab', { name: 'Formal' })
-    fireEvent.mouseDown(formal)
+    const formal = screen.getByRole('button', { name: 'Formal' })
     fireEvent.click(formal)
-    await waitFor(() => expect(formal).toHaveAttribute('data-state', 'active'))
+    await waitFor(() => expect(formal).toHaveAttribute('aria-pressed', 'true'))
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
 

@@ -19,11 +19,9 @@ import {
   Button,
   EmptyState,
   ErrorState,
+  SegmentedControl,
   Skeleton,
   Spinner,
-  Tabs,
-  TabsList,
-  TabsTrigger,
 } from '../../components/primitives/index.js'
 
 function iconFor(type: string) {
@@ -92,12 +90,15 @@ export function Notifications() {
   return (
     <Page title={t('title')} description={t('subtitle')}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs value={tab} onValueChange={(value) => setTab(value as 'all' | 'unread')}>
-          <TabsList>
-            <TabsTrigger value="all">{t('tabs.all')}</TabsTrigger>
-            <TabsTrigger value="unread">{t('tabs.unread')}</TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <SegmentedControl
+          value={tab}
+          onValueChange={(value) => setTab(value as 'all' | 'unread')}
+          aria-label={t('title')}
+          options={[
+            { value: 'all', label: t('tabs.all') },
+            { value: 'unread', label: t('tabs.unread') },
+          ]}
+        />
         <Button
           variant="secondary"
           size="sm"

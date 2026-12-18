@@ -61,7 +61,7 @@ export function SelectItem({
     <SelectPrimitive.Item
       value={value}
       className={cn(
-        'relative flex cursor-default select-none items-center rounded-btn py-2 pe-8 ps-2.5 outline-none data-[highlighted]:bg-surface-sunken data-[state=checked]:font-medium',
+        'relative flex cursor-default select-none items-center rounded-btn py-2 pe-8 ps-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 data-[highlighted]:bg-surface-sunken data-[state=checked]:font-medium',
         className,
       )}
     >

@@ -14,6 +14,7 @@ import {
   Skeleton,
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableContainer,
   TableHead,
@@ -238,6 +239,7 @@ export function WilayaSettings() {
               <div className="border-t border-line">
                 <TableContainer>
                   <Table>
+                    <TableCaption className="sr-only">{t('tabs.wilaya')}</TableCaption>
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-16">{t('wilaya.codeColumn')}</TableHead>

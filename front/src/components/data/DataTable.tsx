@@ -5,6 +5,7 @@ import {
   Checkbox,
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableContainer,
   TableHead,
@@ -46,6 +47,7 @@ export interface DataTableProps<T> {
   rowClassName?: (row: T) => string
   mobileHeader?: ReactNode
   renderMobileCard: (row: T) => ReactNode
+  caption?: string
 }
 
 const alignClass = (align: DataTableColumn<unknown>['align']) => {
@@ -75,6 +77,7 @@ export function DataTable<T>({
   rowClassName,
   mobileHeader,
   renderMobileCard,
+  caption,
 }: DataTableProps<T>) {
   const selectable = Boolean(onToggleSelect)
   const cellClass = 'px-2 py-2.5 align-middle text-[13px]'
@@ -88,6 +91,7 @@ export function DataTable<T>({
     <div className="rounded-card border border-line bg-surface">
       <TableContainer className="hidden xl:block xl:overflow-x-visible">
         <Table className="w-full table-fixed border-separate border-spacing-0 text-[13px]">
+          {caption && <TableCaption className="sr-only">{caption}</TableCaption>}
           <TableHeader className="[&_th]:sticky [&_th]:top-3 [&_th]:z-20 [&_th]:border-b [&_th]:border-line [&_th]:bg-surface-sunken sm:[&_th]:top-4 lg:[&_th]:top-5">
             <tr>
               {selectable && (
@@ -153,7 +157,15 @@ export function DataTable<T>({
               return (
                 <TableRow
                   key={id}
+                  tabIndex={onRowClick ? 0 : undefined}
                   onClick={(event) => handleRowClick(event, row)}
+                  onKeyDown={(event) => {
+                    if (!onRowClick || event.target !== event.currentTarget) return
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      onRowClick(row)
+                    }
+                  }}
                   className={cn(
                     onRowClick && 'cursor-pointer',
                     selected && 'bg-brand-soft/40 hover:bg-brand-soft/60',
@@ -197,9 +209,18 @@ export function DataTable<T>({
           return (
             <div
               key={id}
+              role="group"
+              tabIndex={onRowClick ? 0 : undefined}
               onClick={(event) => handleRowClick(event, row)}
+              onKeyDown={(event) => {
+                if (!onRowClick || event.target !== event.currentTarget) return
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onRowClick(row)
+                }
+              }}
               className={cn(
-                'rounded-card border border-line bg-surface p-3 transition-colors',
+                'rounded-card border border-line bg-surface p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
                 onRowClick && 'cursor-pointer',
                 selected && 'border-brand-600 bg-brand-soft/30',
                 rowClassName?.(row),
