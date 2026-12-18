@@ -16,6 +16,12 @@ import { AppLayout } from "./components/layout/AppLayout.js";
 
 const Login = lazy(() => import("./pages/auth/Login.js").then((m) => ({ default: m.Login })));
 const Signup = lazy(() => import("./pages/auth/Signup.js").then((m) => ({ default: m.Signup })));
+const ForgotPassword = lazy(() =>
+  import("./pages/auth/ForgotPassword.js").then((m) => ({ default: m.ForgotPassword })),
+);
+const ResetPassword = lazy(() =>
+  import("./pages/auth/ResetPassword.js").then((m) => ({ default: m.ResetPassword })),
+);
 const OnboardingLayout = lazy(() =>
   import("./pages/onboarding/OnboardingLayout.js").then((m) => ({ default: m.OnboardingLayout })),
 );
@@ -70,6 +76,8 @@ export function App() {
                     <Routes>
                       <Route path="/login" element={<Login />} />
                       <Route path="/signup" element={<Signup />} />
+                      <Route path="/forgot-password" element={<ForgotPassword />} />
+                      <Route path="/reset-password" element={<ResetPassword />} />
                       <Route path="/design" element={<Design />} />
                       <Route element={<ProtectedRoute />}>
                         <Route path="/onboarding" element={<OnboardingLayout />}>
