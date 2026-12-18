@@ -41,7 +41,7 @@ File paths are relative to the repo root. Facts were checked against the code on
 
 **Multi-tenant.** One deployment serves many merchants. Every row in the database belongs to a `merchantId`.
 
-**What is built and what is not.** The message loop works end to end. Confirmation messages are sent. Human takeover works as an on/off switch. The conversation inbox, real billing and the KPI dashboard are not built. See [section 13](#13-known-gaps).
+**What is built and what is not.** The message loop works end to end. Confirmation messages are sent. Human takeover works as an on/off switch. The Overview uses real summary data (KPIs, charts, needs-attention queue, recent orders). The conversation inbox and real billing are not built. See [section 13](#13-known-gaps).
 
 ---
 
@@ -171,7 +171,10 @@ Lists use cursor pagination (`types/pagination.types.ts`).
 `GET /dashboard/summary` returns `DashboardSummary` for the logged-in merchant:
 - `attention`: open escalations, disconnected WhatsApp session, and `PENDING` orders marked `noAnswerAt` or older than 24 h. Items have `kind` `escalation`, `whatsapp` or `order`, sorted by severity then oldest age.
 - `pulse`: `confirmedToday` (CONFIRMED orders updated since local midnight), `waitingOnCustomer` (PENDING orders), `escalations` (open escalated conversations), `medianResponseSeconds` (customer message to next AI reply over the last 7 days, latest 5000 messages; null when no pair).
+- `charts.orderTrend`: 14 local-day buckets ending today with `date`, `created`, `confirmed` (CONFIRMED/SHIPPED/DELIVERED) and `cancelled` counts. `charts.statusBreakdown`: all-time order count per status (all five statuses, zeros included).
 - `recentOrders`: latest 8 orders, same row shape as `/orders`.
+
+Metric definitions are in `docs/metrics/README.md`.
 
 ### 4.5 Authentication and security middleware
 
@@ -664,21 +667,21 @@ Server state uses TanStack Query (`front/src/api/queries.ts`); accessible primit
 | Path | Page | Notes |
 |---|---|---|
 | `/login`, `/signup` | auth pages | Sign-up leads to email code verification |
-| `/onboarding/store` | Shopify connect | WooCommerce card only moves to the next step |
-| `/onboarding/whatsapp` | QR pairing | |
+| `/onboarding/store` | Shopify connect | Real store status, disconnect, re-register webhooks |
+| `/onboarding/whatsapp` | QR pairing | 20 s QR refresh, polling timeout, pairing-code tab |
 | `/onboarding/agent` | agent settings | |
 | `/onboarding/activate` | activation | |
-| `/dashboard` | home | Uses fake data |
-| `/dashboard/orders` | orders table | Filters (also "No answer", `?noAnswer=true`), bulk status, hold agent, ship |
+| `/dashboard` | Overview | Real KPIs, order activity + status charts, needs-attention queue, recent orders |
+| `/dashboard/orders` | orders ledger | URL state (views, filters, sort, cursor), `?order=<id>` detail drawer, bulk actions, ship |
 | `/dashboard/customers` | customers | Bulk block |
 | `/dashboard/catalog` | products | Toggle agent per product |
 | `/dashboard/escalations` | escalations | Links to `wa.me` to reply from a phone |
-| `/dashboard/settings` | settings | Tabs: agent, store, WhatsApp, wilaya prices (placeholder), delivery |
+| `/dashboard/settings` | settings | Inner section sidebar driven by `?tab=`: agent, store, WhatsApp, wilaya pricing, delivery |
 | `/dashboard/billing` | — | Redirects to `/dashboard` until billing is built |
 | `/design` | design system | Primitives and token reference |
 | `/dashboard/notifications`, `/dashboard/profile` | | |
 
-There is no conversation inbox. A route to `/forgot-password` is linked but does not exist.
+There is no conversation inbox yet. Forgot/reset password routes exist at `/forgot-password` and `/reset-password`.
 
 ### 9.3 How it talks to the backend
 
