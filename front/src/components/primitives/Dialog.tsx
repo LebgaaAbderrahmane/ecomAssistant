@@ -31,7 +31,7 @@ export function DialogContent({
             ? 'start-1/2 top-1/2 w-[min(92vw,520px)] -translate-x-1/2 -translate-y-1/2 rounded-drawer p-5 rtl:translate-x-1/2'
             : side === 'start'
               ? 'inset-y-0 start-0 h-dvh max-h-none w-[min(86vw,300px)] border-e border-line'
-              : 'inset-y-0 end-0 w-[min(92vw,520px)] rounded-s-drawer border-s border-line',
+              : 'inset-y-0 end-0 h-dvh max-h-none w-[min(92vw,520px)] rounded-s-drawer border-s border-line',
           className,
         )}
       >
