@@ -51,5 +51,8 @@
   "disconnectModal": {
     "title": "WhatsApp Disconnected",
     "description": "Your WhatsApp session is disconnected. Please reconnect it to continue receiving and sending messages."
-  }
+  },
+  "refresh": "Refresh",
+  "clear": "Clear",
+  "loadError": "Unable to load data."
 }

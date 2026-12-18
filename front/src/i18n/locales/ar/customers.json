@@ -12,17 +12,28 @@
     "confirmed": "مؤكدة",
     "cancelled": "ملغاة",
     "total": "الإجمالي",
-    "since": "عميل منذ"
+    "since": "عميل منذ",
+    "actions": "إجراءات"
   },
   "actions": {
     "viewOrders": "عرض الطلبات",
     "block": "حظر",
-    "unblock": "إلغاء الحظر"
+    "unblock": "إلغاء الحظر",
+    "menu": "إجراءات",
+    "selectCustomer": "تحديد {{name}}"
   },
   "blocked": "محظور",
   "toast": {
     "blocked": "تم حظر {{count}} client(s)",
     "unblocked": "تم إلغاء حظر {{count}} client(s)",
     "newOrder": "تم استلام طلب جديد"
+  },
+  "emptyDescription": "سيظهر العملاء هنا بعد طلبهم الأول.",
+  "paginationEnd": "تم تحميل جميع العملاء ({{total}}).",
+  "confirm": {
+    "blockTitle": "حظر {{count}} عميل؟",
+    "unblockTitle": "إلغاء حظر {{count}} عميل؟",
+    "blockDescription": "لن يتلقى العملاء المحظورون ردود الوكيل بعد الآن.",
+    "unblockDescription": "سيستأنف العملاء غير المحظورين تلقي ردود الوكيل."
   }
 }

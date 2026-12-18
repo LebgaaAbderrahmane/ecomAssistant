@@ -1,372 +1,601 @@
-import { useState, useEffect, useRef } from 'react'
-import { Search, Users, Loader2, MessageCircle, Ban, Unlock, ShoppingBag } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Badge } from '../../components/ui/Badge.js'
-import { FilterDropdown } from '../../components/ui/FilterDropdown.js'
-import { DropdownMenu, DropdownMenuItem } from '../../components/ui/DropdownMenu.js'
-import { SelectionBar } from '../../components/ui/SelectionBar.js'
-import { api } from '../../lib/api.js'
-import { Page } from '../../components/layout/Page.js'
 import { useTranslation } from 'react-i18next'
+import {
+  Ban,
+  CheckCircle2,
+  MessageCircle,
+  MoreHorizontal,
+  RefreshCw,
+  Search,
+  ShoppingBag,
+  Unlock,
+  X,
+} from 'lucide-react'
 import { toast } from 'sonner'
-
-interface Customer {
-  id: string
-  name: string | null
-  phone: string
-  blocked: boolean
-  createdAt: string
-  _count: { orders: number }
-  confirmedOrders: number
-  cancelledOrders: number
-}
-
-interface CustomersResponse {
-  data: Customer[]
-  pagination: {
-    total: number
-    hasNextPage: boolean
-    hasPrevPage: boolean
-    nextCursor: string | null
-    prevCursor: string | null
-  }
-}
+import { api } from '../../lib/api.js'
+import { buildQuery, useBulkCustomerBlock, useCustomersInfinite } from '../../api/queries.js'
+import type { Customer } from '../../api/types.js'
+import { formatDate, formatPhone } from '../../lib/format.js'
+import { useInfiniteScroll } from '../../lib/useInfiniteScroll.js'
+import { Page } from '../../components/layout/Page.js'
+import { DataTable, type DataTableColumn } from '../../components/data/DataTable.js'
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Skeleton,
+  Spinner,
+} from '../../components/primitives/index.js'
 
 function formatWhatsAppUrl(phone: string): string {
-  const clean = phone.replace(/[^0-9]/g, '')
-  return `https://wa.me/${clean}`
+  return `https://wa.me/${phone.replace(/[^0-9]/g, '')}`
 }
 
 export function Customers() {
+  const { t, i18n } = useTranslation('customers')
+  const { t: tc } = useTranslation('common')
   const navigate = useNavigate()
-  const [customers, setCustomers] = useState<Customer[]>([])
-  const [loading, setLoading] = useState(true)
+
+  const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
-  const [orderFilters, setOrderFilters] = useState<string[]>([])
-  const [nextCursor, setNextCursor] = useState<string | null>(null)
-  const [hasMore, setHasMore] = useState(false)
-  const [total, setTotal] = useState(0)
-  const [loadingMore, setLoadingMore] = useState(false)
+  const [orderFilter, setOrderFilter] = useState<'all' | 'with_orders' | 'without_orders'>('all')
   const [selectedCustomers, setSelectedCustomers] = useState<Set<string>>(new Set())
-  const [actionLoading, setActionLoading] = useState(false)
-  const sentinelRef = useRef<HTMLDivElement>(null)
-  const { t } = useTranslation('customers')
+  const [pendingBlock, setPendingBlock] = useState<{
+    ids: string[]
+    blocked: boolean
+  } | null>(null)
 
-  const allSelected = total > 0 && selectedCustomers.size === total
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
 
-  const toggleSelectAll = async () => {
-    if (allSelected) {
-      setSelectedCustomers(new Set())
-    } else {
-      try {
-        const params = new URLSearchParams()
-        if (search) params.set('search', search)
-        if (orderFilters.length > 0) params.set('orderFilter', orderFilters.join(','))
-        const res = await api.get<{ ids: string[] }>(`/customers/ids?${params}`)
-        setSelectedCustomers(new Set(res.ids))
-      } catch {
-        setSelectedCustomers(new Set(customers.map(c => c.id)))
-      }
+  const queryParams = useMemo(
+    () => ({
+      search: search || undefined,
+      orderFilter: orderFilter === 'all' ? undefined : orderFilter,
+      limit: 20,
+    }),
+    [search, orderFilter],
+  )
+
+  const customersQuery = useCustomersInfinite(queryParams)
+  const blockMutation = useBulkCustomerBlock()
+  const customers = useMemo(
+    () => customersQuery.data?.pages.flatMap((page) => page.data) ?? [],
+    [customersQuery.data],
+  )
+  const total = customersQuery.data?.pages[0]?.pagination.total ?? 0
+
+  const loadMoreRef = useInfiniteScroll({
+    hasNextPage: Boolean(customersQuery.hasNextPage),
+    isFetchingNextPage: customersQuery.isFetchingNextPage,
+    fetchNextPage: customersQuery.fetchNextPage,
+  })
+
+  useEffect(() => {
+    setSelectedCustomers(new Set())
+  }, [search, orderFilter])
+
+  useEffect(() => {
+    const handler = () => {
+      void customersQuery.refetch()
+      toast.success(t('toast.newOrder'))
     }
-  }
+    window.addEventListener('order:created', handler)
+    return () => window.removeEventListener('order:created', handler)
+  }, [customersQuery, t])
+
+  const selectedIds = useMemo(() => Array.from(selectedCustomers), [selectedCustomers])
+  const allSelected = total > 0 && selectedCustomers.size >= total
+  const selectedBlockedCount = customers.filter(
+    (customer) => selectedCustomers.has(customer.id) && customer.blocked,
+  ).length
+  const majorityBlocked = selectedBlockedCount > selectedIds.length / 2
 
   const toggleSelect = (id: string) => {
-    setSelectedCustomers(prev => {
-      const next = new Set(prev)
+    setSelectedCustomers((previous) => {
+      const next = new Set(previous)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
   }
 
-  const handleBulkBlock = async (blocked: boolean, ids?: string[]) => {
-    const targetIds = ids ?? Array.from(selectedCustomers)
-    setActionLoading(true)
+  const handleSelectAll = async (checked: boolean) => {
+    if (!checked) {
+      setSelectedCustomers(new Set())
+      return
+    }
+    if (total > 0 && customers.length >= total) {
+      setSelectedCustomers(new Set(customers.map((customer) => customer.id)))
+      return
+    }
     try {
-      const res = await api.patch<{ count: number }>('/customers/bulk-block', { customerIds: targetIds, blocked })
-      toast.success(blocked ? t('toast.blocked', { count: res.count }) : t('toast.unblocked', { count: res.count }))
-      if (!ids) setSelectedCustomers(new Set())
-      fetchCustomers()
+      const response = await api.get<{ ids: string[] }>(
+        `/customers/ids${buildQuery({
+          search: search || undefined,
+          orderFilter: orderFilter === 'all' ? undefined : orderFilter,
+        })}`,
+      )
+      setSelectedCustomers(new Set(response.ids))
     } catch {
-      toast.error(t('updateError', { ns: 'common' }))
-    } finally {
-      setActionLoading(false)
+      setSelectedCustomers(new Set(customers.map((customer) => customer.id)))
     }
   }
 
-  const getRowActions = (customer: Customer): DropdownMenuItem[] => [
+  const confirmBlock = async () => {
+    if (!pendingBlock) return
+    try {
+      const result = await blockMutation.mutateAsync({
+        customerIds: pendingBlock.ids,
+        blocked: pendingBlock.blocked,
+      })
+      toast.success(
+        pendingBlock.blocked
+          ? t('toast.blocked', { count: result.count })
+          : t('toast.unblocked', { count: result.count }),
+      )
+      setSelectedCustomers((previous) => {
+        const next = new Set(previous)
+        for (const id of pendingBlock.ids) next.delete(id)
+        return next
+      })
+      setPendingBlock(null)
+    } catch {
+      toast.error(tc('updateError'))
+    }
+  }
+
+  const rowMenu = (customer: Customer) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <IconButton
+          aria-label={t('actions.menu')}
+          title={t('actions.menu')}
+          size="icon-sm"
+        >
+          <MoreHorizontal aria-hidden />
+        </IconButton>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem
+          onSelect={() => window.open(formatWhatsAppUrl(customer.phone), '_blank')}
+        >
+          <MessageCircle className="size-4" aria-hidden />
+          {tc('whatsapp')}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() =>
+            navigate(`/dashboard/orders?search=${encodeURIComponent(customer.phone)}`)
+          }
+        >
+          <ShoppingBag className="size-4" aria-hidden />
+          {t('actions.viewOrders')}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          danger={!customer.blocked}
+          onSelect={() => setPendingBlock({ ids: [customer.id], blocked: !customer.blocked })}
+        >
+          {customer.blocked ? (
+            <Unlock className="size-4" aria-hidden />
+          ) : (
+            <Ban className="size-4" aria-hidden />
+          )}
+          {customer.blocked ? t('actions.unblock') : t('actions.block')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
+  const columns: DataTableColumn<Customer>[] = [
     {
-      label: 'WhatsApp',
-      icon: <MessageCircle className="h-4 w-4" />,
-      onClick: () => window.open(formatWhatsAppUrl(customer.phone), '_blank'),
+      key: 'client',
+      header: t('columns.client'),
+      width: 'w-[24%]',
+      sortKey: 'client',
+      render: (customer) => (
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="truncate text-sm font-medium text-ink">{customer.name || '—'}</p>
+            {customer.blocked && (
+              <Badge variant="danger" className="gap-1">
+                <Ban className="size-3" aria-hidden />
+                {t('blocked')}
+              </Badge>
+            )}
+          </div>
+          <p dir="ltr" className="truncate font-mono text-xs tabular text-ink-muted">
+            {formatPhone(customer.phone)}
+          </p>
+        </div>
+      ),
     },
     {
-      label: t('actions.viewOrders'),
-      icon: <ShoppingBag className="h-4 w-4" />,
-      onClick: () => navigate(`/dashboard/orders?search=${encodeURIComponent(customer.phone)}`),
+      key: 'confirmed',
+      header: t('columns.confirmed'),
+      width: 'w-[10%]',
+      align: 'center',
+      sortKey: 'confirmed',
+      render: (customer) => (
+        <Badge variant={customer.confirmedOrders > 0 ? 'success' : 'neutral'}>
+          {customer.confirmedOrders}
+        </Badge>
+      ),
     },
     {
-      label: customer.blocked ? t('actions.unblock') : t('actions.block'),
-      icon: customer.blocked ? <Unlock className="h-4 w-4" /> : <Ban className="h-4 w-4" />,
-      onClick: () => handleBulkBlock(!customer.blocked, [customer.id]),
-      disabled: actionLoading,
-      variant: customer.blocked ? 'default' : 'danger',
+      key: 'cancelled',
+      header: t('columns.cancelled'),
+      width: 'w-[10%]',
+      align: 'center',
+      sortKey: 'cancelled',
+      render: (customer) => (
+        <Badge variant={customer.cancelledOrders > 0 ? 'danger' : 'neutral'}>
+          {customer.cancelledOrders}
+        </Badge>
+      ),
+    },
+    {
+      key: 'total',
+      header: t('columns.total'),
+      width: 'w-[10%]',
+      align: 'center',
+      sortKey: 'total',
+      render: (customer) => (
+        <Badge variant={customer._count.orders > 0 ? 'info' : 'neutral'}>
+          {customer._count.orders}
+        </Badge>
+      ),
+    },
+    {
+      key: 'since',
+      header: t('columns.since'),
+      width: 'w-[18%]',
+      sortKey: 'since',
+      render: (customer) => (
+        <span className="text-xs text-ink-muted">
+          {formatDate(customer.createdAt, i18n.language)}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: t('columns.actions'),
+      width: 'w-[8%]',
+      align: 'end',
+      render: (customer) => <div className="flex justify-end">{rowMenu(customer)}</div>,
     },
   ]
 
-  const fetchCustomers = async (cursor?: string) => {
-    if (!cursor) setLoading(true)
-    else setLoadingMore(true)
-    try {
-      const params = new URLSearchParams()
-      if (search) params.set('search', search)
-      if (orderFilters.length > 0) params.set('orderFilter', orderFilters.join(','))
-      if (cursor) params.set('cursor', cursor)
-      params.set('limit', '20')
-
-      const res = await api.get<CustomersResponse>(`/customers?${params}`)
-      if (cursor) {
-        setCustomers((prev) => [...prev, ...res.data])
-      } else {
-        setCustomers(res.data)
+  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'since', dir: 'desc' })
+  const sortedCustomers = useMemo(() => {
+    const collator = new Intl.Collator(i18n.language || 'fr', {
+      numeric: true,
+      sensitivity: 'base',
+    })
+    const factor = sort.dir === 'asc' ? 1 : -1
+    return [...customers].sort((a, b) => {
+      let primary = 0
+      switch (sort.key) {
+        case 'client':
+          primary = collator.compare(a.name || a.phone, b.name || b.phone)
+          break
+        case 'confirmed':
+          primary = a.confirmedOrders - b.confirmedOrders
+          break
+        case 'cancelled':
+          primary = a.cancelledOrders - b.cancelledOrders
+          break
+        case 'total':
+          primary = a._count.orders - b._count.orders
+          break
+        case 'since':
+        default:
+          primary = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+          break
       }
-      setHasMore(res.pagination.hasNextPage)
-      setNextCursor(res.pagination.nextCursor)
-      if (!cursor) setTotal(res.pagination.total)
-    } catch {
-      if (!cursor) setCustomers([])
-    } finally {
-      setLoading(false)
-      setLoadingMore(false)
-    }
+      if (primary !== 0) return primary * factor
+      return collator.compare(a.id, b.id) * factor
+    })
+  }, [customers, sort, i18n.language])
+
+  const toggleSort = (key: string) => {
+    setSort((previous) =>
+      previous.key === key
+        ? { key, dir: previous.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: key === 'since' || key === 'client' ? 'desc' : 'asc' },
+    )
   }
 
-  useEffect(() => {
-    setSelectedCustomers(new Set())
-    fetchCustomers()
-  }, [search, orderFilters])
-
-  useEffect(() => {
-    const handler = () => {
-      fetchCustomers()
-      toast.success(t('toast.newOrder'))
-    }
-    window.addEventListener('order:created', handler)
-    return () => window.removeEventListener('order:created', handler)
-  }, [])
-
-  useEffect(() => {
-    const el = sentinelRef.current
-    if (!el) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && hasMore && !loading && !loadingMore && nextCursor) {
-          fetchCustomers(nextCursor)
-        }
-      },
-      { threshold: 0 },
-    )
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [hasMore, loading, loadingMore, nextCursor])
-
-  const selectedIds = Array.from(selectedCustomers)
-  const selectedBlockedCount = customers.filter(c => selectedCustomers.has(c.id) && c.blocked).length
-  const majorityBlocked = selectedBlockedCount > selectedIds.length / 2
+  const mobileHeader = (
+    <div className="flex items-center justify-between gap-2">
+      <Checkbox
+        checked={allSelected}
+        onCheckedChange={(checked) => void handleSelectAll(Boolean(checked))}
+        label={tc('selectAll')}
+      />
+      <span className="text-xs text-ink-muted">
+        {t('subtitle', { count: total })}
+      </span>
+    </div>
+  )
 
   return (
-    <Page title={t('title')} description={t('subtitle', { count: total })}>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1 sm:max-w-xs">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-faint" />
-            <input
-              placeholder="Rechercher..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="block w-full h-10 rounded-md border border-on bg-surface text-on pl-[38px] pr-[10px] py-[10px] text-sm placeholder:text-on-faint focus:outline-none focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
+    <Page
+      title={t('title')}
+      description={t('subtitle', { count: total })}
+      actions={
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => void customersQuery.refetch()}
+          disabled={customersQuery.isFetching}
+        >
+          <RefreshCw
+            className={customersQuery.isFetching ? 'size-4 animate-spin' : 'size-4'}
+            aria-hidden
+          />
+          {tc('refresh')}
+        </Button>
+      }
+    >
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative w-full sm:max-w-xs">
+            <Search
+              className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-ink-faint"
+              aria-hidden
+            />
+            <Input
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              placeholder={tc('search')}
+              aria-label={t('filters.label')}
+              className="ps-9"
             />
           </div>
-          <FilterDropdown
-            options={[
-              { value: 'with_orders', label: t('filters.withOrders') },
-              { value: 'without_orders', label: t('filters.withoutOrders') },
-            ]}
-            selected={orderFilters}
-            onChange={setOrderFilters}
-            label={t('filters.label')}
-            placeholder={t('filters.allClients')}
-          />
+          <div className="w-full sm:w-48">
+            <Select
+              value={orderFilter}
+              onValueChange={(value) =>
+                setOrderFilter(value as 'all' | 'with_orders' | 'without_orders')
+              }
+            >
+              <SelectTrigger aria-label={t('filters.label')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t('filters.allClients')}</SelectItem>
+                <SelectItem value="with_orders">{t('filters.withOrders')}</SelectItem>
+                <SelectItem value="without_orders">{t('filters.withoutOrders')}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </div>
 
-      <div className="mt-6 rounded-lg border border-on bg-surface">
-        <div className="hidden lg:block">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-on">
-                <th className="px-4 py-3 w-10">
-                  <input
-                    type="checkbox"
-                    checked={allSelected}
-                    onChange={toggleSelectAll}
-                    className="h-4 w-4 rounded border-on accent-green-600 focus:ring-brand-600"
-                  />
-                </th>
-                <th className="px-4 py-3 text-left text-[13px] font-medium text-on-muted">{t('columns.client')}</th>
-                <th className="px-4 py-3 text-center text-[13px] font-medium text-on-muted">{t('columns.confirmed')}</th>
-                <th className="px-4 py-3 text-center text-[13px] font-medium text-on-muted">{t('columns.cancelled')}</th>
-                <th className="px-4 py-3 text-center text-[13px] font-medium text-on-muted">{t('columns.total')}</th>
-                <th className="px-4 py-3 text-left text-[13px] font-medium text-on-muted">{t('columns.since')}</th>
-                <th className="px-4 py-3 text-center text-[13px] font-medium text-on-muted">{t('actions.viewOrders')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && customers.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-sm text-on-muted">
-                    <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2" />
-                    {t('loading', { ns: 'common' })}
-                  </td>
-                </tr>
-              ) : customers.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-sm text-on-muted">
-                    <Users className="h-8 w-8 mx-auto mb-2 text-on" />
-                    {t('noResults', { ns: 'common' })}
-                  </td>
-                </tr>
-              ) : (
-                customers.map((customer) => (
-                  <tr key={customer.id} className={`border-b border-on-light last:border-0 hover:bg-surface-secondary ${selectedCustomers.has(customer.id) ? 'bg-green-50/80 dark:bg-brand-900/20' : ''}`}>
-                    <td className="px-4 py-3 w-10">
-                      <input
-                        type="checkbox"
-                        checked={selectedCustomers.has(customer.id)}
-                        onChange={() => toggleSelect(customer.id)}
-                        className="h-4 w-4 rounded border-on accent-green-600 focus:ring-brand-600"
-                      />
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="text-sm font-medium text-on">{customer.name || '—'}</p>
-                      <p className="text-xs text-on-muted">{customer.phone}</p>
-                      {customer.blocked && (
-                        <span className="inline-flex items-center gap-1 mt-1 text-[11px] font-medium text-red-600">
-                          <Ban className="h-3 w-3" /> {t('blocked')}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <Badge variant={customer.confirmedOrders > 0 ? 'success' : 'neutral'}>
-                        {customer.confirmedOrders}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <Badge variant={customer.cancelledOrders > 0 ? 'danger' : 'neutral'}>
-                        {customer.cancelledOrders}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <Badge variant={customer._count.orders > 0 ? 'info' : 'neutral'}>
-                        {customer._count.orders}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-on-muted">
-                      {new Date(customer.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-center">
-                        <DropdownMenu items={getRowActions(customer)} />
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+      {customersQuery.isPending ? (
+        <div className="space-y-3 rounded-card border border-line bg-surface p-4">
+          {Array.from({ length: 5 }).map((_, index) => (
+            <div key={index} className="flex items-center gap-4">
+              <Skeleton className="h-4 w-4" />
+              <Skeleton className="h-4 flex-1" />
+              <Skeleton className="h-4 flex-1" />
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-5 w-20 rounded-full" />
+            </div>
+          ))}
         </div>
-
-        <div className="lg:hidden">
-          {loading && customers.length === 0 ? (
-            <div className="px-4 py-12 text-center text-sm text-on-muted">
-              <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2" />
-              {t('loading', { ns: 'common' })}
-            </div>
-          ) : customers.length === 0 ? (
-            <div className="px-4 py-12 text-center text-sm text-on-muted">
-              <Users className="h-8 w-8 mx-auto mb-2 text-on" />
-              {t('noResults', { ns: 'common' })}
-            </div>
-          ) : (
-            <div className="divide-y divide-on-light">
-              {customers.map((customer) => (
-                <div key={customer.id} className="p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <div>
-                      <p className="text-sm font-medium text-on">{customer.name || '—'}</p>
-                      <p className="text-xs text-on-muted">{customer.phone}</p>
+      ) : customersQuery.isError ? (
+        <ErrorState
+          title={tc('loadError')}
+          onRetry={() => void customersQuery.refetch()}
+          retryLabel={tc('retry')}
+        />
+      ) : sortedCustomers.length === 0 ? (
+        <EmptyState
+          icon={<CheckCircle2 className="size-5" />}
+          title={tc('noResults')}
+          description={t('emptyDescription')}
+          action={
+            (search || orderFilter !== 'all') ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setSearchInput('')
+                  setSearch('')
+                  setOrderFilter('all')
+                }}
+              >
+                {tc('clear')}
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <DataTable
+            columns={columns}
+            rows={sortedCustomers}
+            getRowId={(customer) => customer.id}
+            sort={sort}
+            onSort={toggleSort}
+            selectedIds={selectedCustomers}
+            allSelected={allSelected}
+            onToggleSelect={toggleSelect}
+            onToggleSelectAll={(checked) => void handleSelectAll(checked)}
+            selectAllLabel={tc('selectAll')}
+            selectRowLabel={(customer) => t('actions.selectCustomer', { name: customer.name || customer.phone })}
+            mobileHeader={mobileHeader}
+            renderMobileCard={(customer) => (
+              <div className="space-y-3">
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    checked={selectedCustomers.has(customer.id)}
+                    onCheckedChange={() => toggleSelect(customer.id)}
+                    label={
+                      <span className="sr-only">
+                        {t('actions.selectCustomer', { name: customer.name || customer.phone })}
+                      </span>
+                    }
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-sm font-medium text-ink">
+                        {customer.name || '—'}
+                      </p>
                       {customer.blocked && (
-                        <span className="inline-flex items-center gap-1 mt-0.5 text-[11px] font-medium text-red-600">
-                          <Ban className="h-3 w-3" /> {t('blocked')}
-                        </span>
+                        <Badge variant="danger" className="gap-1">
+                          <Ban className="size-3" aria-hidden />
+                          {t('blocked')}
+                        </Badge>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <Badge variant={customer.confirmedOrders > 0 ? 'success' : 'neutral'}>
-                          {customer.confirmedOrders} ✓
-                        </Badge>
-                        <Badge variant={customer.cancelledOrders > 0 ? 'danger' : 'neutral'}>
-                          {customer.cancelledOrders} ✗
-                        </Badge>
-                      </div>
-                      <DropdownMenu items={getRowActions(customer)} />
-                    </div>
+                    <p dir="ltr" className="font-mono text-xs tabular text-ink-muted">
+                      {formatPhone(customer.phone)}
+                    </p>
                   </div>
-                  <div className="flex items-center justify-between mt-1">
-                    <p className="text-xs text-on-muted">
-                      {customer._count.orders} commande{customer._count.orders !== 1 ? 's' : ''} · {new Date(customer.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  {rowMenu(customer)}
+                </div>
+                <div className="grid grid-cols-3 gap-2 ps-7">
+                  <div>
+                    <p className="text-xs text-ink-faint">{t('columns.confirmed')}</p>
+                    <p className="font-mono text-sm font-medium tabular text-ink">
+                      {customer.confirmedOrders}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-ink-faint">{t('columns.cancelled')}</p>
+                    <p className="font-mono text-sm font-medium tabular text-ink">
+                      {customer.cancelledOrders}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-ink-faint">{t('columns.total')}</p>
+                    <p className="font-mono text-sm font-medium tabular text-ink">
+                      {customer._count.orders}
                     </p>
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {hasMore && (
-          <div ref={sentinelRef} className="h-1">
-            {loadingMore && (
-              <div className="p-3 text-center">
-                <Loader2 className="h-4 w-4 animate-spin mx-auto text-on-faint" />
+                <p className="ps-7 text-xs text-ink-muted">
+                  {t('columns.since')} · {formatDate(customer.createdAt, i18n.language)}
+                </p>
               </div>
             )}
-          </div>
-        )}
-      </div>
+          />
 
-      <SelectionBar
-        count={selectedCustomers.size}
-        onClear={() => setSelectedCustomers(new Set())}
-        actions={[
-          {
-            label: majorityBlocked ? t('actions.unblock') : t('actions.block'),
-            icon: majorityBlocked ? <Unlock className="h-4 w-4" /> : <Ban className="h-4 w-4" />,
-            onClick: () => handleBulkBlock(!majorityBlocked),
-            disabled: actionLoading,
-            variant: majorityBlocked ? 'default' : 'danger',
-          },
-          {
-            label: 'WhatsApp',
-            icon: <MessageCircle className="h-4 w-4" />,
-            onClick: () => {
-              const customer = customers.find(c => selectedCustomers.has(c.id))
-              if (customer) window.open(formatWhatsAppUrl(customer.phone), '_blank')
-            },
-            disabled: selectedCustomers.size !== 1,
-          },
-        ]}
-      />
+          <div
+            ref={loadMoreRef}
+            className="flex min-h-10 items-center justify-center py-2"
+            aria-live="polite"
+          >
+            {customersQuery.isFetchingNextPage ? (
+              <span className="inline-flex items-center gap-2 text-xs text-ink-muted">
+                <Spinner className="size-4" />
+                {tc('loading')}
+              </span>
+            ) : !customersQuery.hasNextPage && sortedCustomers.length > 0 ? (
+              <span className="text-xs text-ink-faint">
+                {t('paginationEnd', { total })}
+              </span>
+            ) : null}
+          </div>
+        </>
+      )}
+
+      {selectedIds.length > 0 && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-3">
+          <div
+            role="region"
+            aria-label={t('subtitle', { count: selectedIds.length })}
+            className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-card border border-line bg-surface p-2 shadow-pop"
+          >
+            <span className="px-2 text-sm font-semibold text-ink">
+              {t('subtitle', { count: selectedIds.length })}
+            </span>
+            <Button
+              size="sm"
+              variant={majorityBlocked ? 'secondary' : 'danger'}
+              loading={blockMutation.isPending}
+              onClick={() =>
+                setPendingBlock({ ids: selectedIds, blocked: !majorityBlocked })
+              }
+            >
+              {majorityBlocked ? (
+                <Unlock className="size-4" aria-hidden />
+              ) : (
+                <Ban className="size-4" aria-hidden />
+              )}
+              {majorityBlocked ? t('actions.unblock') : t('actions.block')}
+            </Button>
+            <IconButton
+              aria-label={tc('deselect')}
+              title={tc('deselect')}
+              size="icon-sm"
+              onClick={() => setSelectedCustomers(new Set())}
+            >
+              <X aria-hidden />
+            </IconButton>
+          </div>
+        </div>
+      )}
+
+      <Dialog
+        open={Boolean(pendingBlock)}
+        onOpenChange={(open) => {
+          if (!open && !blockMutation.isPending) setPendingBlock(null)
+        }}
+      >
+        <DialogContent
+          title={
+            pendingBlock?.blocked
+              ? t('confirm.blockTitle', { count: pendingBlock.ids.length })
+              : t('confirm.unblockTitle', { count: pendingBlock?.ids.length ?? 0 })
+          }
+          description={
+            pendingBlock?.blocked
+              ? t('confirm.blockDescription')
+              : t('confirm.unblockDescription')
+          }
+          side="center"
+        >
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={blockMutation.isPending}
+              onClick={() => setPendingBlock(null)}
+            >
+              {tc('cancel')}
+            </Button>
+            <Button
+              variant={pendingBlock?.blocked ? 'danger' : 'primary'}
+              size="sm"
+              loading={blockMutation.isPending}
+              onClick={() => void confirmBlock()}
+            >
+              {pendingBlock?.blocked ? t('actions.block') : t('actions.unblock')}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Page>
   )
 }
