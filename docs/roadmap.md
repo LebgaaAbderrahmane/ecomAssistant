@@ -60,7 +60,7 @@ How the system works is in [architecture.md](architecture.md).
 ### Done
 
 - [x] **Sign up and log in.** Email with a code, or Google. Log out on one or all devices.
-- [x] **Onboarding pages.** Store, WhatsApp, agent settings, activation.
+- [x] **Onboarding pages.** Store, WhatsApp, agent settings, activation. QR auto-refreshes with a countdown, polling backs off and times out, steps resume from server state, the agent preview reflects language and tone, and the activation checklist uses real store, WhatsApp, catalog and config state.
 - [x] **Connect Shopify.** Login with Shopify, then products and orders come in by webhook.
 - [x] **Connect WhatsApp.** One number per merchant. The merchant scans a QR code.
 - [x] **Receive WhatsApp messages.** Text, voice notes (turned into text) and images (described in text).
@@ -92,7 +92,7 @@ How the system works is in [architecture.md](architecture.md).
 - [ ] **Subscriptions.** Plans, a 14-day free trial, limits, upgrade and downgrade, and the billing page.
 - [ ] **Forgot and reset password pages.**
 - [ ] **Try the agent before going live.** The merchant chats with the agent on their own catalog.
-- [ ] **Save onboarding progress.** The merchant continues where they stopped.
+- [x] **Save onboarding progress.** The merchant continues where they stopped.
 
 ### Later
 

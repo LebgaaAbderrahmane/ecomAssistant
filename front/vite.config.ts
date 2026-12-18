@@ -20,6 +20,7 @@ export default defineConfig(({ mode }) => {
     "/billing",
     "/dashboard/summary",
     "/conversations",
+    "/onboarding/status",
   ];
 
   return {

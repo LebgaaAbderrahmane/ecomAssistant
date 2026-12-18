@@ -1,7 +1,9 @@
-import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '../../lib/cn.js'
+import { useOnboardingStatus } from '../../api/queries.js'
+import { Card, ErrorState, Skeleton } from '../../components/primitives/index.js'
 
 const STEPS = [
   { path: '/onboarding/store', key: 'store' },
@@ -14,9 +16,19 @@ export function OnboardingLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const { t } = useTranslation('onboarding')
+  const statusQuery = useOnboardingStatus()
   const foundStep = STEPS.findIndex((step) => location.pathname.startsWith(step.path))
   const currentStep = foundStep === -1 ? 0 : foundStep
   const progressLabel = t('layout.progress', { current: currentStep + 1, total: STEPS.length })
+
+  const completed = statusQuery.data
+    ? {
+        store: statusQuery.data.steps.store.done,
+        whatsapp: statusQuery.data.steps.whatsapp.done,
+        agent: statusQuery.data.steps.agent.done,
+        activation: statusQuery.data.complete,
+      }
+    : null
 
   return (
     <div className="min-h-dvh bg-canvas text-ink">
@@ -41,8 +53,8 @@ export function OnboardingLayout() {
           <nav aria-label={t('layout.stepsLabel')}>
             <ol className="flex items-start justify-between gap-1 sm:gap-2">
               {STEPS.map((step, index) => {
-                const done = index < currentStep
                 const current = index === currentStep
+                const done = completed ? completed[step.key] : index < currentStep
                 const label = t(`layout.${step.key}`)
                 return (
                   <li key={step.path} className="flex min-w-0 flex-1 flex-col items-center">
@@ -50,13 +62,6 @@ export function OnboardingLayout() {
                       type="button"
                       onClick={() => navigate(step.path)}
                       aria-current={current ? 'step' : undefined}
-                      aria-label={
-                        done
-                          ? t('layout.stepDone', { step: index + 1, label })
-                          : current
-                            ? `${progressLabel} — ${label}`
-                            : `${index + 1}. ${label}`
-                      }
                       className="flex w-full min-w-0 flex-col items-center gap-2 rounded-btn px-1 py-1 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                     >
                       <span
@@ -75,6 +80,7 @@ export function OnboardingLayout() {
                           current ? 'text-ink' : done ? 'text-ink-muted' : 'text-ink-faint',
                         )}
                       >
+                        {done && <span className="sr-only">{t('layout.stepCompleted')} </span>}
                         {label}
                       </span>
                     </button>
@@ -105,4 +111,42 @@ export function OnboardingLayout() {
       </main>
     </div>
   )
+}
+
+export function OnboardingResume() {
+  const { t } = useTranslation('onboarding')
+  const { data, isError, refetch } = useOnboardingStatus()
+
+  if (isError) {
+    return (
+      <ErrorState
+        title={t('layout.resumeError')}
+        description={t('layout.resumeErrorDescription')}
+        onRetry={() => void refetch()}
+        retryLabel={t('layout.retry')}
+      />
+    )
+  }
+
+  if (!data) {
+    return (
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <Skeleton className="h-8 w-56" />
+          <Skeleton className="h-4 w-full max-w-md" />
+        </div>
+        <Card className="space-y-3">
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-32" />
+        </Card>
+        <span className="sr-only" role="status">
+          {t('layout.resuming')}
+        </span>
+      </div>
+    )
+  }
+
+  if (data.complete) return <Navigate to="/dashboard" replace />
+  return <Navigate to={`/onboarding/${data.nextStep}`} replace />
 }

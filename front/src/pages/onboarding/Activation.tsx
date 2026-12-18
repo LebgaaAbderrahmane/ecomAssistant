@@ -13,44 +13,27 @@ import {
   buttonVariants,
 } from '../../components/primitives/index.js'
 import { api } from '../../lib/api.js'
-import {
-  queryKeys,
-  useAgentConfig,
-  useStoreStatus,
-  useWhatsAppStatus,
-} from '../../api/queries.js'
-
-function isConnectedStatus(status?: string) {
-  return status === 'connected' || status === 'ready'
-}
+import { formatNumber } from '../../lib/format.js'
+import { queryKeys, useOnboardingStatus } from '../../api/queries.js'
 
 export function Activation() {
   const navigate = useNavigate()
-  const { t } = useTranslation('onboarding')
+  const { t, i18n } = useTranslation('onboarding')
   const queryClient = useQueryClient()
-  const storeStatus = useStoreStatus()
-  const whatsappStatus = useWhatsAppStatus()
-  const agentConfig = useAgentConfig()
+  const statusQuery = useOnboardingStatus()
 
   const [activating, setActivating] = useState(false)
   const [activateError, setActivateError] = useState(false)
-
-  const isLoading =
-    storeStatus.isLoading || whatsappStatus.isLoading || agentConfig.isLoading
-  const isError = storeStatus.isError || whatsappStatus.isError || agentConfig.isError
-
-  const refetchAll = () => {
-    void storeStatus.refetch()
-    void whatsappStatus.refetch()
-    void agentConfig.refetch()
-  }
 
   const handleActivate = async () => {
     setActivating(true)
     setActivateError(false)
     try {
       await api.post('/agent-config/activate', {})
-      await queryClient.invalidateQueries({ queryKey: queryKeys.agentConfig() })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.agentConfig() }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.onboardingStatus() }),
+      ])
       navigate('/dashboard')
     } catch {
       setActivateError(true)
@@ -59,7 +42,7 @@ export function Activation() {
     }
   }
 
-  if (isLoading) {
+  if (statusQuery.isPending) {
     return (
       <div className="space-y-6">
         <div className="space-y-2">
@@ -67,7 +50,7 @@ export function Activation() {
           <Skeleton className="h-4 w-full max-w-md" />
         </div>
         <Card className="space-y-4">
-          {[0, 1, 2].map((item) => (
+          {[0, 1, 2, 3].map((item) => (
             <div key={item} className="flex items-center gap-3">
               <Skeleton className="size-9 rounded-full" />
               <div className="flex-1 space-y-2">
@@ -84,53 +67,58 @@ export function Activation() {
     )
   }
 
-  if (isError) {
+  if (statusQuery.isError) {
     return (
       <ErrorState
         title={t('activation.loadError')}
         description={t('activation.loadErrorDescription')}
-        onRetry={refetchAll}
+        onRetry={() => void statusQuery.refetch()}
         retryLabel={t('activation.retry')}
       />
     )
   }
 
-  const storeDone = Boolean(storeStatus.data?.connected)
-  const whatsappDone = isConnectedStatus(whatsappStatus.data?.status)
-  const config = agentConfig.data
-  const agentDone = Boolean(
-    config &&
-      (config.defaultLanguage !== undefined ||
-        config.tone !== undefined ||
-        config.isActive !== undefined ||
-        config.followUpsEnabled !== undefined ||
-        config.followUpDelays !== undefined),
-  )
+  const { steps: state } = statusQuery.data
+  const productsLabel = formatNumber(state.catalog.productsCount, i18n.language)
 
   const steps = [
     {
       key: 'store',
-      done: storeDone,
+      done: state.store.done,
       title: t('activation.storeTitle'),
-      description: storeDone ? t('activation.storeDoneDetail') : t('activation.storeMissingDetail'),
+      description: state.store.done
+        ? t('activation.storeDoneDetail')
+        : t('activation.storeMissingDetail'),
       href: '/onboarding/store',
       fix: t('activation.fixStore'),
     },
     {
       key: 'whatsapp',
-      done: whatsappDone,
+      done: state.whatsapp.done,
       title: t('activation.whatsappTitle'),
-      description: whatsappDone
+      description: state.whatsapp.done
         ? t('activation.whatsappDoneDetail')
         : t('activation.whatsappMissingDetail'),
       href: '/onboarding/whatsapp',
       fix: t('activation.fixWhatsapp'),
     },
     {
+      key: 'catalog',
+      done: state.catalog.done,
+      title: t('activation.catalogTitle'),
+      description: state.catalog.done
+        ? t('activation.catalogDoneDetail', { products: productsLabel })
+        : t('activation.catalogMissingDetail'),
+      href: '/onboarding/store',
+      fix: t('activation.fixCatalog'),
+    },
+    {
       key: 'agent',
-      done: agentDone,
+      done: state.agent.done,
       title: t('activation.agentTitle'),
-      description: agentDone ? t('activation.agentDoneDetail') : t('activation.agentMissingDetail'),
+      description: state.agent.done
+        ? t('activation.agentDoneDetail')
+        : t('activation.agentMissingDetail'),
       href: '/onboarding/agent',
       fix: t('activation.fixAgent'),
     },
@@ -185,11 +173,28 @@ export function Activation() {
         </ul>
       </Card>
 
-      {!allDone && (
+      {allDone ? (
+        <Banner tone="success" title={t('activation.readyHint')} />
+      ) : (
         <Banner tone="warning" title={t('activation.incompleteHint')} />
       )}
 
-      {activateError && <Banner tone="danger" title={t('activation.activateError')} />}
+      {activateError && (
+        <Banner
+          tone="danger"
+          title={t('activation.activateError')}
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={activating}
+              onClick={() => void handleActivate()}
+            >
+              {t('activation.retry')}
+            </Button>
+          }
+        />
+      )}
 
       <div className="flex flex-col items-center gap-2 text-center">
         <Button size="lg" loading={activating} onClick={() => void handleActivate()}>

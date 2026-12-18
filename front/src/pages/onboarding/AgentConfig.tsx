@@ -21,6 +21,7 @@ import {
 } from '../../components/primitives/index.js'
 import { useAuth } from '../../lib/auth.js'
 import { useAgentConfig, useSaveAgentConfig } from '../../api/queries.js'
+import { getAgentPreview } from './agentPreview.js'
 
 const LANGUAGES = [
   { value: 'auto', labelKey: 'agent.autoDetect' },
@@ -32,7 +33,7 @@ const TONES = ['friendly', 'formal'] as const
 
 export function AgentConfig() {
   const navigate = useNavigate()
-  const { t } = useTranslation('onboarding')
+  const { t, i18n } = useTranslation('onboarding')
   const { user, updateShopName } = useAuth()
   const { data: config, isLoading, isError, refetch } = useAgentConfig()
   const saveConfig = useSaveAgentConfig()
@@ -143,9 +144,19 @@ export function AgentConfig() {
   }
 
   const previewShopName = trimmedShopName || t('agent.previewShopFallback')
-  const previewReply = t(
-    tone === 'formal' ? 'agent.previewReplyFormal' : 'agent.previewReplyFriendly',
-    { shopName: previewShopName },
+  const preview = getAgentPreview({
+    language,
+    tone,
+    uiLanguage: i18n.language,
+    shopName: previewShopName,
+  })
+  const languageOption = LANGUAGES.find((option) => option.value === language) ?? LANGUAGES[0]
+  const previewLanguageLabel = t(
+    preview.language === 'french'
+      ? 'agent.french'
+      : preview.language === 'arabic'
+        ? 'agent.arabic'
+        : 'agent.derdja',
   )
 
   return (
@@ -301,18 +312,39 @@ export function AgentConfig() {
         </div>
       </Card>
 
-      <Card className="space-y-3">
-        <p className="text-sm font-medium text-ink">{t('agent.previewTitle')}</p>
-        <div className="space-y-2" aria-live="polite">
-          <div className="flex justify-end">
-            <p className="max-w-[85%] rounded-card bg-surface-sunken px-3 py-2 text-sm text-ink">
-              {t('agent.previewCustomer')}
-            </p>
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-medium text-ink">{t('agent.previewTitle')}</p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant="outline">{t(languageOption.labelKey)}</Badge>
+            <Badge variant="outline">{t(`agent.${tone}`)}</Badge>
           </div>
-          <div className="flex justify-start">
-            <p className="max-w-[85%] rounded-card bg-brand-soft px-3 py-2 text-sm text-brand-700 dark:text-brand-300">
-              {previewReply}
+        </div>
+        {language === 'auto' && (
+          <p className="text-xs text-ink-muted">
+            {t('agent.previewAutoHint', { language: previewLanguageLabel })}
+          </p>
+        )}
+        <div className="space-y-3" aria-live="polite" dir={preview.language === 'arabic' ? 'rtl' : 'ltr'}>
+          <div className="space-y-1">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-ink-faint">
+              {t('agent.previewCustomerLabel')}
             </p>
+            <div className="flex justify-end">
+              <p className="max-w-[85%] rounded-card bg-surface-sunken px-3 py-2 text-sm text-ink">
+                {preview.customer}
+              </p>
+            </div>
+          </div>
+          <div className="space-y-1">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-ink-faint">
+              {t('agent.previewAgentLabel')}
+            </p>
+            <div className="flex justify-start">
+              <p className="max-w-[85%] rounded-card bg-brand-soft px-3 py-2 text-sm text-brand-700 dark:text-brand-300">
+                {preview.reply}
+              </p>
+            </div>
           </div>
         </div>
       </Card>

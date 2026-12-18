@@ -13,6 +13,7 @@ import type {
   InboxMessage,
   ListResponse,
   NotificationItem,
+  OnboardingStatus,
   Order,
   Product,
   StoreStatus,
@@ -41,6 +42,7 @@ export const queryKeys = {
   agentConfig: () => ['agent-config'] as const,
   storeStatus: () => ['store-connection', 'status'] as const,
   whatsappStatus: () => ['whatsapp', 'status'] as const,
+  onboardingStatus: () => ['onboarding', 'status'] as const,
   deliveryStatus: () => ['delivery', 'status'] as const,
   deliveryProviders: () => ['delivery', 'providers'] as const,
   dashboardSummary: () => ['dashboard', 'summary'] as const,
@@ -310,6 +312,13 @@ export function useWhatsAppStatus() {
   })
 }
 
+export function useOnboardingStatus() {
+  return useQuery({
+    queryKey: queryKeys.onboardingStatus(),
+    queryFn: () => api.get<OnboardingStatus>('/onboarding/status'),
+  })
+}
+
 export function useDeliveryStatus() {
   return useQuery({
     queryKey: queryKeys.deliveryStatus(),
@@ -438,7 +447,10 @@ export function useSaveAgentConfig() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (body: AgentConfig) => api.put<AgentConfig>('/agent-config', body),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ['agent-config'] }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.agentConfig() })
+      void client.invalidateQueries({ queryKey: queryKeys.onboardingStatus() })
+    },
   })
 }
 

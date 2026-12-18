@@ -8,7 +8,12 @@
     "stepsLabel": "Étapes de configuration",
     "progress": "Étape {{current}} sur {{total}}",
     "stepDone": "Étape {{step}} terminée : {{label}}",
-    "skipToContent": "Aller au contenu"
+    "skipToContent": "Aller au contenu",
+    "resumeError": "Impossible de reprendre la configuration",
+    "resumeErrorDescription": "L'état de votre configuration n'a pas pu être chargé. Vérifiez votre connexion puis réessayez.",
+    "resuming": "Reprise de la configuration...",
+    "retry": "Réessayer",
+    "stepCompleted": "Terminée :"
   },
   "store": {
     "title": "Connectez votre boutique",
@@ -90,7 +95,11 @@
     "connectionError": "Impossible de démarrer la session WhatsApp. Réessayez.",
     "refreshError": "Impossible de renouveler le code QR. Réessayez.",
     "pairingError": "Impossible de générer le code d'appairage. Réessayez.",
-    "changeMethod": "Choisir une autre méthode"
+    "changeMethod": "Choisir une autre méthode",
+    "qrExpired": "Le code QR a expiré. Renouvellement...",
+    "stillWaitingTitle": "Toujours en attente ?",
+    "stillWaitingQr": "Vérifiez que vous avez scanné le code QR le plus récent. Il se renouvelle automatiquement, mais vous pouvez aussi générer un nouveau code.",
+    "stillWaitingPairing": "Vérifiez que vous avez saisi le code sur le téléphone lié à WhatsApp, puis patientez quelques secondes."
   },
   "agent": {
     "title": "Configurez votre agent",
@@ -124,13 +133,13 @@
     "removeFollowUp": "Retirer",
     "removeFollowUpN": "Retirer la relance {{index}}",
     "previewTitle": "Aperçu d'une réponse",
-    "previewCustomer": "Bonjour, je veux confirmer ma commande #1042.",
-    "previewReplyFriendly": "Bonjour ! Merci pour votre commande #1042 chez {{shopName}}. Confirmez-vous le paiement à la livraison ? Répondez OUI ou NON 😊",
-    "previewReplyFormal": "Bonjour. Votre commande #1042 chez {{shopName}} est enregistrée. Confirmez-vous le paiement à la livraison ? Veuillez répondre OUI ou NON.",
     "previewShopFallback": "votre boutique",
     "save": "Enregistrer et continuer",
     "saving": "Enregistrement...",
-    "saveError": "Impossible d'enregistrer la configuration. Vérifiez les champs puis réessayez."
+    "saveError": "Impossible d'enregistrer la configuration. Vérifiez les champs puis réessayez.",
+    "previewCustomerLabel": "Client",
+    "previewAgentLabel": "Agent",
+    "previewAutoHint": "Auto-détection : l'agent répond dans la langue du client. Exemple en {{language}}."
   },
   "activation": {
     "title": "Activation",
@@ -140,7 +149,7 @@
     "loadErrorDescription": "Le statut de vos étapes d'intégration n'a pas pu être chargé. Réessayez.",
     "retry": "Réessayer",
     "storeTitle": "Boutique connectée",
-    "storeDoneDetail": "Votre boutique Shopify est connectée et synchronisée.",
+    "storeDoneDetail": "Votre boutique Shopify est connectée.",
     "storeMissingDetail": "Connectez votre boutique Shopify pour synchroniser produits et commandes.",
     "fixStore": "Connecter la boutique",
     "whatsappTitle": "WhatsApp lié",
@@ -148,7 +157,7 @@
     "whatsappMissingDetail": "Liez votre numéro WhatsApp pour que l'agent réponde à vos clients.",
     "fixWhatsapp": "Connecter WhatsApp",
     "agentTitle": "Agent configuré",
-    "agentDoneDetail": "La langue, le ton et les relances de l'agent sont enregistrés.",
+    "agentDoneDetail": "La configuration de l'agent est enregistrée.",
     "agentMissingDetail": "Choisissez la langue, le ton et les relances de votre agent.",
     "fixAgent": "Configurer l'agent",
     "done": "Terminé",
@@ -156,6 +165,11 @@
     "activating": "Activation...",
     "activateError": "Votre agent n'a pas pu être activé. Veuillez réessayer.",
     "hint": "Vous pourrez modifier ces réglages plus tard depuis les paramètres.",
-    "incompleteHint": "Certaines étapes sont incomplètes. Vous pouvez activer maintenant et les terminer plus tard, mais WhatsApp sera nécessaire pour que l'agent réponde."
+    "incompleteHint": "Certaines étapes sont incomplètes. Vous pouvez activer maintenant et les terminer plus tard, mais WhatsApp sera nécessaire pour que l'agent réponde.",
+    "catalogTitle": "Catalogue synchronisé",
+    "catalogDoneDetail": "Votre catalogue est synchronisé ({{products}} produits).",
+    "catalogMissingDetail": "Aucun produit n'est encore synchronisé. Connectez ou synchronisez votre boutique Shopify pour que l'agent puisse proposer des produits.",
+    "fixCatalog": "Synchroniser le catalogue",
+    "readyHint": "Tout est prêt. Activez votre agent pour commencer à répondre à vos clients."
   }
 }

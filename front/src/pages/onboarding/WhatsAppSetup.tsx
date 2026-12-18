@@ -25,7 +25,7 @@ import {
 import { api } from '../../lib/api.js'
 import { formatPhone } from '../../lib/format.js'
 import { queryKeys, useWhatsAppStatus } from '../../api/queries.js'
-import type { WhatsAppSessionStatus } from '../../api/types.js'
+import type { WhatsAppQrResponse, WhatsAppSessionStatus } from '../../api/types.js'
 
 type Stage =
   | 'idle'
@@ -42,8 +42,13 @@ type Mode = 'qr' | 'pairing'
 type RetryAction = 'qr' | 'pairing' | 'reconnect'
 
 const QR_TTL_SECONDS = 20
-const POLL_INTERVAL_MS = 3000
-const MAX_POLL_ATTEMPTS = 40
+const QR_REFRESH_BEFORE_EXPIRY_SECONDS = 3
+const QR_STALE_RETRIES = 2
+const POLL_INITIAL_MS = 2000
+const POLL_MAX_MS = 8000
+const POLL_BACKOFF = 1.5
+const POLL_TIMEOUT_MS = 120000
+const STILL_WAITING_MS = 15000
 const REDIRECT_DELAY_MS = 2500
 
 const isConnectedStatus = (status?: string) => status === 'connected' || status === 'ready'
@@ -58,208 +63,404 @@ export function WhatsAppSetup() {
   const [flowStage, setFlowStage] = useState<Stage | null>(null)
   const [qrBase64, setQrBase64] = useState('')
   const [qrSeconds, setQrSeconds] = useState(QR_TTL_SECONDS)
+  const [qrExpired, setQrExpired] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [stillWaiting, setStillWaiting] = useState(false)
   const [pairingPhone, setPairingPhone] = useState('')
   const [pairingPhoneTouched, setPairingPhoneTouched] = useState(false)
   const [pairingCode, setPairingCode] = useState('')
   const [errorKey, setErrorKey] = useState<string | null>(null)
 
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const qrTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const waitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pollingRef = useRef(false)
+  const pollDeadlineRef = useRef(0)
+  const pollDelayRef = useRef(POLL_INITIAL_MS)
   const generationRef = useRef(0)
-  const attemptsRef = useRef(0)
+  const qrRef = useRef('')
+  const qrRemainingRef = useRef(QR_TTL_SECONDS)
+  const qrStaleRef = useRef(0)
   const refreshingRef = useRef(false)
   const retryActionRef = useRef<RetryAction>('qr')
+  const resumeHandledRef = useRef(false)
+  const needsQrRef = useRef(false)
 
   const serverStage: Stage = isConnectedStatus(session?.status)
     ? 'connected'
-    : session?.status === 'disconnected'
+    : session?.hasSession && session.status === 'disconnected'
       ? 'disconnected'
       : 'idle'
   const stage: Stage = flowStage ?? serverStage
 
-  const clearPolling = useCallback(() => {
-    if (pollRef.current) {
-      clearInterval(pollRef.current)
-      pollRef.current = null
+  const stopPollTimer = () => {
+    if (pollTimerRef.current) {
+      clearTimeout(pollTimerRef.current)
+      pollTimerRef.current = null
     }
+  }
+
+  const stopWaitTimer = () => {
+    if (waitTimerRef.current) {
+      clearTimeout(waitTimerRef.current)
+      waitTimerRef.current = null
+    }
+  }
+
+  const stopQrCountdown = () => {
     if (qrTimerRef.current) {
       clearInterval(qrTimerRef.current)
       qrTimerRef.current = null
     }
-  }, [])
+  }
 
-  const resetRefreshState = useCallback(() => {
+  const stopPolling = () => {
+    stopPollTimer()
+    stopWaitTimer()
+    pollingRef.current = false
+  }
+
+  const stopAllTimers = () => {
+    stopPolling()
+    stopQrCountdown()
+  }
+
+  const resetRefreshState = () => {
     refreshingRef.current = false
     setRefreshing(false)
-  }, [])
+  }
 
-  const handleConnected = useCallback(() => {
-    clearPolling()
+  function handleConnected() {
+    stopAllTimers()
+    needsQrRef.current = false
     generationRef.current += 1
     resetRefreshState()
+    setStillWaiting(false)
+    setQrBase64('')
+    setPairingCode('')
+    setQrExpired(false)
+    setErrorKey(null)
     setFlowStage('connected')
     void queryClient.invalidateQueries({ queryKey: queryKeys.whatsappStatus() })
-  }, [clearPolling, queryClient, resetRefreshState])
+    void queryClient.invalidateQueries({ queryKey: queryKeys.onboardingStatus() })
+  }
 
-  const handlePollDisconnected = useCallback(() => {
-    clearPolling()
+  function handlePollDisconnected() {
+    stopAllTimers()
+    needsQrRef.current = false
     generationRef.current += 1
     resetRefreshState()
+    setStillWaiting(false)
+    setQrBase64('')
+    setQrExpired(false)
     if (retryActionRef.current === 'reconnect') setErrorKey('whatsapp.reconnectError')
     setFlowStage('disconnected')
     void queryClient.invalidateQueries({ queryKey: queryKeys.whatsappStatus() })
-  }, [clearPolling, queryClient, resetRefreshState])
+  }
 
-  const handleTimeout = useCallback(() => {
-    clearPolling()
+  function handleTimeout() {
+    stopAllTimers()
+    needsQrRef.current = false
     generationRef.current += 1
     resetRefreshState()
+    setStillWaiting(false)
+    setQrBase64('')
+    setQrExpired(false)
     setFlowStage('timeout')
-  }, [clearPolling, resetRefreshState])
+  }
 
-  const startPolling = useCallback(() => {
-    if (pollRef.current) clearInterval(pollRef.current)
-    attemptsRef.current = 0
-    const generation = generationRef.current
+  function handleError(key: string) {
+    stopAllTimers()
+    needsQrRef.current = false
+    generationRef.current += 1
+    resetRefreshState()
+    setStillWaiting(false)
+    setQrBase64('')
+    setQrExpired(false)
+    setErrorKey(key)
+    setFlowStage('error')
+  }
 
-    pollRef.current = setInterval(async () => {
+  function schedulePoll(generation: number) {
+    if (generation !== generationRef.current || !pollingRef.current) return
+    stopPollTimer()
+    const remaining = pollDeadlineRef.current - Date.now()
+    if (remaining <= 0) {
+      handleTimeout()
+      return
+    }
+    const delay = Math.min(pollDelayRef.current, remaining)
+    pollTimerRef.current = setTimeout(() => {
+      void pollOnce(generation)
+    }, delay)
+  }
+
+  async function pollOnce(generation: number) {
+    if (generation !== generationRef.current) return
+    try {
+      const result = await api.get<WhatsAppSessionStatus>('/whatsapp/session/status')
       if (generation !== generationRef.current) return
-      if (attemptsRef.current >= MAX_POLL_ATTEMPTS) {
-        handleTimeout()
+      if (isConnectedStatus(result.status)) {
+        handleConnected()
         return
       }
-      attemptsRef.current += 1
-      try {
-        const result = await api.get<WhatsAppSessionStatus>('/whatsapp/session/status')
-        if (generation !== generationRef.current) return
-        if (isConnectedStatus(result.status)) {
-          handleConnected()
-          return
-        }
-        // A QR refresh recreates the session, so a transient "disconnected"
-        // while that request is in flight must not end the flow.
-        if (result.status === 'disconnected' && !refreshingRef.current) {
-          handlePollDisconnected()
-          return
-        }
-        if (attemptsRef.current >= MAX_POLL_ATTEMPTS) handleTimeout()
-      } catch {
-        if (generation !== generationRef.current) return
-        if (attemptsRef.current >= MAX_POLL_ATTEMPTS) handleTimeout()
+      if (result.status === 'qr_ready' && needsQrRef.current) {
+        needsQrRef.current = false
+        void resumePendingSession()
+        return
       }
-    }, POLL_INTERVAL_MS)
-  }, [handleConnected, handlePollDisconnected, handleTimeout])
+      // A QR refresh can briefly report disconnected while the request runs.
+      if (result.status === 'disconnected' && !refreshingRef.current) {
+        handlePollDisconnected()
+        return
+      }
+    } catch {
+      if (generation !== generationRef.current) return
+    }
+    if (generation !== generationRef.current) return
+    if (Date.now() >= pollDeadlineRef.current) {
+      handleTimeout()
+      return
+    }
+    pollDelayRef.current = Math.min(
+      Math.round(pollDelayRef.current * POLL_BACKOFF),
+      POLL_MAX_MS,
+    )
+    schedulePoll(generation)
+  }
 
-  const startQrCountdown = useCallback(() => {
-    if (qrTimerRef.current) clearInterval(qrTimerRef.current)
+  function startPolling() {
+    if (pollingRef.current) return
+    pollingRef.current = true
+    pollDeadlineRef.current = Date.now() + POLL_TIMEOUT_MS
+    pollDelayRef.current = POLL_INITIAL_MS
     const generation = generationRef.current
+    stopWaitTimer()
+    setStillWaiting(false)
+    waitTimerRef.current = setTimeout(() => {
+      if (generation === generationRef.current) setStillWaiting(true)
+    }, STILL_WAITING_MS)
+    schedulePoll(generation)
+  }
+
+  function startQrCountdown(generation: number) {
+    stopQrCountdown()
     let remaining = QR_TTL_SECONDS
+    qrRemainingRef.current = remaining
+    qrStaleRef.current = 0
     setQrSeconds(remaining)
+    setQrExpired(false)
 
     qrTimerRef.current = setInterval(() => {
       if (generation !== generationRef.current) return
       remaining -= 1
+      qrRemainingRef.current = remaining
       if (remaining <= 0) {
-        if (qrTimerRef.current) {
-          clearInterval(qrTimerRef.current)
-          qrTimerRef.current = null
-        }
         setQrSeconds(0)
-        if (!refreshingRef.current) requestQr({ initial: false, generation })
+        setQrExpired(true)
+      } else {
+        setQrSeconds(remaining)
+      }
+      if (
+        (remaining === QR_REFRESH_BEFORE_EXPIRY_SECONDS || remaining <= 0) &&
+        !refreshingRef.current
+      ) {
+        void autoRefreshQr(generation)
+      }
+    }, 1000)
+  }
+
+  async function autoRefreshQr(generation: number) {
+    if (generation !== generationRef.current || refreshingRef.current) return
+    refreshingRef.current = true
+    setRefreshing(true)
+    let recreate = false
+
+    try {
+      const result = await api.get<WhatsAppQrResponse>('/whatsapp/session/qr')
+      if (generation !== generationRef.current) return
+      if (result.connected) {
+        handleConnected()
         return
       }
-      setQrSeconds(remaining)
-    }, 1000)
-  }, [])
-
-  const requestQr = useCallback(
-    async ({ initial, generation }: { initial: boolean; generation?: number }) => {
-      if (!initial && refreshingRef.current) return
-      refreshingRef.current = true
-      if (initial) {
-        retryActionRef.current = 'qr'
-        clearPolling()
-        generationRef.current += 1
-        attemptsRef.current = 0
-        setMode('qr')
+      if (result.qrBase64 && result.qrBase64 !== qrRef.current) {
+        qrRef.current = result.qrBase64
+        setQrBase64(result.qrBase64)
+        setQrExpired(false)
         setErrorKey(null)
-        setPairingCode('')
-        setQrBase64('')
-        setFlowStage('starting')
-      } else {
-        setRefreshing(true)
+        startQrCountdown(generation)
+        return
       }
+      qrStaleRef.current += 1
+      if (qrRemainingRef.current <= 0 && qrStaleRef.current >= QR_STALE_RETRIES) {
+        recreate = true
+      }
+    } catch {
+      if (generation !== generationRef.current) return
+      qrStaleRef.current += 1
+      if (qrRemainingRef.current <= 0 && qrStaleRef.current >= QR_STALE_RETRIES) {
+        recreate = true
+      }
+    } finally {
+      if (generation === generationRef.current) {
+        refreshingRef.current = false
+        setRefreshing(false)
+      }
+    }
 
-      const activeGeneration = generation ?? generationRef.current
-      try {
-        const result = await api.post<{ qrBase64?: string; connected?: boolean }>('/whatsapp/session', {})
-        if (activeGeneration !== generationRef.current) return
-        if (result.connected || !result.qrBase64) {
-          handleConnected()
-          return
-        }
+    if (recreate && generation === generationRef.current) {
+      void runQrRequest(generation, false)
+    }
+  }
+
+  async function runQrRequest(generation: number, initial: boolean) {
+    if (!initial) {
+      refreshingRef.current = true
+      setRefreshing(true)
+    }
+    try {
+      const result = await api.post<{ qrBase64?: string; connected?: boolean }>(
+        '/whatsapp/session',
+        {},
+      )
+      if (generation !== generationRef.current) return
+      if (result.connected) {
+        handleConnected()
+        return
+      }
+      if (!result.qrBase64) throw new Error('Missing QR code')
+      needsQrRef.current = false
+      qrRef.current = result.qrBase64
+      setQrBase64(result.qrBase64)
+      setQrExpired(false)
+      setErrorKey(null)
+      setFlowStage('qr')
+      startQrCountdown(generation)
+      if (!pollingRef.current) startPolling()
+    } catch {
+      if (generation !== generationRef.current) return
+      handleError(initial ? 'whatsapp.connectionError' : 'whatsapp.refreshError')
+    } finally {
+      if (generation === generationRef.current) {
+        refreshingRef.current = false
+        setRefreshing(false)
+      }
+    }
+  }
+
+  function startInitialQr() {
+    stopAllTimers()
+    needsQrRef.current = false
+    resetRefreshState()
+    setStillWaiting(false)
+    retryActionRef.current = 'qr'
+    setMode('qr')
+    setErrorKey(null)
+    setPairingCode('')
+    setQrBase64('')
+    setQrExpired(false)
+    qrRef.current = ''
+    setFlowStage('starting')
+    const generation = ++generationRef.current
+    void runQrRequest(generation, true)
+  }
+
+  function handleManualRefresh() {
+    if (refreshingRef.current) return
+    void runQrRequest(generationRef.current, false)
+  }
+
+  async function resumePendingSession() {
+    stopAllTimers()
+    needsQrRef.current = true
+    resetRefreshState()
+    setStillWaiting(false)
+    setMode('qr')
+    setErrorKey(null)
+    setPairingCode('')
+    setQrBase64('')
+    setQrExpired(false)
+    setFlowStage('starting')
+    retryActionRef.current = 'qr'
+    const generation = ++generationRef.current
+    try {
+      const result = await api.get<WhatsAppQrResponse>('/whatsapp/session/qr')
+      if (generation !== generationRef.current) return
+      if (result.connected) {
+        handleConnected()
+        return
+      }
+      if (result.qrBase64) {
+        needsQrRef.current = false
+        qrRef.current = result.qrBase64
         setQrBase64(result.qrBase64)
         setFlowStage('qr')
-        setErrorKey(null)
-        startQrCountdown()
-        if (initial || !pollRef.current) startPolling()
-      } catch {
-        if (activeGeneration !== generationRef.current) return
-        clearPolling()
-        generationRef.current += 1
-        resetRefreshState()
-        setQrBase64('')
-        setErrorKey(initial ? 'whatsapp.connectionError' : 'whatsapp.refreshError')
-        setFlowStage('error')
-      } finally {
-        if (activeGeneration === generationRef.current) resetRefreshState()
+        startQrCountdown(generation)
+        startPolling()
+        return
       }
-    },
-    [clearPolling, handleConnected, resetRefreshState, startPolling, startQrCountdown],
-  )
+      if (result.pending) {
+        startPolling()
+        return
+      }
+      throw new Error('Missing QR code')
+    } catch {
+      if (generation !== generationRef.current) return
+      needsQrRef.current = false
+      await runQrRequest(generation, true)
+    }
+  }
 
   useEffect(() => {
-    if (session && isConnectedStatus(session.status) && stage === 'connected') {
-      const timer = setTimeout(() => navigate('/onboarding/agent'), REDIRECT_DELAY_MS)
-      return () => clearTimeout(timer)
-    }
-    return undefined
-  }, [navigate, session, stage])
+    if (!session || resumeHandledRef.current) return
+    resumeHandledRef.current = true
+    if (isConnectedStatus(session.status)) return
+    if (session.hasSession === false) return
+    if (session.status === 'disconnected') return
+    void resumePendingSession()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session])
+
+  useEffect(() => {
+    if (stage !== 'connected') return undefined
+    const timer = setTimeout(() => navigate('/onboarding/agent'), REDIRECT_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [navigate, stage])
 
   useEffect(() => {
     return () => {
-      clearPolling()
+      stopAllTimers()
       generationRef.current += 1
     }
-  }, [clearPolling])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const normalizedPhone = pairingPhone.replace(/[\s-]/g, '')
   const phoneValid = /^\+?\d{8,15}$/.test(normalizedPhone)
   const visiblePhoneError =
     pairingPhoneTouched && !phoneValid ? t('whatsapp.pairingPhoneInvalid') : undefined
 
-  const requestPairingCode = useCallback(async () => {
+  async function requestPairingCode() {
     setPairingPhoneTouched(true)
-    const phone = pairingPhone.replace(/[\s-]/g, '')
-    if (!/^\+?\d{8,15}$/.test(phone)) return
+    if (!phoneValid) return
 
-    clearPolling()
-    generationRef.current += 1
-    attemptsRef.current = 0
-    retryActionRef.current = 'pairing'
+    stopAllTimers()
+    needsQrRef.current = false
     resetRefreshState()
+    setStillWaiting(false)
+    retryActionRef.current = 'pairing'
     setMode('pairing')
     setErrorKey(null)
     setPairingCode('')
     setQrBase64('')
+    setQrExpired(false)
     setFlowStage('starting')
+    const generation = ++generationRef.current
 
-    const generation = generationRef.current
     try {
       const result = await api.post<{ code: string; sessionId: string }>(
         '/whatsapp/session/pairing-code',
-        { phoneNumber: phone },
+        { phoneNumber: normalizedPhone },
       )
       if (generation !== generationRef.current) return
       setPairingCode(result.code)
@@ -267,63 +468,59 @@ export function WhatsAppSetup() {
       startPolling()
     } catch {
       if (generation !== generationRef.current) return
-      clearPolling()
-      generationRef.current += 1
-      resetRefreshState()
-      setErrorKey('whatsapp.pairingError')
-      setFlowStage('error')
+      handleError('whatsapp.pairingError')
     }
-  }, [clearPolling, pairingPhone, resetRefreshState, startPolling])
+  }
 
-  const handleReconnect = useCallback(async () => {
-    clearPolling()
-    generationRef.current += 1
-    attemptsRef.current = 0
-    retryActionRef.current = 'reconnect'
+  async function handleReconnect() {
+    stopAllTimers()
+    needsQrRef.current = false
     resetRefreshState()
+    setStillWaiting(false)
+    retryActionRef.current = 'reconnect'
     setErrorKey(null)
+    setQrBase64('')
+    setQrExpired(false)
     setFlowStage('reconnecting')
-    const generation = generationRef.current
+    const generation = ++generationRef.current
     try {
       await api.post('/whatsapp/session/reconnect', {})
       if (generation !== generationRef.current) return
       startPolling()
     } catch {
       if (generation !== generationRef.current) return
-      clearPolling()
-      generationRef.current += 1
-      resetRefreshState()
-      setErrorKey('whatsapp.reconnectError')
-      setFlowStage('disconnected')
+      retryActionRef.current = 'reconnect'
+      handleError('whatsapp.reconnectError')
     }
-  }, [clearPolling, resetRefreshState, startPolling])
+  }
 
-  const handleRetry = useCallback(() => {
+  function handleRetry() {
     if (retryActionRef.current === 'pairing') void requestPairingCode()
     else if (retryActionRef.current === 'reconnect') void handleReconnect()
-    else void requestQr({ initial: true })
-  }, [handleReconnect, requestPairingCode, requestQr])
+    else startInitialQr()
+  }
 
   const resetToIdle = useCallback(() => {
-    clearPolling()
+    stopAllTimers()
+    needsQrRef.current = false
     generationRef.current += 1
     resetRefreshState()
+    setStillWaiting(false)
     setErrorKey(null)
     setPairingCode('')
     setQrBase64('')
+    setQrExpired(false)
     setPairingPhoneTouched(false)
     setFlowStage(null)
-  }, [clearPolling, resetRefreshState])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
-  const handleModeChange = useCallback(
-    (value: string) => {
-      const next = value === 'pairing' ? 'pairing' : 'qr'
-      if (next === mode) return
-      resetToIdle()
-      setMode(next)
-    },
-    [mode, resetToIdle],
-  )
+  const handleModeChange = (value: string) => {
+    const next = value === 'pairing' ? 'pairing' : 'qr'
+    if (next === mode) return
+    resetToIdle()
+    setMode(next)
+  }
 
   if (isLoading) {
     return (
@@ -355,7 +552,6 @@ export function WhatsAppSetup() {
     )
   }
 
-  const startNewQr = () => void requestQr({ initial: true })
   const isPairing = mode === 'pairing'
   const showSkip = stage !== 'connected'
 
@@ -400,160 +596,175 @@ export function WhatsAppSetup() {
           )}
 
           {stage !== 'timeout' && stage !== 'error' && (
-          <Tabs value={mode} onValueChange={handleModeChange}>
-            <TabsList>
-              <TabsTrigger value="qr">{t('whatsapp.modeQr')}</TabsTrigger>
-              <TabsTrigger value="pairing">{t('whatsapp.modePairing')}</TabsTrigger>
-            </TabsList>
+            <Tabs value={mode} onValueChange={handleModeChange}>
+              <TabsList>
+                <TabsTrigger value="qr">{t('whatsapp.modeQr')}</TabsTrigger>
+                <TabsTrigger value="pairing">{t('whatsapp.modePairing')}</TabsTrigger>
+              </TabsList>
 
-            <TabsContent value="qr">
-              <Card className="space-y-5">
-                {(stage === 'idle' || stage === 'disconnected') && (
-                  <div className="flex flex-col items-center gap-4 py-4 text-center">
-                    <div className="flex size-16 items-center justify-center rounded-full bg-brand-soft text-brand-700 dark:text-brand-300">
-                      <MessageCircle className="size-8" aria-hidden />
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-ink">{t('whatsapp.instruction')}</p>
-                      <p className="mt-1 text-[13px] text-ink-muted">{t('whatsapp.qrSteps')}</p>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2">
-                      {stage === 'disconnected' && session?.hasSession !== false && (
-                        <Button onClick={() => void handleReconnect()} loading={false}>
-                          {t('whatsapp.reconnect')}
+              <TabsContent value="qr">
+                <Card className="space-y-5">
+                  {(stage === 'idle' || stage === 'disconnected') && (
+                    <div className="flex flex-col items-center gap-4 py-4 text-center">
+                      <div className="flex size-16 items-center justify-center rounded-full bg-brand-soft text-brand-700 dark:text-brand-300">
+                        <MessageCircle className="size-8" aria-hidden />
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium text-ink">{t('whatsapp.instruction')}</p>
+                        <p className="mt-1 text-[13px] text-ink-muted">{t('whatsapp.qrSteps')}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {stage === 'disconnected' && session?.hasSession !== false && (
+                          <Button onClick={() => void handleReconnect()}>
+                            {t('whatsapp.reconnect')}
+                          </Button>
+                        )}
+                        <Button
+                          variant={
+                            stage === 'disconnected' && session?.hasSession !== false
+                              ? 'secondary'
+                              : 'primary'
+                          }
+                          onClick={startInitialQr}
+                        >
+                          {stage === 'disconnected' && session?.hasSession !== false
+                            ? t('whatsapp.scanNewQr')
+                            : t('whatsapp.connectButton')}
                         </Button>
-                      )}
-                      <Button
-                        variant={stage === 'disconnected' && session?.hasSession !== false ? 'secondary' : 'primary'}
-                        onClick={startNewQr}
-                      >
-                        {stage === 'disconnected' && session?.hasSession !== false
-                          ? t('whatsapp.scanNewQr')
-                          : t('whatsapp.connectButton')}
-                      </Button>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {stage === 'starting' && (
-                  <div className="flex flex-col items-center gap-4 py-10 text-center">
-                    <Spinner className="size-8" />
-                    <p className="text-sm text-ink-muted" role="status" aria-live="polite">
-                      {t('whatsapp.configuring')}
-                    </p>
-                  </div>
-                )}
-
-                {stage === 'reconnecting' && (
-                  <div className="flex flex-col items-center gap-4 py-10 text-center">
-                    <Spinner className="size-8" />
-                    <p className="text-sm text-ink-muted" role="status" aria-live="polite">
-                      {t('whatsapp.reconnecting')}
-                    </p>
-                  </div>
-                )}
-
-                {stage === 'qr' && (
-                  <div className="flex flex-col items-center gap-4">
-                    <p className="text-sm font-medium text-ink">{t('whatsapp.scanQR')}</p>
-                    <div className="relative rounded-card border border-line bg-white p-3">
-                      <img
-                        src={`data:image/png;base64,${qrBase64}`}
-                        alt={t('whatsapp.qrLabel')}
-                        className="size-56 sm:size-64"
-                      />
-                      {refreshing && (
-                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-card bg-surface/90 p-3 text-center">
-                          <Spinner />
-                          <span className="text-xs font-medium text-ink-muted" role="status" aria-live="polite">
-                            {t('whatsapp.qrRefreshing')}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                    <p className="text-xs text-ink-muted">
-                      {t('whatsapp.qrRefreshHint', { seconds: qrSeconds })}
-                    </p>
-                    <div className="flex items-center gap-2 text-sm text-ink-muted" role="status" aria-live="polite">
-                      <Spinner className="size-4" />
-                      <span>{t('whatsapp.waitingScan')}</span>
-                    </div>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void requestQr({ initial: false })}
-                      loading={refreshing}
-                      disabled={refreshing}
-                    >
-                      <RefreshCw aria-hidden />
-                      {t('whatsapp.refreshQr')}
-                    </Button>
-                  </div>
-                )}
-              </Card>
-            </TabsContent>
-
-            <TabsContent value="pairing">
-              <Card className="space-y-5">
-                {(stage === 'idle' || stage === 'disconnected') && (
-                  <div className="space-y-4">
-                    <Input
-                      label={t('whatsapp.pairingPhoneLabel')}
-                      placeholder={t('whatsapp.pairingPhonePlaceholder')}
-                      hint={t('whatsapp.pairingPhoneHint')}
-                      value={pairingPhone}
-                      onChange={(event) => setPairingPhone(event.target.value)}
-                      onBlur={() => setPairingPhoneTouched(true)}
-                      error={visiblePhoneError}
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      dir="ltr"
-                    />
-                    <Button
-                      onClick={() => void requestPairingCode()}
-                      loading={false}
-                      disabled={!phoneValid}
-                    >
-                      {t('whatsapp.generateCode')}
-                    </Button>
-                  </div>
-                )}
-
-                {stage === 'starting' && isPairing && (
-                  <div className="flex flex-col items-center gap-4 py-10 text-center">
-                    <Spinner className="size-8" />
-                    <p className="text-sm text-ink-muted" role="status" aria-live="polite">
-                      {t('whatsapp.generatingCode')}
-                    </p>
-                  </div>
-                )}
-
-                {stage === 'pairing' && isPairing && (
-                  <div className="flex flex-col items-center gap-4 text-center">
-                    <div className="flex size-16 items-center justify-center rounded-full bg-brand-soft text-brand-700 dark:text-brand-300">
-                      <Smartphone className="size-8" aria-hidden />
-                    </div>
-                    <p className="max-w-md text-sm text-ink-muted">
-                      {t('whatsapp.pairingCodeInstruction')}
-                    </p>
-                    <div
-                      className="rounded-card border border-line bg-surface-sunken px-6 py-4"
-                      aria-label={t('whatsapp.pairingCodeLabel')}
-                    >
-                      <p className="font-mono text-2xl font-semibold tracking-[0.2em] text-ink" dir="ltr">
-                        {pairingCode}
+                  {stage === 'starting' && (
+                    <div className="flex flex-col items-center gap-4 py-10 text-center">
+                      <Spinner className="size-8" />
+                      <p className="text-sm text-ink-muted" role="status" aria-live="polite">
+                        {t('whatsapp.configuring')}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2 text-sm text-ink-muted" role="status" aria-live="polite">
-                      <Spinner className="size-4" />
-                      <span>{t('whatsapp.waitingPairing')}</span>
+                  )}
+
+                  {stage === 'reconnecting' && (
+                    <div className="flex flex-col items-center gap-4 py-10 text-center">
+                      <Spinner className="size-8" />
+                      <p className="text-sm text-ink-muted" role="status" aria-live="polite">
+                        {t('whatsapp.reconnecting')}
+                      </p>
                     </div>
-                  </div>
-                )}
-              </Card>
-            </TabsContent>
-          </Tabs>
+                  )}
+
+                  {stage === 'qr' && (
+                    <div className="flex flex-col items-center gap-4">
+                      <p className="text-sm font-medium text-ink">{t('whatsapp.scanQR')}</p>
+                      <p className="text-center text-[13px] text-ink-muted">{t('whatsapp.qrSteps')}</p>
+                      <div className="relative rounded-card border border-line bg-white p-3">
+                        <img
+                          src={`data:image/png;base64,${qrBase64}`}
+                          alt={t('whatsapp.qrLabel')}
+                          className="size-56 sm:size-64"
+                        />
+                        {(refreshing || qrExpired) && (
+                          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-card bg-surface/90 p-3 text-center">
+                            <Spinner />
+                            <span className="text-xs font-medium text-ink-muted" role="status" aria-live="polite">
+                              {qrExpired && !refreshing
+                                ? t('whatsapp.qrExpired')
+                                : t('whatsapp.qrRefreshing')}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <p className="text-xs text-ink-muted" role="timer">
+                        {qrSeconds > 0
+                          ? t('whatsapp.qrRefreshHint', { seconds: qrSeconds })
+                          : t('whatsapp.qrExpired')}
+                      </p>
+                      <div className="flex items-center gap-2 text-sm text-ink-muted" role="status" aria-live="polite">
+                        <Spinner className="size-4" />
+                        <span>{t('whatsapp.waitingScan')}</span>
+                      </div>
+                      {stillWaiting && (
+                        <Banner tone="info" title={t('whatsapp.stillWaitingTitle')}>
+                          {t('whatsapp.stillWaitingQr')}
+                        </Banner>
+                      )}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleManualRefresh}
+                        loading={refreshing}
+                        disabled={refreshing}
+                      >
+                        <RefreshCw aria-hidden />
+                        {t('whatsapp.refreshQr')}
+                      </Button>
+                    </div>
+                  )}
+                </Card>
+              </TabsContent>
+
+              <TabsContent value="pairing">
+                <Card className="space-y-5">
+                  {(stage === 'idle' || stage === 'disconnected') && (
+                    <div className="space-y-4">
+                      <Input
+                        label={t('whatsapp.pairingPhoneLabel')}
+                        placeholder={t('whatsapp.pairingPhonePlaceholder')}
+                        hint={t('whatsapp.pairingPhoneHint')}
+                        value={pairingPhone}
+                        onChange={(event) => setPairingPhone(event.target.value)}
+                        onBlur={() => setPairingPhoneTouched(true)}
+                        error={visiblePhoneError}
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        dir="ltr"
+                      />
+                      <Button onClick={() => void requestPairingCode()} disabled={!phoneValid}>
+                        {t('whatsapp.generateCode')}
+                      </Button>
+                    </div>
+                  )}
+
+                  {stage === 'starting' && isPairing && (
+                    <div className="flex flex-col items-center gap-4 py-10 text-center">
+                      <Spinner className="size-8" />
+                      <p className="text-sm text-ink-muted" role="status" aria-live="polite">
+                        {t('whatsapp.generatingCode')}
+                      </p>
+                    </div>
+                  )}
+
+                  {stage === 'pairing' && isPairing && (
+                    <div className="flex flex-col items-center gap-4 text-center">
+                      <div className="flex size-16 items-center justify-center rounded-full bg-brand-soft text-brand-700 dark:text-brand-300">
+                        <Smartphone className="size-8" aria-hidden />
+                      </div>
+                      <p className="max-w-md text-sm text-ink-muted">
+                        {t('whatsapp.pairingCodeInstruction')}
+                      </p>
+                      <div
+                        className="rounded-card border border-line bg-surface-sunken px-6 py-4"
+                        aria-label={t('whatsapp.pairingCodeLabel')}
+                      >
+                        <p className="font-mono text-2xl font-semibold tracking-[0.2em] text-ink" dir="ltr">
+                          {pairingCode}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 text-sm text-ink-muted" role="status" aria-live="polite">
+                        <Spinner className="size-4" />
+                        <span>{t('whatsapp.waitingPairing')}</span>
+                      </div>
+                      {stillWaiting && (
+                        <Banner tone="info" title={t('whatsapp.stillWaitingTitle')}>
+                          {t('whatsapp.stillWaitingPairing')}
+                        </Banner>
+                      )}
+                    </div>
+                  )}
+                </Card>
+              </TabsContent>
+            </Tabs>
           )}
 
           {(stage === 'timeout' || stage === 'error') && (

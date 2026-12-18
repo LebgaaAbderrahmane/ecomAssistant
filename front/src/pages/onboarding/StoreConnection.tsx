@@ -71,7 +71,10 @@ export function StoreConnection() {
 
   const finishConnection = useCallback(async () => {
     stopConnect()
-    await queryClient.invalidateQueries({ queryKey: queryKeys.storeStatus() })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.storeStatus() }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.onboardingStatus() }),
+    ])
     navigate('/onboarding/whatsapp')
   }, [navigate, queryClient, stopConnect])
 
@@ -153,7 +156,10 @@ export function StoreConnection() {
     try {
       await api.post('/store-connection/shopify/disconnect', {})
       setDisconnectOpen(false)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.storeStatus() })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.storeStatus() }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.onboardingStatus() }),
+      ])
     } catch {
       setFeedback({ tone: 'danger', key: 'store.disconnectError' })
     } finally {

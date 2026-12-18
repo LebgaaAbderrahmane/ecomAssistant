@@ -8,7 +8,12 @@
     "stepsLabel": "Setup steps",
     "progress": "Step {{current}} of {{total}}",
     "stepDone": "Step {{step}} completed: {{label}}",
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "resumeError": "Could not resume setup",
+    "resumeErrorDescription": "Your setup status could not be loaded. Check your connection and try again.",
+    "resuming": "Resuming setup...",
+    "retry": "Try again",
+    "stepCompleted": "Completed:"
   },
   "store": {
     "title": "Connect your store",
@@ -90,7 +95,11 @@
     "connectionError": "Could not start the WhatsApp session. Try again.",
     "refreshError": "Could not refresh the QR code. Try again.",
     "pairingError": "Could not generate the pairing code. Try again.",
-    "changeMethod": "Choose another method"
+    "changeMethod": "Choose another method",
+    "qrExpired": "QR code expired. Refreshing...",
+    "stillWaitingTitle": "Still waiting?",
+    "stillWaitingQr": "Make sure you scanned the latest QR code. It refreshes automatically, and you can also generate a new one.",
+    "stillWaitingPairing": "Make sure you entered the code on the phone linked to WhatsApp, then wait a few seconds."
   },
   "agent": {
     "title": "Configure your agent",
@@ -124,13 +133,13 @@
     "removeFollowUp": "Remove",
     "removeFollowUpN": "Remove follow-up {{index}}",
     "previewTitle": "Sample reply",
-    "previewCustomer": "Hello, I want to confirm my order #1042.",
-    "previewReplyFriendly": "Hi! Thanks for your order #1042 at {{shopName}}. Do you confirm cash on delivery? Reply YES or NO 😊",
-    "previewReplyFormal": "Hello. Your order #1042 at {{shopName}} is recorded. Do you confirm cash on delivery? Please reply YES or NO.",
     "previewShopFallback": "your store",
     "save": "Save and continue",
     "saving": "Saving...",
-    "saveError": "Could not save the configuration. Check the fields and try again."
+    "saveError": "Could not save the configuration. Check the fields and try again.",
+    "previewCustomerLabel": "Customer",
+    "previewAgentLabel": "Agent",
+    "previewAutoHint": "Auto-detect: the agent replies in the customer's language. Example in {{language}}."
   },
   "activation": {
     "title": "Activation",
@@ -140,7 +149,7 @@
     "loadErrorDescription": "The status of your onboarding steps could not be loaded. Try again.",
     "retry": "Retry",
     "storeTitle": "Store connected",
-    "storeDoneDetail": "Your Shopify store is connected and synced.",
+    "storeDoneDetail": "Your Shopify store is connected.",
     "storeMissingDetail": "Connect your Shopify store to sync products and orders.",
     "fixStore": "Connect store",
     "whatsappTitle": "WhatsApp linked",
@@ -148,7 +157,7 @@
     "whatsappMissingDetail": "Link your WhatsApp number so the agent can reply to your customers.",
     "fixWhatsapp": "Connect WhatsApp",
     "agentTitle": "Agent configured",
-    "agentDoneDetail": "The agent's language, tone and follow-ups are saved.",
+    "agentDoneDetail": "The agent configuration is saved.",
     "agentMissingDetail": "Choose your agent's language, tone and follow-ups.",
     "fixAgent": "Configure agent",
     "done": "Done",
@@ -156,6 +165,11 @@
     "activating": "Activating...",
     "activateError": "Your agent could not be activated. Please try again.",
     "hint": "You can change these settings later from settings.",
-    "incompleteHint": "Some steps are incomplete. You can activate now and finish later, but WhatsApp is required for the agent to reply."
+    "incompleteHint": "Some steps are incomplete. You can activate now and finish later, but WhatsApp is required for the agent to reply.",
+    "catalogTitle": "Catalog synced",
+    "catalogDoneDetail": "Your catalog is synced ({{products}} products).",
+    "catalogMissingDetail": "No products are synced yet. Connect or sync your Shopify store so the agent can suggest products.",
+    "fixCatalog": "Sync catalog",
+    "readyHint": "Everything is ready. Activate your agent to start replying to customers."
   }
 }

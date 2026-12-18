@@ -153,7 +153,7 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 | `/auth` | `modules/auth` | `signup`, `verify-email`, `login`, `refresh`, `forgot-password`, `reset-password`, `logout`, `logout-all`, `GET /me`, `PATCH /me` (shop name), `PATCH /me/preferences` (dashboard language), `google` | mixed |
 | `/orders` | `modules/orders` | `GET /` (filters: `status`, `search`, `dateRange`, `noAnswer=true`), `GET /ids`, `GET /:id`, `PATCH /bulk-status`, `/bulk-hold`, `/bulk-tracking`, `POST /simulate-order` | all except `simulate-order` |
 | `/store-connection` | `modules/storeConnections` | `GET /status`, then `/shopify/*`: OAuth, order and product webhooks, sync, settings | mixed |
-| `/whatsapp` | `modules/whatsapp` | `POST /webhook`, session create, pairing code, reconnect, disconnect, status, `GET /events` (SSE), notifications | all except `webhook` |
+| `/whatsapp` | `modules/whatsapp` | `POST /webhook`, session create, pairing code, reconnect, disconnect, status, `GET /session/qr` (current QR, no session recreate), `GET /events` (SSE), notifications | all except `webhook` |
 | `/agent-config` | `modules/agent-config` | `GET /`, `PUT /`, `POST /activate` | yes |
 | `/products` | `modules/products` | `GET /`, `GET /ids`, `PATCH /bulk-agent` | yes |
 | `/customers` | `modules/customers` | `GET /`, `GET /ids`, `PATCH /bulk-block` | yes |
@@ -163,6 +163,7 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 | `/conversations` | `modules/inbox` | `GET /` (filters: `filter`: `all`, `needs_human`, `escalated`, `mine`; `search`; cursor), `GET /:id/messages`, `POST /:id/messages`, `POST /:id/messages/:messageId/retry`, `POST /:id/takeover`, `POST /:id/handback`, `POST /:id/read`, `POST /:id/unread` | yes |
 | `/delivery` | `modules/delivery` | `status`, `providers`, `config`, `connect`, `disconnect`, `GET/PUT /wilaya-costs`, `ship-order/:orderId`, `parcels`, `tracking/:number`, `POST /webhook/:provider` | all except `webhook` |
 | `/dashboard` | `modules/dashboard` | `GET /summary` | yes |
+| `/onboarding` | `modules/onboarding` | `GET /status` (store, WhatsApp, agent and catalog checklist state, `nextStep`, `complete`) | yes |
 
 Each module follows the same layout: `*.routes.ts` (paths and middleware), `*.controller.ts` (HTTP), `*.service.ts` (logic and Prisma).
 Lists use cursor pagination (`types/pagination.types.ts`).
@@ -177,11 +178,13 @@ Lists use cursor pagination (`types/pagination.types.ts`).
 
 Metric definitions are in `docs/metrics/README.md`.
 
+`GET /onboarding/status` reads live state rather than a separate progress table: store connection, WhatsApp session (and whether it is pending), agent config and catalog product count. `nextStep` prioritises an in-progress WhatsApp session, then store, WhatsApp, agent and activation; `complete` becomes true once the agent is activated. The same state drives the onboarding layout step badges, the `/onboarding` index resume redirect and the activation checklist.
+
 ### 4.5 Authentication and security middleware
 
 - **Tokens.** `login` sets an access token in an `accessToken` cookie (httpOnly, `sameSite: strict`). The `authenticate` middleware also accepts `Authorization: Bearer`. A refresh token cookie is scoped to `/auth`. Refresh tokens are kept in Redis.
 - **Revocation.** `authenticate` checks two Redis keys: `jwt-blacklist:<jti>` (one token) and `revoke-before:<merchantId>` (all tokens issued before a time). It then checks that the merchant still exists.
-- **CSRF.** Double submit. The server sets a readable `csrf-token` cookie. The browser sends it back in `X-CSRF-Token`. The check runs on non-GET requests that carry an access cookie. The paths `/whatsapp/webhook` and `/delivery/webhook` are skipped.
+- **CSRF.** Double submit. The server sets a readable `csrf-token` cookie. The browser sends it back in `X-CSRF-Token`. The check runs on non-GET requests that carry an access cookie. The paths `/whatsapp/webhook`, `/delivery/webhook` and `/billing/webhook` are skipped.
 - **Rate limits.** `express-rate-limit` on signup (5), login (10) and OTP routes (10), each per 15 minutes per IP. `trust proxy` is not set.
 - **Sign-up.** Email and password, then a 6-digit code sent by email (queue `email`). Google OAuth is also available.
 - **Validation.** `validate(schema, "body" | "query")` with zod schemas from `validators/`.
@@ -366,7 +369,8 @@ Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOST
 
 - `WhatsAppSession` has a unique `merchantId` and a unique `sessionId`.
 - `POST /whatsapp/session` creates an OpenWA session, waits up to 30 s for a QR code, and registers the webhook `http://back:3000/whatsapp/webhook` for `message.received`, `message.sent` and `session.status`.
-- The dashboard shows the QR and polls status. A pairing-code route exists but has no screen.
+- `GET /whatsapp/session/qr` returns the current OpenWA QR without recreating the session, `202 {pending:true}` while no QR is ready (including an authenticating scan), or `409` when the session is unavailable. It lets the onboarding page refresh the QR and resume a pending session after a page reload.
+- Onboarding shows the QR with a 20 s countdown, refreshes it before expiry, recreates the session when a code stays stale, and polls status with backoff, a 120 s timeout and cleanup on success/timeout/unmount. The pairing-code tab uses the same polling lifecycle.
 - All merchants use one OpenWA admin key (`OPENWA_API_KEY`).
 - Sessions do not restart by themselves after `openwa` restarts (`AUTO_START_SESSIONS` is off).
 
@@ -685,10 +689,11 @@ Server state uses TanStack Query (`front/src/api/queries.ts`); accessible primit
 | Path | Page | Notes |
 |---|---|---|
 | `/login`, `/signup` | auth pages | Sign-up leads to email code verification |
-| `/onboarding/store` | Shopify connect | Real store status, disconnect, re-register webhooks |
-| `/onboarding/whatsapp` | QR pairing | 20 s QR refresh, polling timeout, pairing-code tab |
-| `/onboarding/agent` | agent settings | |
-| `/onboarding/activate` | activation | |
+| `/onboarding` | resume | Redirects to the server-derived `nextStep` from `/onboarding/status`, or `/dashboard` when onboarding is complete |
+| `/onboarding/store` | Shopify connect | Real store status, disconnect, re-register webhooks; specific error fixes with retry |
+| `/onboarding/whatsapp` | QR pairing | QR countdown and auto-refresh before expiry, manual refresh, pending-session resume after reload, polling with backoff/120 s timeout/unmount cleanup, "still waiting" hint, pairing-code tab |
+| `/onboarding/agent` | agent settings | Saves shop name and config; sample preview uses fixed language/tone copy (no LLM call) |
+| `/onboarding/activate` | activation | Checklist from `/onboarding/status`: store, WhatsApp, catalog product count and saved agent config; missing rows link to their step; activation error retry |
 | `/dashboard` | Overview | Real KPIs, order activity chart, needs-attention queue beside it, recent orders |
 | `/dashboard/orders` | orders ledger | URL state (filters, sort, columns), infinite cursor scroll, `?order=<id>` detail drawer, bulk actions, ship |
 | `/dashboard/customers` | customers | Bulk block |
@@ -699,7 +704,7 @@ Server state uses TanStack Query (`front/src/api/queries.ts`); accessible primit
 | `/design` | design system | Primitives and token reference |
 | `/dashboard/notifications`, `/dashboard/profile` | | |
 
-There is no conversation inbox yet. Forgot/reset password routes exist at `/forgot-password` and `/reset-password`.
+The Inbox route `/dashboard/inbox` covers conversations and takeover. Forgot/reset password routes exist at `/forgot-password` and `/reset-password`.
 
 ### 9.3 How it talks to the backend
 
@@ -709,11 +714,10 @@ There is no conversation inbox yet. Forgot/reset password routes exist at `/forg
 - On `401` it calls `POST /auth/refresh` once, shared between parallel requests, then retries. If that fails it raises an `auth:expired` event.
 - Tokens are never in JavaScript. Only a small `user` object is kept in `localStorage`.
 - `lib/notifications.tsx` opens the SSE stream at `/whatsapp/events`.
-- `lib/auth.tsx` falls back to a fake dev login when the backend is down. This is a bug (see the report).
 
 ### 9.4 i18n
 
-Locale files: `front/src/i18n/locales/{fr,en,ar}/*.json`, 13 files each, same keys. Some texts are still hardcoded in French. Arabic is selectable but the layout is not right-to-left.
+Locale files: `front/src/i18n/locales/{fr,en,ar}/*.json`, same keys across all three locales, enforced by a copy-parity test. French, English and Arabic are localized, dates/numbers/currency use `Intl` helpers in `lib/format.ts`, and Arabic sets `<html lang="ar" dir="rtl">` with logical Tailwind utilities and an Arabic font. The pseudo-locale `ar-XB` checks key coverage. New UI copy goes in locale files; sample agent replies for the onboarding preview live in `pages/onboarding/agentPreview.ts` because they show the configured customer language rather than the dashboard locale.
 
 ---
 
@@ -840,13 +844,11 @@ Grouped by what they block.
 | Gap | Evidence | Where to look |
 |---|---|---|
 | Unsafe to expose to a network | no-login routes, webhook bypass, open ports, hardcoded key | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
-| No conversation inbox or in-app takeover | no `/conversations` routes, no page | [roadmap.md](roadmap.md) |
 | Confirmed orders are not shipped | `confirmOrder` only changes status | [roadmap.md](roadmap.md) |
-| Delivery price table cannot be edited | placeholder tab, no routes | [roadmap.md](roadmap.md) |
 | The agent does not stop when `back` cuts the call | the customer message call has a 90 s deadline, but the agent never checks `context.is_active()` and has no graceful shutdown (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | Not deployable | dev-mode images, `db push`, CI has no lint, Docker build or migration check | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | The agent cannot match a product photo to the catalog | back only writes a text caption | [roadmap.md](roadmap.md) |
-| Real billing, KPIs, WooCommerce, official WhatsApp API | stubs and placeholders | [roadmap.md](roadmap.md) |
+| Plan-limit enforcement, WooCommerce, official WhatsApp API | billing limits are configured/displayed but not enforced; WooCommerce and Cloud API are later items | [roadmap.md](roadmap.md) |
 
 
 ---

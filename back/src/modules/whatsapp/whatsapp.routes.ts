@@ -16,6 +16,7 @@ router.post("/session/pairing-code", authenticate, controller.requestPairingCode
 router.post("/session/disconnect", authenticate, controller.disconnectSession);
 router.post("/session/reconnect", authenticate, controller.reconnectSession);
 router.get("/session/status", authenticate, controller.getSessionStatus);
+router.get("/session/qr", authenticate, controller.getSessionQr);
 router.delete("/session", authenticate, controller.deleteSession);
 
 router.get("/events", authenticate, (req: AuthenticatedRequest, res: Response) => {

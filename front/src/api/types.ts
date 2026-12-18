@@ -111,6 +111,26 @@ export interface WhatsAppSessionStatus {
   hasSession?: boolean
 }
 
+export interface WhatsAppQrResponse {
+  qrBase64?: string
+  connected?: boolean
+  pending?: boolean
+  status?: string
+}
+
+export type OnboardingNextStep = 'store' | 'whatsapp' | 'agent' | 'activate'
+
+export interface OnboardingStatus {
+  steps: {
+    store: { done: boolean }
+    whatsapp: { done: boolean; status: string; hasSession: boolean }
+    agent: { done: boolean; isActive: boolean }
+    catalog: { done: boolean; productsCount: number }
+  }
+  nextStep: OnboardingNextStep
+  complete: boolean
+}
+
 export interface DeliveryStatus {
   connected: boolean
   provider: string | null

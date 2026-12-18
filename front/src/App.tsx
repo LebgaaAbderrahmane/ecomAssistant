@@ -30,6 +30,9 @@ const OnboardingLayout = lazy(() =>
 const StoreConnection = lazy(() =>
   import("./pages/onboarding/StoreConnection.js").then((m) => ({ default: m.StoreConnection })),
 );
+const OnboardingResume = lazy(() =>
+  import("./pages/onboarding/OnboardingLayout.js").then((m) => ({ default: m.OnboardingResume })),
+);
 const WhatsAppSetup = lazy(() =>
   import("./pages/onboarding/WhatsAppSetup.js").then((m) => ({ default: m.WhatsAppSetup })),
 );
@@ -108,7 +111,7 @@ export function App() {
                       <Route path="/design" element={<Design />} />
                       <Route element={<ProtectedRoute />}>
                         <Route path="/onboarding" element={<OnboardingLayout />}>
-                          <Route index element={<Navigate to="store" replace />} />
+                          <Route index element={<OnboardingResume />} />
                           <Route path="store" element={<StoreConnection />} />
                           <Route path="whatsapp" element={<WhatsAppSetup />} />
                           <Route path="agent" element={<AgentConfig />} />
