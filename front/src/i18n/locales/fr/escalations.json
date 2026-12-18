@@ -9,7 +9,8 @@
     "client": "Client",
     "lastMessage": "Dernier message",
     "status": "Statut",
-    "since": "Depuis"
+    "since": "Depuis",
+    "phone": "Téléphone"
   },
   "status": {
     "takenOver": "Pris en main",
@@ -34,5 +35,8 @@
     "selectEscalation": "Sélectionner {{name}}"
   },
   "bulkResolved": "{{count}} escalade(s) résolue(s)",
-  "bulkError": "Certaines escalades n'ont pas pu être résolues"
+  "bulkError": "Certaines escalades n'ont pas pu être résolues",
+  "drawer": {
+    "description": "Détails de l'escalade"
+  }
 }

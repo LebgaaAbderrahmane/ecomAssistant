@@ -9,7 +9,8 @@
     "client": "العميل",
     "lastMessage": "آخر رسالة",
     "status": "الحالة",
-    "since": "منذ"
+    "since": "منذ",
+    "phone": "الهاتف"
   },
   "status": {
     "takenOver": "تمت المتابعة",
@@ -34,5 +35,8 @@
     "selectEscalation": "تحديد {{name}}"
   },
   "bulkResolved": "تم حل {{count}} تصعيد",
-  "bulkError": "تعذر حل بعض التصعيدات"
+  "bulkError": "تعذر حل بعض التصعيدات",
+  "drawer": {
+    "description": "تفاصيل التصعيد"
+  }
 }

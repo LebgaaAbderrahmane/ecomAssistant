@@ -18,7 +18,9 @@
     "category": "Category",
     "variants": "Variants",
     "agent": "Agent",
-    "actions": "Actions"
+    "actions": "Actions",
+    "phone": "Phone",
+    "status": "Status"
   },
   "actions": {
     "viewOnShopify": "View on Shopify",
@@ -40,5 +42,9 @@
     "enableTitle": "Enable the agent for {{count}} product(s)?",
     "disableDescription": "The agent will no longer answer questions about these products.",
     "enableDescription": "The agent will answer questions about these products again."
-  }
+  },
+  "drawer": {
+    "description": "Product details and actions"
+  },
+  "agentEnabled": "Agent enabled"
 }

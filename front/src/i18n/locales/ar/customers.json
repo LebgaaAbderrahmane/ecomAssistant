@@ -13,7 +13,9 @@
     "cancelled": "ملغاة",
     "total": "الإجمالي",
     "since": "عميل منذ",
-    "actions": "إجراءات"
+    "actions": "إجراءات",
+    "phone": "الهاتف",
+    "status": "الحالة"
   },
   "actions": {
     "viewOrders": "عرض الطلبات",
@@ -35,5 +37,9 @@
     "unblockTitle": "إلغاء حظر {{count}} عميل؟",
     "blockDescription": "لن يتلقى العملاء المحظورون ردود الوكيل بعد الآن.",
     "unblockDescription": "سيستأنف العملاء غير المحظورين تلقي ردود الوكيل."
-  }
+  },
+  "drawer": {
+    "description": "معلومات العميل والإجراءات"
+  },
+  "active": "نشط"
 }

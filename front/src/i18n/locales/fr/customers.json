@@ -13,7 +13,9 @@
     "cancelled": "Annulées",
     "total": "Total",
     "since": "Client depuis",
-    "actions": "Actions"
+    "actions": "Actions",
+    "phone": "Téléphone",
+    "status": "Statut"
   },
   "actions": {
     "viewOrders": "Voir commandes",
@@ -35,5 +37,9 @@
     "unblockTitle": "Débloquer {{count}} client(s) ?",
     "blockDescription": "Les clients bloqués ne recevront plus de réponses de l'agent.",
     "unblockDescription": "Les clients débloqués pourront de nouveau recevoir les réponses de l'agent."
-  }
+  },
+  "drawer": {
+    "description": "Informations et actions du client"
+  },
+  "active": "Actif"
 }

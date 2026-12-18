@@ -21,12 +21,15 @@ import { formatCurrency } from '../../lib/format.js'
 import { useInfiniteScroll } from '../../lib/useInfiniteScroll.js'
 import { Page } from '../../components/layout/Page.js'
 import { DataTable, type DataTableColumn } from '../../components/data/DataTable.js'
+import { DetailRow } from '../../components/data/DetailRow.js'
 import {
   Badge,
   Button,
+  buttonVariants,
   Checkbox,
   Dialog,
   DialogContent,
+  DrawerContent,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -108,6 +111,7 @@ export function Catalog() {
     ids: string[]
     agentEnabled: boolean
   } | null>(null)
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
   const [sort, setSort] = useState<{ key: CatalogSortKey; dir: 'asc' | 'desc' }>({
     key: 'createdAt',
     dir: 'desc',
@@ -505,6 +509,7 @@ export function Catalog() {
             columns={columns}
             rows={sortedProducts}
             getRowId={(product) => product.id}
+            onRowClick={(product) => setSelectedProduct(product)}
             sort={sort}
             onSort={toggleSort}
             selectedIds={selectedProducts}
@@ -679,6 +684,101 @@ export function Catalog() {
             </Button>
           </div>
         </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(selectedProduct)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedProduct(null)
+        }}
+      >
+        <DrawerContent
+          title={selectedProduct?.name ?? ''}
+          description={t('drawer.description')}
+        >
+          {selectedProduct && (() => {
+            const totalStock = getTotalStock(selectedProduct.variants)
+            return (
+              <div className="space-y-4">
+                <div className="flex items-start gap-3">
+                  <ProductThumb src={selectedProduct.images?.[0] ?? null} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap gap-1.5">
+                      <Badge variant={selectedProduct.agentEnabled ? 'success' : 'warning'}>
+                        {selectedProduct.agentEnabled ? t('agentEnabled') : t('agentDisabled')}
+                      </Badge>
+                      <Badge variant={stockBadgeVariant[selectedProduct.stockStatus] ?? 'neutral'}>
+                        {t(stockLabelKey[selectedProduct.stockStatus] ?? selectedProduct.stockStatus)}
+                      </Badge>
+                    </div>
+                    {selectedProduct.description && (
+                      <p className="mt-2 text-sm text-ink-muted">{selectedProduct.description}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {selectedProduct.shopDomain && (
+                    <a
+                      href={`https://${selectedProduct.shopDomain}/admin/products/${selectedProduct.platformProductId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                    >
+                      <ExternalLink className="size-3.5" aria-hidden />
+                      {t('actions.viewOnShopify')}
+                    </a>
+                  )}
+                  <Button
+                    variant={selectedProduct.agentEnabled ? 'secondary' : 'primary'}
+                    size="sm"
+                    onClick={() => {
+                      const product = selectedProduct
+                      setSelectedProduct(null)
+                      setPendingAgent({
+                        ids: [product.id],
+                        agentEnabled: !product.agentEnabled,
+                      })
+                    }}
+                  >
+                    {selectedProduct.agentEnabled ? (
+                      <BotOff className="size-4" aria-hidden />
+                    ) : (
+                      <Bot className="size-4" aria-hidden />
+                    )}
+                    {selectedProduct.agentEnabled
+                      ? t('actions.disableAgent')
+                      : t('actions.enableAgent')}
+                  </Button>
+                </div>
+                <dl className="rounded-card border border-line px-3">
+                  <DetailRow label={t('columns.product')}>{selectedProduct.name}</DetailRow>
+                  <DetailRow label={t('columns.sku')}>
+                    <span className="font-mono text-xs tabular">{getSku(selectedProduct.variants)}</span>
+                  </DetailRow>
+                  <DetailRow label={t('columns.price')}>
+                    <span className="font-mono tabular">
+                      {formatCurrency(selectedProduct.price, i18n.language)}
+                    </span>
+                  </DetailRow>
+                  <DetailRow label={t('columns.stock')}>
+                    <span className={`font-mono font-medium tabular ${stockTone(totalStock)}`}>
+                      {totalStock}
+                    </span>{' '}
+                    <Badge variant={stockBadgeVariant[selectedProduct.stockStatus] ?? 'neutral'}>
+                      {t(stockLabelKey[selectedProduct.stockStatus] ?? selectedProduct.stockStatus)}
+                    </Badge>
+                  </DetailRow>
+                  <DetailRow label={t('columns.category')}>
+                    {selectedProduct.category || '—'}
+                  </DetailRow>
+                  <DetailRow label={t('columns.variants')}>
+                    {selectedProduct.variants?.length ?? 0}
+                  </DetailRow>
+                </dl>
+              </div>
+            )
+          })()}
+        </DrawerContent>
       </Dialog>
     </Page>
   )

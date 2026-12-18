@@ -15,11 +15,14 @@ import { formatDateTime, formatPhone, formatRelativeTime } from '../../lib/forma
 import { useInfiniteScroll } from '../../lib/useInfiniteScroll.js'
 import { Page } from '../../components/layout/Page.js'
 import { DataTable, type DataTableColumn } from '../../components/data/DataTable.js'
+import { DetailRow } from '../../components/data/DetailRow.js'
 import {
   Badge,
   Button,
   buttonVariants,
   Checkbox,
+  Dialog,
+  DrawerContent,
   EmptyState,
   ErrorState,
   IconButton,
@@ -48,6 +51,7 @@ export function Escalations() {
   const [filter, setFilter] = useState<EscalationFilter>('all')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [resolvingId, setResolvingId] = useState<string | null>(null)
+  const [selectedEscalation, setSelectedEscalation] = useState<Escalation | null>(null)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300)
@@ -341,6 +345,7 @@ export function Escalations() {
             columns={columns}
             rows={escalations}
             getRowId={(escalation) => escalation.id}
+            onRowClick={(escalation) => setSelectedEscalation(escalation)}
             selectedIds={selectedIds}
             allSelected={allSelected}
             onToggleSelect={toggleSelect}
@@ -468,6 +473,80 @@ export function Escalations() {
           </div>
         </div>
       )}
+
+      <Dialog
+        open={Boolean(selectedEscalation)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedEscalation(null)
+        }}
+      >
+        <DrawerContent
+          title={
+            selectedEscalation
+              ? selectedEscalation.customer.name || selectedEscalation.customer.phone
+              : ''
+          }
+          description={t('drawer.description')}
+        >
+          {selectedEscalation && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={selectedEscalation.takenOverByHuman ? 'info' : 'warning'}>
+                  {selectedEscalation.takenOverByHuman
+                    ? t('status.takenOver')
+                    : t('status.pending')}
+                </Badge>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={formatWhatsAppUrl(selectedEscalation.customerPhone)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                >
+                  <MessageCircle className="size-3.5" aria-hidden />
+                  {tc('whatsapp')}
+                </a>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={resolvingId === selectedEscalation.id}
+                  onClick={() => {
+                    const id = selectedEscalation.id
+                    void handleResolve(id).then(() => setSelectedEscalation(null))
+                  }}
+                >
+                  <CheckCircle2 className="size-4" aria-hidden />
+                  {t('resolve')}
+                </Button>
+              </div>
+              <dl className="rounded-card border border-line px-3">
+                <DetailRow label={t('columns.client')}>
+                  {selectedEscalation.customer.name || '—'}
+                </DetailRow>
+                <DetailRow label={t('columns.phone')}>
+                  <span dir="ltr" className="font-mono text-xs tabular">
+                    {formatPhone(selectedEscalation.customer.phone)}
+                  </span>
+                </DetailRow>
+                <DetailRow label={t('columns.since')}>
+                  {selectedEscalation.escalatedAt
+                    ? formatDateTime(selectedEscalation.escalatedAt, i18n.language)
+                    : '—'}
+                </DetailRow>
+              </dl>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-faint">
+                  {t('columns.lastMessage')}
+                </p>
+                <p className="whitespace-pre-wrap rounded-card border border-line bg-surface-sunken p-3 text-sm text-ink">
+                  {lastMessage(selectedEscalation)}
+                </p>
+              </div>
+            </div>
+          )}
+        </DrawerContent>
+      </Dialog>
     </Page>
   )
 }

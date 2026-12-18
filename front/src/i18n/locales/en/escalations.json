@@ -9,7 +9,8 @@
     "client": "Customer",
     "lastMessage": "Last message",
     "status": "Status",
-    "since": "Since"
+    "since": "Since",
+    "phone": "Phone"
   },
   "status": {
     "takenOver": "Taken over",
@@ -34,5 +35,8 @@
     "selectEscalation": "Select {{name}}"
   },
   "bulkResolved": "{{count}} escalation(s) resolved",
-  "bulkError": "Some escalations could not be resolved"
+  "bulkError": "Some escalations could not be resolved",
+  "drawer": {
+    "description": "Escalation details"
+  }
 }

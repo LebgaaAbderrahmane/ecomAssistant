@@ -13,7 +13,9 @@
     "cancelled": "Cancelled",
     "total": "Total",
     "since": "Customer since",
-    "actions": "Actions"
+    "actions": "Actions",
+    "phone": "Phone",
+    "status": "Status"
   },
   "actions": {
     "viewOrders": "View orders",
@@ -35,5 +37,9 @@
     "unblockTitle": "Unblock {{count}} customer(s)?",
     "blockDescription": "Blocked customers will no longer receive replies from the agent.",
     "unblockDescription": "Unblocked customers will receive agent replies again."
-  }
+  },
+  "drawer": {
+    "description": "Customer details and actions"
+  },
+  "active": "Active"
 }

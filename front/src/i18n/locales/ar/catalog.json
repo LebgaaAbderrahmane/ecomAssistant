@@ -18,7 +18,9 @@
     "category": "الفئة",
     "variants": "المتغيرات",
     "agent": "الوكيل",
-    "actions": "إجراءات"
+    "actions": "إجراءات",
+    "phone": "الهاتف",
+    "status": "الحالة"
   },
   "actions": {
     "viewOnShopify": "عرض على شوبيفاي",
@@ -40,5 +42,9 @@
     "enableTitle": "تفعيل الوكيل لـ {{count}} منتج؟",
     "disableDescription": "لن يجيب الوكيل عن الأسئلة المتعلقة بهذه المنتجات بعد الآن.",
     "enableDescription": "سيجيب الوكيل عن الأسئلة المتعلقة بهذه المنتجات مرة أخرى."
-  }
+  },
+  "drawer": {
+    "description": "تفاصيل المنتج والإجراءات"
+  },
+  "agentEnabled": "الوكيل مفعل"
 }

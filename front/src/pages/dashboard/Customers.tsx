@@ -19,12 +19,14 @@ import { formatDate, formatPhone } from '../../lib/format.js'
 import { useInfiniteScroll } from '../../lib/useInfiniteScroll.js'
 import { Page } from '../../components/layout/Page.js'
 import { DataTable, type DataTableColumn } from '../../components/data/DataTable.js'
+import { DetailRow } from '../../components/data/DetailRow.js'
 import {
   Badge,
   Button,
   Checkbox,
   Dialog,
   DialogContent,
+  DrawerContent,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -59,6 +61,7 @@ export function Customers() {
     ids: string[]
     blocked: boolean
   } | null>(null)
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300)
@@ -417,6 +420,7 @@ export function Customers() {
             columns={columns}
             rows={sortedCustomers}
             getRowId={(customer) => customer.id}
+            onRowClick={(customer) => setSelectedCustomer(customer)}
             sort={sort}
             onSort={toggleSort}
             selectedIds={selectedCustomers}
@@ -577,6 +581,81 @@ export function Customers() {
             </Button>
           </div>
         </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(selectedCustomer)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedCustomer(null)
+        }}
+      >
+        <DrawerContent
+          title={selectedCustomer ? selectedCustomer.name || selectedCustomer.phone : ''}
+          description={t('drawer.description')}
+        >
+          {selectedCustomer && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={selectedCustomer.blocked ? 'danger' : 'success'} className="gap-1">
+                  {selectedCustomer.blocked && <Ban className="size-3" aria-hidden />}
+                  {selectedCustomer.blocked ? t('blocked') : t('active')}
+                </Badge>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => window.open(formatWhatsAppUrl(selectedCustomer.phone), '_blank')}
+                >
+                  <MessageCircle className="size-4" aria-hidden />
+                  {tc('whatsapp')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    const phone = selectedCustomer.phone
+                    setSelectedCustomer(null)
+                    navigate(`/dashboard/orders?search=${encodeURIComponent(phone)}`)
+                  }}
+                >
+                  <ShoppingBag className="size-4" aria-hidden />
+                  {t('actions.viewOrders')}
+                </Button>
+                <Button
+                  variant={selectedCustomer.blocked ? 'secondary' : 'danger'}
+                  size="sm"
+                  onClick={() => {
+                    const customer = selectedCustomer
+                    setSelectedCustomer(null)
+                    setPendingBlock({ ids: [customer.id], blocked: !customer.blocked })
+                  }}
+                >
+                  {selectedCustomer.blocked ? (
+                    <Unlock className="size-4" aria-hidden />
+                  ) : (
+                    <Ban className="size-4" aria-hidden />
+                  )}
+                  {selectedCustomer.blocked ? t('actions.unblock') : t('actions.block')}
+                </Button>
+              </div>
+              <dl className="rounded-card border border-line px-3">
+                <DetailRow label={t('columns.client')}>{selectedCustomer.name || '—'}</DetailRow>
+                <DetailRow label={t('columns.phone')}>
+                  <span dir="ltr" className="font-mono text-xs tabular">
+                    {formatPhone(selectedCustomer.phone)}
+                  </span>
+                </DetailRow>
+                <DetailRow label={t('columns.confirmed')}>{selectedCustomer.confirmedOrders}</DetailRow>
+                <DetailRow label={t('columns.cancelled')}>{selectedCustomer.cancelledOrders}</DetailRow>
+                <DetailRow label={t('columns.total')}>{selectedCustomer._count.orders}</DetailRow>
+                <DetailRow label={t('columns.since')}>
+                  {formatDate(selectedCustomer.createdAt, i18n.language)}
+                </DetailRow>
+              </dl>
+            </div>
+          )}
+        </DrawerContent>
       </Dialog>
     </Page>
   )
