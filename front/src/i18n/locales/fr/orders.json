@@ -75,7 +75,8 @@
     "page": "Page {{page}}",
     "previous": "Précédent",
     "next": "Suivant",
-    "of": "{{loaded}} sur {{total}}"
+    "of": "{{loaded}} sur {{total}}",
+    "end": "Toutes les commandes sont chargées ({{total}})."
   },
   "drawer": {
     "title": "Commande {{order}}",

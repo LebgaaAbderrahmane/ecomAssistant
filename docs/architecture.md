@@ -672,7 +672,7 @@ Server state uses TanStack Query (`front/src/api/queries.ts`); accessible primit
 | `/onboarding/agent` | agent settings | |
 | `/onboarding/activate` | activation | |
 | `/dashboard` | Overview | Real KPIs, order activity chart, needs-attention queue beside it, recent orders |
-| `/dashboard/orders` | orders ledger | URL state (views, filters, sort, cursor), `?order=<id>` detail drawer, bulk actions, ship |
+| `/dashboard/orders` | orders ledger | URL state (filters, sort, columns), infinite cursor scroll, `?order=<id>` detail drawer, bulk actions, ship |
 | `/dashboard/customers` | customers | Bulk block |
 | `/dashboard/catalog` | products | Toggle agent per product |
 | `/dashboard/escalations` | escalations | Links to `wa.me` to reply from a phone |

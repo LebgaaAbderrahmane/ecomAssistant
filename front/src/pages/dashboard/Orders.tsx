@@ -8,8 +8,6 @@ import {
   ArrowUpDown,
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Columns3,
   Hash,
   MessageCircle,
@@ -53,6 +51,7 @@ import {
   SelectTrigger,
   SelectValue,
   Skeleton,
+  Spinner,
   StatusBadge,
   Table,
   TableBody,
@@ -66,11 +65,12 @@ import {
   useBulkOrderHold,
   useBulkOrderStatus,
   useBulkOrderTracking,
-  useOrders,
   useOrdersIds,
+  useOrdersInfinite,
 } from '../../api/queries.js'
 import type { Order, OrderStatus } from '../../api/types.js'
 import { cn } from '../../lib/cn.js'
+import { useInfiniteScroll } from '../../lib/useInfiniteScroll.js'
 import {
   formatCurrency,
   formatDateTime,
@@ -169,14 +169,6 @@ function effectiveFilters(searchParams: URLSearchParams): {
   }
 }
 
-function parseCursorStack(raw: string | null): string[] {
-  if (!raw) return []
-  return raw
-    .split(',')
-    .map((cursor) => cursor.trim())
-    .filter(Boolean)
-}
-
 function parseColumns(raw: string | null): Set<ColumnKey> {
   if (!raw) return new Set(COLUMN_ORDER)
   const parsed = raw
@@ -251,8 +243,6 @@ export function Orders() {
       ? dateRangeParam
       : null
   const orderParam = searchParams.get('order')
-  const cursorStack = useMemo(() => parseCursorStack(searchParams.get('cursor')), [searchParams])
-  const currentCursor = cursorStack.length > 0 ? cursorStack[cursorStack.length - 1] : undefined
   const { sort, dir } = parseSort(searchParams.get('sort'), searchParams.get('dir'))
   const visibleColumns = useMemo(() => parseColumns(searchParams.get('columns')), [searchParams])
   const selectedStatuses = useMemo(
@@ -320,15 +310,16 @@ export function Orders() {
       search: search.trim() || undefined,
       dateRange: dateRange || undefined,
       noAnswer: filters.noAnswer ? true : undefined,
-      cursor: currentCursor,
       limit: 20,
     }),
-    [filters.status, filters.noAnswer, search, dateRange, currentCursor],
+    [filters.status, filters.noAnswer, search, dateRange],
   )
-  const ordersQuery = useOrders(queryParams)
-  const orders = useMemo(() => ordersQuery.data?.data ?? [], [ordersQuery.data])
-  const total = ordersQuery.data?.pagination.total ?? 0
-  const pagination = ordersQuery.data?.pagination
+  const ordersQuery = useOrdersInfinite(queryParams)
+  const orders = useMemo(
+    () => ordersQuery.data?.pages.flatMap((page) => page.data) ?? [],
+    [ordersQuery.data],
+  )
+  const total = ordersQuery.data?.pages[0]?.pagination.total ?? 0
 
   const idsParams = useMemo(
     () => ({
@@ -359,9 +350,8 @@ export function Orders() {
         search: search.trim(),
         dateRange: dateRange ?? '',
         noAnswer: filters.noAnswer,
-        cursor: currentCursor ?? '',
       }),
-    [filters.status, filters.noAnswer, search, dateRange, currentCursor],
+    [filters.status, filters.noAnswer, search, dateRange],
   )
 
   useEffect(() => {
@@ -551,25 +541,6 @@ export function Orders() {
       },
       { replace: true },
     )
-  }
-
-  const goNextPage = () => {
-    if (!pagination?.nextCursor) return
-    const nextCursor = pagination.nextCursor
-    mutateParams((next) => {
-      const stack = parseCursorStack(next.get('cursor'))
-      stack.push(nextCursor)
-      next.set('cursor', stack.join(','))
-    })
-  }
-
-  const goPrevPage = () => {
-    mutateParams((next) => {
-      const stack = parseCursorStack(next.get('cursor'))
-      stack.pop()
-      if (stack.length > 0) next.set('cursor', stack.join(','))
-      else next.delete('cursor')
-    })
   }
 
   const errorDetail = (error: unknown) =>
@@ -947,6 +918,12 @@ export function Orders() {
       <MessageCircle className="size-4" aria-hidden />
     </a>
   )
+
+  const loadMoreRef = useInfiniteScroll({
+    hasNextPage: Boolean(ordersQuery.hasNextPage),
+    isFetchingNextPage: ordersQuery.isFetchingNextPage,
+    fetchNextPage: ordersQuery.fetchNextPage,
+  })
 
   const confirmTitle = !confirmAction
     ? ''
@@ -1335,31 +1312,21 @@ export function Orders() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-ink-muted">
-              {t('pagination.of', { loaded: sortedOrders.length, total })} ·{' '}
-              {t('pagination.page', { page: cursorStack.length + 1 })}
-            </p>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={goPrevPage}
-                disabled={cursorStack.length === 0}
-              >
-                <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden />
-                {t('pagination.previous')}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={goNextPage}
-                disabled={!pagination?.hasNextPage || !pagination?.nextCursor}
-              >
-                {t('pagination.next')}
-                <ChevronRight className="size-4 rtl:rotate-180" aria-hidden />
-              </Button>
-            </div>
+          <div
+            ref={loadMoreRef}
+            className="flex min-h-10 items-center justify-center py-2"
+            aria-live="polite"
+          >
+            {ordersQuery.isFetchingNextPage ? (
+              <span className="inline-flex items-center gap-2 text-xs text-ink-muted">
+                <Spinner className="size-4" />
+                {t('loading')}
+              </span>
+            ) : !ordersQuery.hasNextPage && sortedOrders.length > 0 ? (
+              <span className="text-xs text-ink-faint">
+                {t('pagination.end', { total })}
+              </span>
+            ) : null}
           </div>
         </>
       )}

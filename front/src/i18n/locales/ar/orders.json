@@ -75,7 +75,8 @@
     "page": "الصفحة {{page}}",
     "previous": "السابق",
     "next": "التالي",
-    "of": "{{loaded}} من {{total}}"
+    "of": "{{loaded}} من {{total}}",
+    "end": "تم تحميل جميع الطلبات ({{total}})."
   },
   "drawer": {
     "title": "الطلب {{order}}",

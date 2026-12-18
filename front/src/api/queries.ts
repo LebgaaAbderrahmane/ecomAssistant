@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api.js'
 import type {
   AgentConfig,
@@ -47,6 +47,18 @@ export function useOrders(params: QueryParams = {}, enabled = true) {
     queryKey: queryKeys.orders(params),
     enabled,
     queryFn: () => api.get<ListResponse<Order>>(`/orders${buildQuery(params)}`),
+  })
+}
+
+export function useOrdersInfinite(params: QueryParams = {}, enabled = true) {
+  return useInfiniteQuery({
+    queryKey: [...queryKeys.orders(params), 'infinite'],
+    enabled,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      api.get<ListResponse<Order>>(`/orders${buildQuery({ ...params, cursor: pageParam })}`),
+    getNextPageParam: (lastPage) =>
+      lastPage.pagination.hasNextPage ? (lastPage.pagination.nextCursor ?? undefined) : undefined,
   })
 }
 

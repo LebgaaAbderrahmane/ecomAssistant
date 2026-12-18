@@ -75,7 +75,8 @@
     "page": "Page {{page}}",
     "previous": "Previous",
     "next": "Next",
-    "of": "{{loaded}} of {{total}}"
+    "of": "{{loaded}} of {{total}}",
+    "end": "All orders loaded ({{total}})."
   },
   "drawer": {
     "title": "Order {{order}}",
