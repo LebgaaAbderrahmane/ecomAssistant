@@ -25,14 +25,14 @@ export function Page({
   return (
     <>
       {actions && actionsTarget ? createPortal(actions, actionsTarget) : null}
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto ps-0 pe-3 pb-3 sm:pe-6 sm:pb-4">
-          <div
-            className={cn(
-              'min-h-full animate-fade-in rounded-panel border border-tabs-active bg-surface p-3 sm:p-4 lg:p-5',
-              className,
-            )}
-          >
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden pe-3 pb-3 sm:pe-6 sm:pb-4">
+        <div
+          className={cn(
+            'flex min-h-0 flex-1 flex-col overflow-hidden animate-fade-in rounded-panel border border-tabs-active bg-surface',
+            className,
+          )}
+        >
+          <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 lg:p-5">
             {description && (
               <div className="mb-4">
                 <p className="text-sm text-ink-muted">{description}</p>
