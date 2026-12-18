@@ -17,17 +17,28 @@
     "stockQty": "الكمية",
     "category": "الفئة",
     "variants": "المتغيرات",
-    "agent": "الوكيل"
+    "agent": "الوكيل",
+    "actions": "إجراءات"
   },
   "actions": {
     "viewOnShopify": "عرض على شوبيفاي",
     "enableAgent": "تفعيل الوكيل",
-    "disableAgent": "تعطيل الوكيل"
+    "disableAgent": "تعطيل الوكيل",
+    "menu": "إجراءات",
+    "selectProduct": "تحديد {{name}}"
   },
   "agentDisabled": "الوكيل معطّل",
   "toast": {
     "agentEnabled": "تم تفعيل الوكيل لـ {{count}} produit(s)",
     "agentDisabled": "تم تعطيل الوكيل لـ {{count}} produit(s)",
     "synced": "تم تحديث الكتالوج"
+  },
+  "emptyDescription": "ستظهر المنتجات المتزامنة هنا.",
+  "paginationEnd": "تم تحميل جميع المنتجات ({{total}}).",
+  "confirm": {
+    "disableTitle": "تعطيل الوكيل لـ {{count}} منتج؟",
+    "enableTitle": "تفعيل الوكيل لـ {{count}} منتج؟",
+    "disableDescription": "لن يجيب الوكيل عن الأسئلة المتعلقة بهذه المنتجات بعد الآن.",
+    "enableDescription": "سيجيب الوكيل عن الأسئلة المتعلقة بهذه المنتجات مرة أخرى."
   }
 }

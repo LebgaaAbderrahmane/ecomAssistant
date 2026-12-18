@@ -17,17 +17,28 @@
     "stockQty": "Qty",
     "category": "Category",
     "variants": "Variants",
-    "agent": "Agent"
+    "agent": "Agent",
+    "actions": "Actions"
   },
   "actions": {
     "viewOnShopify": "View on Shopify",
     "enableAgent": "Enable agent",
-    "disableAgent": "Disable agent"
+    "disableAgent": "Disable agent",
+    "menu": "Actions",
+    "selectProduct": "Select {{name}}"
   },
   "agentDisabled": "Agent disabled",
   "toast": {
     "agentEnabled": "Agent enabled for {{count}} product(s)",
     "agentDisabled": "Agent disabled for {{count}} product(s)",
     "synced": "Catalog updated"
+  },
+  "emptyDescription": "Synced products will appear here.",
+  "paginationEnd": "All products loaded ({{total}}).",
+  "confirm": {
+    "disableTitle": "Disable the agent for {{count}} product(s)?",
+    "enableTitle": "Enable the agent for {{count}} product(s)?",
+    "disableDescription": "The agent will no longer answer questions about these products.",
+    "enableDescription": "The agent will answer questions about these products again."
   }
 }

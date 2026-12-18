@@ -1,430 +1,703 @@
-import { useState, useEffect, useRef } from 'react'
-import { Search, ImageOff, Loader2, ExternalLink, Bot, BotOff } from 'lucide-react'
-import { toast } from 'sonner'
-import { Badge } from '../../components/ui/Badge.js'
-import { FilterDropdown } from '../../components/ui/FilterDropdown.js'
-import { DropdownMenu, DropdownMenuItem } from '../../components/ui/DropdownMenu.js'
-import { SelectionBar } from '../../components/ui/SelectionBar.js'
-import { api } from '../../lib/api.js'
-import { Page } from '../../components/layout/Page.js'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  Bot,
+  BotOff,
+  ExternalLink,
+  ImageOff,
+  MoreHorizontal,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import { api } from '../../lib/api.js'
+import {
+  buildQuery,
+  useBulkProductAgent,
+  useProductsInfinite,
+} from '../../api/queries.js'
+import type { Product } from '../../api/types.js'
+import { formatCurrency } from '../../lib/format.js'
+import { useInfiniteScroll } from '../../lib/useInfiniteScroll.js'
+import { Page } from '../../components/layout/Page.js'
+import { DataTable, type DataTableColumn } from '../../components/data/DataTable.js'
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Skeleton,
+  Spinner,
+} from '../../components/primitives/index.js'
 
-interface Product {
-  id: string
-  platformProductId: string
-  name: string
-  description: string
-  price: number
-  currency: string
-  images: string[]
-  variants: any[]
-  stockStatus: string
-  category: string | null
-  agentEnabled: boolean
-  shopDomain: string | null
-  createdAt: string
+type StockFilter = 'all' | 'in_stock' | 'low_stock' | 'out_of_stock'
+type CatalogSortKey = 'name' | 'price' | 'stockQty' | 'category' | 'variants' | 'createdAt'
+
+const stockLabelKey: Record<string, string> = {
+  in_stock: 'stock.inStock',
+  low_stock: 'stock.lowStock',
+  out_of_stock: 'stock.outOfStock',
 }
 
-interface ProductsResponse {
-  data: Product[]
-  pagination: { total: number; hasNextPage: boolean; nextCursor: string | null }
-}
-
-const stockLabels: Record<string, string> = {
-  in_stock: 'En stock',
-  low_stock: 'Stock faible',
-  out_of_stock: 'Rupture',
-}
-
-const stockVariants: Record<string, 'success' | 'warning' | 'neutral'> = {
+const stockBadgeVariant: Record<string, 'success' | 'warning' | 'neutral'> = {
   in_stock: 'success',
   low_stock: 'warning',
   out_of_stock: 'neutral',
 }
 
-function getImageUrl(images: string[]): string | null {
-  if (!images || images.length === 0) return null
-  return images[0]
-}
-
-function getSku(variants: any[]): string {
+function getSku(variants: Product['variants']): string {
   if (!variants || variants.length === 0) return '—'
-  const skus = variants.map((v: any) => v.sku).filter(Boolean)
-  if (skus.length === 0) return '—'
-  return skus.join(', ')
+  const skus = variants.map((variant) => variant.sku).filter(Boolean)
+  return skus.length > 0 ? skus.join(', ') : '—'
 }
 
-function getTotalStock(variants: any[]): number {
-  if (!variants || variants.length === 0) return 0
-  return variants.reduce((sum: number, v: any) => sum + (v.inventory_quantity ?? 0), 0)
+function getTotalStock(variants: Product['variants']): number {
+  if (!variants) return 0
+  return variants.reduce((sum, variant) => sum + Number(variant.inventory_quantity ?? 0), 0)
 }
 
-function stockQtyColor(qty: number): string {
-  if (qty === 0) return 'text-red-600'
-  if (qty <= 10) return 'text-amber-600'
-  return 'text-green-600'
+function ProductThumb({ src }: { src: string | null }) {
+  const [failed, setFailed] = useState(false)
+  if (!src || failed) {
+    return (
+      <div className="flex size-10 items-center justify-center rounded-card bg-surface-sunken text-ink-faint">
+        <ImageOff className="size-4" aria-hidden />
+      </div>
+    )
+  }
+  return (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="size-10 rounded-card border border-line object-cover"
+    />
+  )
+}
+
+function stockTone(totalStock: number): string {
+  if (totalStock === 0) return 'text-danger'
+  if (totalStock <= 10) return 'text-signal'
+  return 'text-success'
 }
 
 export function Catalog() {
-  const [products, setProducts] = useState<Product[]>([])
-  const [loading, setLoading] = useState(true)
+  const { t, i18n } = useTranslation('catalog')
+  const { t: tc } = useTranslation('common')
+
+  const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
-  const [stockFilters, setStockFilters] = useState<string[]>([])
-  const [hasMore, setHasMore] = useState(false)
-  const [total, setTotal] = useState(0)
-  const [nextCursor, setNextCursor] = useState<string | null>(null)
-  const [loadingMore, setLoadingMore] = useState(false)
+  const [stockFilter, setStockFilter] = useState<StockFilter>('all')
   const [selectedProducts, setSelectedProducts] = useState<Set<string>>(new Set())
-  const [actionLoading, setActionLoading] = useState(false)
-  const sentinelRef = useRef<HTMLDivElement>(null)
-  const { t } = useTranslation('catalog')
+  const [pendingAgent, setPendingAgent] = useState<{
+    ids: string[]
+    agentEnabled: boolean
+  } | null>(null)
+  const [sort, setSort] = useState<{ key: CatalogSortKey; dir: 'asc' | 'desc' }>({
+    key: 'createdAt',
+    dir: 'desc',
+  })
 
-  const allSelected = total > 0 && selectedProducts.size === total
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
 
-  const toggleSelectAll = async () => {
-    if (allSelected) {
-      setSelectedProducts(new Set())
-    } else {
-      try {
-        const params = new URLSearchParams()
-        if (search) params.set('search', search)
-        if (stockFilters.length > 0) params.set('stockStatus', stockFilters.join(','))
-        const res = await api.get<{ ids: string[] }>(`/products/ids?${params}`)
-        setSelectedProducts(new Set(res.ids))
-      } catch {
-        setSelectedProducts(new Set(products.map(p => p.id)))
-      }
+  const queryParams = useMemo(
+    () => ({
+      search: search || undefined,
+      stockStatus: stockFilter === 'all' ? undefined : stockFilter,
+      limit: 20,
+    }),
+    [search, stockFilter],
+  )
+
+  const productsQuery = useProductsInfinite(queryParams)
+  const agentMutation = useBulkProductAgent()
+  const products = useMemo(
+    () => productsQuery.data?.pages.flatMap((page) => page.data) ?? [],
+    [productsQuery.data],
+  )
+  const total = productsQuery.data?.pages[0]?.pagination.total ?? 0
+
+  const loadMoreRef = useInfiniteScroll({
+    hasNextPage: Boolean(productsQuery.hasNextPage),
+    isFetchingNextPage: productsQuery.isFetchingNextPage,
+    fetchNextPage: productsQuery.fetchNextPage,
+  })
+
+  useEffect(() => {
+    setSelectedProducts(new Set())
+  }, [search, stockFilter])
+
+  useEffect(() => {
+    const handler = () => {
+      void productsQuery.refetch()
+      toast.success(t('toast.synced'))
     }
-  }
+    window.addEventListener('products:synced', handler)
+    return () => window.removeEventListener('products:synced', handler)
+  }, [productsQuery, t])
+
+  const selectedIds = useMemo(() => Array.from(selectedProducts), [selectedProducts])
+  const allSelected = total > 0 && selectedProducts.size >= total
+  const selectedDisabledCount = products.filter(
+    (product) => selectedProducts.has(product.id) && !product.agentEnabled,
+  ).length
+  const majorityDisabled = selectedDisabledCount > selectedIds.length / 2
+  const singleSelected =
+    selectedIds.length === 1 ? products.find((product) => selectedIds.includes(product.id)) : null
 
   const toggleSelect = (id: string) => {
-    setSelectedProducts(prev => {
-      const next = new Set(prev)
+    setSelectedProducts((previous) => {
+      const next = new Set(previous)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
   }
 
-  const handleBulkAgent = async (agentEnabled: boolean, ids?: string[]) => {
-    const targetIds = ids ?? Array.from(selectedProducts)
-    setActionLoading(true)
+  const handleSelectAll = async (checked: boolean) => {
+    if (!checked) {
+      setSelectedProducts(new Set())
+      return
+    }
+    if (total > 0 && products.length >= total) {
+      setSelectedProducts(new Set(products.map((product) => product.id)))
+      return
+    }
     try {
-      const res = await api.patch<{ count: number }>('/products/bulk-agent', { productIds: targetIds, agentEnabled })
-      toast.success(agentEnabled ? t('toast.agentEnabled', { count: res.count }) : t('toast.agentDisabled', { count: res.count }))
-      if (!ids) setSelectedProducts(new Set())
-      fetchProducts()
+      const response = await api.get<{ ids: string[] }>(
+        `/products/ids${buildQuery({
+          search: search || undefined,
+          stockStatus: stockFilter === 'all' ? undefined : stockFilter,
+        })}`,
+      )
+      setSelectedProducts(new Set(response.ids))
     } catch {
-      toast.error(t('updateError', { ns: 'common' }))
-    } finally {
-      setActionLoading(false)
+      setSelectedProducts(new Set(products.map((product) => product.id)))
     }
   }
 
-  const getRowActions = (product: Product): DropdownMenuItem[] => [
+  const confirmAgentToggle = async () => {
+    if (!pendingAgent) return
+    try {
+      const result = await agentMutation.mutateAsync({
+        productIds: pendingAgent.ids,
+        agentEnabled: pendingAgent.agentEnabled,
+      })
+      toast.success(
+        pendingAgent.agentEnabled
+          ? t('toast.agentEnabled', { count: result.count })
+          : t('toast.agentDisabled', { count: result.count }),
+      )
+      setSelectedProducts((previous) => {
+        const next = new Set(previous)
+        for (const id of pendingAgent.ids) next.delete(id)
+        return next
+      })
+      setPendingAgent(null)
+    } catch {
+      toast.error(tc('updateError'))
+    }
+  }
+
+  const sortedProducts = useMemo(() => {
+    const collator = new Intl.Collator(i18n.language || 'fr', {
+      numeric: true,
+      sensitivity: 'base',
+    })
+    const factor = sort.dir === 'asc' ? 1 : -1
+    const valueFor = (product: Product, key: CatalogSortKey): string | number => {
+      switch (key) {
+        case 'name':
+          return product.name
+        case 'price':
+          return product.price
+        case 'stockQty':
+          return getTotalStock(product.variants)
+        case 'category':
+          return product.category ?? ''
+        case 'variants':
+          return product.variants?.length ?? 0
+        case 'createdAt':
+        default:
+          return new Date(product.createdAt).getTime()
+      }
+    }
+    return [...products].sort((a, b) => {
+      const left = valueFor(a, sort.key)
+      const right = valueFor(b, sort.key)
+      const primary =
+        typeof left === 'number' && typeof right === 'number'
+          ? left - right
+          : collator.compare(String(left), String(right))
+      if (primary !== 0) return primary * factor
+      return collator.compare(a.id, b.id) * factor
+    })
+  }, [products, sort, i18n.language])
+
+  const toggleSort = (key: string) => {
+    setSort((previous) =>
+      previous.key === key
+        ? { key: key as CatalogSortKey, dir: previous.dir === 'asc' ? 'desc' : 'asc' }
+        : {
+            key: key as CatalogSortKey,
+            dir: key === 'createdAt' || key === 'name' ? 'desc' : 'asc',
+          },
+    )
+  }
+
+  const rowMenu = (product: Product) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <IconButton aria-label={t('actions.menu')} title={t('actions.menu')} size="icon-sm">
+          <MoreHorizontal aria-hidden />
+        </IconButton>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem
+          disabled={!product.shopDomain}
+          onSelect={() => {
+            if (product.shopDomain) {
+              window.open(
+                `https://${product.shopDomain}/admin/products/${product.platformProductId}`,
+                '_blank',
+              )
+            }
+          }}
+        >
+          <ExternalLink className="size-4" aria-hidden />
+          {t('actions.viewOnShopify')}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          danger={product.agentEnabled}
+          onSelect={() =>
+            setPendingAgent({ ids: [product.id], agentEnabled: !product.agentEnabled })
+          }
+        >
+          {product.agentEnabled ? (
+            <BotOff className="size-4" aria-hidden />
+          ) : (
+            <Bot className="size-4" aria-hidden />
+          )}
+          {product.agentEnabled ? t('actions.disableAgent') : t('actions.enableAgent')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
+  const columns: DataTableColumn<Product>[] = [
     {
-      label: t('actions.viewOnShopify'),
-      icon: <ExternalLink className="h-4 w-4" />,
-      onClick: () => {
-        if (product.shopDomain) {
-          window.open(`https://${product.shopDomain}/admin/products/${product.platformProductId}`, '_blank')
-        }
-      },
-      disabled: !product.shopDomain,
+      key: 'image',
+      header: t('columns.image'),
+      width: 'w-[6%]',
+      render: (product) => <ProductThumb src={product.images?.[0] ?? null} />,
     },
     {
-      label: product.agentEnabled ? t('actions.disableAgent') : t('actions.enableAgent'),
-      icon: product.agentEnabled ? <BotOff className="h-4 w-4" /> : <Bot className="h-4 w-4" />,
-      onClick: () => handleBulkAgent(!product.agentEnabled, [product.id]),
-      disabled: actionLoading,
+      key: 'product',
+      header: t('columns.product'),
+      width: 'w-[24%]',
+      sortKey: 'name',
+      render: (product) => (
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-ink">{product.name}</p>
+          <p className="truncate text-xs text-ink-muted">{product.description}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'sku',
+      header: t('columns.sku'),
+      width: 'w-[11%]',
+      render: (product) => (
+        <span className="block truncate font-mono text-xs tabular text-ink-muted">
+          {getSku(product.variants)}
+        </span>
+      ),
+    },
+    {
+      key: 'price',
+      header: t('columns.price'),
+      width: 'w-[9%]',
+      align: 'end',
+      sortKey: 'price',
+      render: (product) => (
+        <span className="font-mono text-sm font-medium tabular">
+          {formatCurrency(product.price, i18n.language)}
+        </span>
+      ),
+    },
+    {
+      key: 'stock',
+      header: t('columns.stock'),
+      width: 'w-[12%]',
+      align: 'center',
+      sortKey: 'stockQty',
+      render: (product) => {
+        const totalStock = getTotalStock(product.variants)
+        return (
+          <div className="flex flex-col items-center gap-1">
+            <span className={`font-mono text-sm font-medium tabular ${stockTone(totalStock)}`}>
+              {totalStock}
+            </span>
+            <Badge variant={stockBadgeVariant[product.stockStatus] ?? 'neutral'}>
+              {t(stockLabelKey[product.stockStatus] ?? product.stockStatus)}
+            </Badge>
+          </div>
+        )
+      },
+    },
+    {
+      key: 'category',
+      header: t('columns.category'),
+      width: 'w-[10%]',
+      sortKey: 'category',
+      render: (product) => (
+        <span className="block truncate text-xs text-ink-muted">{product.category || '—'}</span>
+      ),
+    },
+    {
+      key: 'variants',
+      header: t('columns.variants'),
+      width: 'w-[7%]',
+      align: 'center',
+      sortKey: 'variants',
+      render: (product) => (
+        <span className="font-mono text-xs tabular text-ink-muted">
+          {product.variants?.length > 1 ? product.variants.length : '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'agent',
+      header: t('columns.agent'),
+      width: 'w-[7%]',
+      align: 'center',
+      render: (product) => (
+        <IconButton
+          aria-label={product.agentEnabled ? t('actions.disableAgent') : t('actions.enableAgent')}
+          title={product.agentEnabled ? t('actions.disableAgent') : t('actions.enableAgent')}
+          size="icon-sm"
+          variant={product.agentEnabled ? 'soft' : 'secondary'}
+          className={product.agentEnabled ? '' : 'text-signal'}
+          onClick={() =>
+            setPendingAgent({ ids: [product.id], agentEnabled: !product.agentEnabled })
+          }
+        >
+          {product.agentEnabled ? <Bot aria-hidden /> : <BotOff aria-hidden />}
+        </IconButton>
+      ),
+    },
+    {
+      key: 'actions',
+      header: t('columns.actions'),
+      width: 'w-[6%]',
+      align: 'end',
+      render: (product) => <div className="flex justify-end">{rowMenu(product)}</div>,
     },
   ]
 
-  const fetchProducts = async (cursor?: string) => {
-    if (!cursor) setLoading(true)
-    else setLoadingMore(true)
-    try {
-      const params = new URLSearchParams()
-      if (search) params.set('search', search)
-      if (stockFilters.length > 0) params.set('stockStatus', stockFilters.join(','))
-      if (cursor) params.set('cursor', cursor)
-      params.set('limit', '20')
-
-      const res = await api.get<ProductsResponse>(`/products?${params}`)
-      if (cursor) {
-        setProducts((prev) => [...prev, ...res.data])
-      } else {
-        setProducts(res.data)
-      }
-      setHasMore(res.pagination.hasNextPage)
-      setNextCursor(res.pagination.nextCursor)
-      if (!cursor) setTotal(res.pagination.total)
-    } catch {
-      if (!cursor) setProducts([])
-    } finally {
-      setLoading(false)
-      setLoadingMore(false)
-    }
-  }
-
-  useEffect(() => {
-    setSelectedProducts(new Set())
-    fetchProducts()
-  }, [search, stockFilters])
-
-  useEffect(() => {
-    const handler = () => {
-      fetchProducts()
-      toast.success(t('toast.synced'))
-    }
-    window.addEventListener('products:synced', handler)
-    return () => window.removeEventListener('products:synced', handler)
-  }, [])
-
-  useEffect(() => {
-    const el = sentinelRef.current
-    if (!el) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && hasMore && !loading && !loadingMore && nextCursor) {
-          fetchProducts(nextCursor)
-        }
-      },
-      { threshold: 0 },
-    )
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [hasMore, loading, loadingMore, nextCursor])
-
-  const selectedIds = Array.from(selectedProducts)
-  const selectedAgentDisabledCount = products.filter(p => selectedProducts.has(p.id) && !p.agentEnabled).length
-  const majorityAgentDisabled = selectedAgentDisabledCount > selectedIds.length / 2
+  const mobileHeader = (
+    <div className="flex items-center justify-between gap-2">
+      <Checkbox
+        checked={allSelected}
+        onCheckedChange={(checked) => void handleSelectAll(Boolean(checked))}
+        label={tc('selectAll')}
+      />
+      <span className="text-xs text-ink-muted">{t('subtitle', { count: total })}</span>
+    </div>
+  )
 
   return (
-    <Page title={t('title')} description={t('subtitle', { count: total })}>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1 sm:max-w-xs">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-faint" />
-            <input
-              placeholder="Rechercher..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="block w-full h-10 rounded-md border border-on bg-surface text-on pl-[38px] pr-[10px] py-[10px] text-sm placeholder:text-on-faint focus:outline-none focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
+    <Page
+      title={t('title')}
+      description={t('subtitle', { count: total })}
+      actions={
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => void productsQuery.refetch()}
+          disabled={productsQuery.isFetching}
+        >
+          <RefreshCw
+            className={productsQuery.isFetching ? 'size-4 animate-spin' : 'size-4'}
+            aria-hidden
+          />
+          {tc('refresh')}
+        </Button>
+      }
+    >
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative w-full sm:max-w-xs">
+            <Search
+              className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-ink-faint"
+              aria-hidden
+            />
+            <Input
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              placeholder={tc('search')}
+              aria-label={t('stock.label')}
+              className="ps-9"
             />
           </div>
-          <FilterDropdown
-            options={[
-              { value: 'in_stock', label: t('stock.inStock') },
-              { value: 'low_stock', label: t('stock.lowStock') },
-              { value: 'out_of_stock', label: t('stock.outOfStock') },
-            ]}
-            selected={stockFilters}
-            onChange={setStockFilters}
-            label={t('stock.label')}
-            placeholder={t('stock.allStocks')}
-          />
-        </div>
-      </div>
-
-      <div className="mt-6 rounded-lg border border-on bg-surface">
-        <div className="hidden lg:block">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-on">
-                <th className="px-4 py-3 w-10">
-                  <input
-                    type="checkbox"
-                    checked={allSelected}
-                    onChange={toggleSelectAll}
-                    className="h-4 w-4 rounded border-on accent-green-600 focus:ring-brand-600"
-                  />
-                </th>
-                <th className="px-4 py-3 text-left text-[13px] font-medium text-on-muted w-16">{t('columns.image')}</th>
-                <th className="px-4 py-3 text-left text-[13px] font-medium text-on-muted max-w-[200px]">{t('columns.product')}</th>
-                <th className="px-4 py-3 text-left text-[13px] font-medium text-on-muted w-28">{t('columns.sku')}</th>
-                <th className="px-4 py-3 text-right text-[13px] font-medium text-on-muted w-24">{t('columns.price')}</th>
-                <th className="px-4 py-3 text-right text-[13px] font-medium text-on-muted w-28">{t('columns.stockQty')}</th>
-                <th className="px-4 py-3 text-left text-[13px] font-medium text-on-muted w-32">{t('columns.category')}</th>
-                <th className="px-4 py-3 text-center text-[13px] font-medium text-on-muted w-20">{t('columns.variants')}</th>
-                <th className="px-4 py-3 text-center text-[13px] font-medium text-on-muted w-16">{t('columns.agent')}</th>
-                <th className="px-4 py-3 text-center text-[13px] font-medium text-on-muted w-10">⋮</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && products.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="px-4 py-12 text-center text-sm text-on-muted">
-                    <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2" />
-                    {t('loading', { ns: 'common' })}
-                  </td>
-                </tr>
-              ) : products.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="px-4 py-12 text-center text-sm text-on-muted">
-                    <ImageOff className="h-8 w-8 mx-auto mb-2 text-on-faint" />
-                    {t('noResults', { ns: 'common' })}
-                  </td>
-                </tr>
-              ) : (
-                products.map((product) => {
-                  const totalStock = getTotalStock(product.variants)
-                  const variantCount = product.variants?.length ?? 0
-                  return (
-                    <tr key={product.id} className={`border-b border-on-light last:border-0 hover:bg-surface-secondary ${selectedProducts.has(product.id) ? 'bg-green-50/80 dark:bg-green-900/20' : ''}`}>
-                      <td className="px-4 py-3 w-10">
-                        <input
-                          type="checkbox"
-                          checked={selectedProducts.has(product.id)}
-                          onChange={() => toggleSelect(product.id)}
-                          className="h-4 w-4 rounded border-on accent-green-600 focus:ring-brand-600"
-                        />
-                      </td>
-                      <td className="px-4 py-3 w-16">
-                        <div className="flex h-12 w-12 items-center justify-center rounded-md bg-surface-secondary overflow-hidden">
-                          {getImageUrl(product.images) ? (
-                            <img src={getImageUrl(product.images)!} alt="" className="h-12 w-12 object-cover" />
-                          ) : (
-                            <ImageOff className="h-[18px] w-[18px] text-on-faint" />
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 max-w-[200px]">
-                        <p className="text-sm font-medium text-on truncate">{product.name}</p>
-                        <p className="truncate text-xs text-on-muted max-w-[200px]">{product.description}</p>
-                      </td>
-                      <td className="px-4 py-3 text-sm text-on-muted font-mono w-28">{getSku(product.variants)}</td>
-                      <td className="px-4 py-3 text-right text-sm text-on w-24">{product.price.toLocaleString('fr-FR')} DA</td>
-                      <td className="px-4 py-3 text-right w-28">
-                        <span className={`text-sm font-medium ${stockQtyColor(totalStock)}`}>
-                          {totalStock}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-sm text-on-muted w-32">{product.category || '—'}</td>
-                      <td className="px-4 py-3 text-center text-sm text-on-muted w-20">
-                        {variantCount > 1 ? variantCount : '—'}
-                      </td>
-                      <td className="px-4 py-3 text-center w-16">
-                        <button
-                          onClick={() => handleBulkAgent(!product.agentEnabled, [product.id])}
-                          disabled={actionLoading}
-                          title={product.agentEnabled ? t('actions.disableAgent') : t('actions.enableAgent')}
-                          className={`inline-flex items-center justify-center h-7 w-7 rounded-full transition-colors disabled:opacity-40 ${
-                            product.agentEnabled
-                              ? 'text-green-600 bg-green-50 hover:bg-green-100 dark:bg-green-900/30 dark:text-green-400'
-                              : 'text-amber-600 bg-amber-50 hover:bg-amber-100 dark:bg-amber-900/30 dark:text-amber-400'
-                          }`}
-                        >
-                          {product.agentEnabled ? <Bot className="h-4 w-4" /> : <BotOff className="h-4 w-4" />}
-                        </button>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-center">
-                          <DropdownMenu items={getRowActions(product)} />
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="lg:hidden">
-          {loading && products.length === 0 ? (
-            <div className="px-4 py-12 text-center text-sm text-on-muted">
-              <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2" />
-              {t('loading', { ns: 'common' })}
-            </div>
-          ) : products.length === 0 ? (
-            <div className="px-4 py-12 text-center text-sm text-on-muted">
-              <ImageOff className="h-8 w-8 mx-auto mb-2 text-on-faint" />
-              {t('noResults', { ns: 'common' })}
-            </div>
-          ) : (
-            <div className="divide-y divide-on-light">
-              {products.map((product) => {
-                const totalStock = getTotalStock(product.variants)
-                return (
-                  <div key={product.id} className="p-4 flex gap-3">
-                    <div className="shrink-0 flex h-14 w-14 items-center justify-center rounded-md bg-surface-secondary overflow-hidden">
-                      {getImageUrl(product.images) ? (
-                        <img src={getImageUrl(product.images)!} alt="" className="h-14 w-14 object-cover" />
-                      ) : (
-                        <ImageOff className="h-5 w-5 text-on-faint" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-on truncate">{product.name}</p>
-                          <p className="text-xs text-on-muted truncate font-mono">{getSku(product.variants)}</p>
-                        </div>
-                        <DropdownMenu items={getRowActions(product)} />
-                      </div>
-                      <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                        <p className="text-sm font-medium text-on">{product.price.toLocaleString('fr-FR')} DA</p>
-                        <span className={`text-xs font-medium ${stockQtyColor(totalStock)}`}>
-                          {totalStock} {t('columns.stockQty').toLowerCase()}
-                        </span>
-                        <Badge variant={stockVariants[product.stockStatus] || 'neutral'}>
-                          {stockLabels[product.stockStatus] || product.stockStatus}
-                        </Badge>
-                        <button
-                          onClick={() => handleBulkAgent(!product.agentEnabled, [product.id])}
-                          disabled={actionLoading}
-                          className={`inline-flex items-center justify-center h-6 w-6 rounded-full transition-colors disabled:opacity-40 ${
-                            product.agentEnabled
-                              ? 'text-green-600 bg-green-50 dark:bg-green-900/30 dark:text-green-400'
-                              : 'text-amber-600 bg-amber-50 dark:bg-amber-900/30 dark:text-amber-400'
-                          }`}
-                        >
-                          {product.agentEnabled ? <Bot className="h-3.5 w-3.5" /> : <BotOff className="h-3.5 w-3.5" />}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
-
-        {hasMore && (
-          <div ref={sentinelRef} className="h-1">
-            {loadingMore && (
-              <div className="p-3 text-center">
-                <Loader2 className="h-4 w-4 animate-spin mx-auto text-on-faint" />
-              </div>
-            )}
+          <div className="w-full sm:w-48">
+            <Select
+              value={stockFilter}
+              onValueChange={(value) => setStockFilter(value as StockFilter)}
+            >
+              <SelectTrigger aria-label={t('stock.label')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t('stock.allStocks')}</SelectItem>
+                <SelectItem value="in_stock">{t('stock.inStock')}</SelectItem>
+                <SelectItem value="low_stock">{t('stock.lowStock')}</SelectItem>
+                <SelectItem value="out_of_stock">{t('stock.outOfStock')}</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
-        )}
+        </div>
       </div>
 
-      <SelectionBar
-        count={selectedProducts.size}
-        onClear={() => setSelectedProducts(new Set())}
-        actions={[
-          {
-            label: majorityAgentDisabled ? t('actions.enableAgent') : t('actions.disableAgent'),
-            icon: majorityAgentDisabled ? <Bot className="h-4 w-4" /> : <BotOff className="h-4 w-4" />,
-            onClick: () => handleBulkAgent(majorityAgentDisabled),
-            disabled: actionLoading,
-          },
-          {
-            label: t('actions.viewOnShopify'),
-            icon: <ExternalLink className="h-4 w-4" />,
-            onClick: () => {
-              const product = products.find(p => selectedProducts.has(p.id))
-              if (product?.shopDomain) {
-                window.open(`https://${product.shopDomain}/admin/products/${product.platformProductId}`, '_blank')
+      {productsQuery.isPending ? (
+        <div className="space-y-3 rounded-card border border-line bg-surface p-4">
+          {Array.from({ length: 5 }).map((_, index) => (
+            <div key={index} className="flex items-center gap-4">
+              <Skeleton className="size-10 rounded-card" />
+              <Skeleton className="h-4 flex-1" />
+              <Skeleton className="h-4 flex-1" />
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-5 w-20 rounded-full" />
+            </div>
+          ))}
+        </div>
+      ) : productsQuery.isError ? (
+        <ErrorState
+          title={tc('loadError')}
+          onRetry={() => void productsQuery.refetch()}
+          retryLabel={tc('retry')}
+        />
+      ) : sortedProducts.length === 0 ? (
+        <EmptyState
+          icon={<ImageOff className="size-5" />}
+          title={tc('noResults')}
+          description={t('emptyDescription')}
+          action={
+            (search || stockFilter !== 'all') ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setSearchInput('')
+                  setSearch('')
+                  setStockFilter('all')
+                }}
+              >
+                {tc('clear')}
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <DataTable
+            columns={columns}
+            rows={sortedProducts}
+            getRowId={(product) => product.id}
+            sort={sort}
+            onSort={toggleSort}
+            selectedIds={selectedProducts}
+            allSelected={allSelected}
+            onToggleSelect={toggleSelect}
+            onToggleSelectAll={(checked) => void handleSelectAll(checked)}
+            selectAllLabel={tc('selectAll')}
+            selectRowLabel={(product) => t('actions.selectProduct', { name: product.name })}
+            mobileHeader={mobileHeader}
+            renderMobileCard={(product) => {
+              const totalStock = getTotalStock(product.variants)
+              return (
+                <div className="space-y-3">
+                  <div className="flex items-start gap-2">
+                    <Checkbox
+                      checked={selectedProducts.has(product.id)}
+                      onCheckedChange={() => toggleSelect(product.id)}
+                      label={
+                        <span className="sr-only">
+                          {t('actions.selectProduct', { name: product.name })}
+                        </span>
+                      }
+                    />
+                    <ProductThumb src={product.images?.[0] ?? null} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-ink">{product.name}</p>
+                      <p className="truncate font-mono text-xs text-ink-muted">
+                        {getSku(product.variants)}
+                      </p>
+                    </div>
+                    {rowMenu(product)}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 ps-7">
+                    <span className="font-mono text-sm font-medium tabular text-ink">
+                      {formatCurrency(product.price, i18n.language)}
+                    </span>
+                    <span className={`font-mono text-xs font-medium tabular ${stockTone(totalStock)}`}>
+                      {totalStock} {t('columns.stockQty')}
+                    </span>
+                    <Badge variant={stockBadgeVariant[product.stockStatus] ?? 'neutral'}>
+                      {t(stockLabelKey[product.stockStatus] ?? product.stockStatus)}
+                    </Badge>
+                    {product.category && (
+                      <span className="text-xs text-ink-muted">{product.category}</span>
+                    )}
+                    <IconButton
+                      aria-label={
+                        product.agentEnabled
+                          ? t('actions.disableAgent')
+                          : t('actions.enableAgent')
+                      }
+                      size="icon-sm"
+                      variant={product.agentEnabled ? 'soft' : 'secondary'}
+                      className={product.agentEnabled ? 'ms-auto' : 'ms-auto text-signal'}
+                      onClick={() =>
+                        setPendingAgent({
+                          ids: [product.id],
+                          agentEnabled: !product.agentEnabled,
+                        })
+                      }
+                    >
+                      {product.agentEnabled ? <Bot aria-hidden /> : <BotOff aria-hidden />}
+                    </IconButton>
+                  </div>
+                </div>
+              )
+            }}
+          />
+
+          <div
+            ref={loadMoreRef}
+            className="flex min-h-10 items-center justify-center py-2"
+            aria-live="polite"
+          >
+            {productsQuery.isFetchingNextPage ? (
+              <span className="inline-flex items-center gap-2 text-xs text-ink-muted">
+                <Spinner className="size-4" />
+                {tc('loading')}
+              </span>
+            ) : !productsQuery.hasNextPage && sortedProducts.length > 0 ? (
+              <span className="text-xs text-ink-faint">
+                {t('paginationEnd', { total })}
+              </span>
+            ) : null}
+          </div>
+        </>
+      )}
+
+      {selectedIds.length > 0 && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-3">
+          <div
+            role="region"
+            aria-label={t('subtitle', { count: selectedIds.length })}
+            className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-card border border-line bg-surface p-2 shadow-pop"
+          >
+            <span className="px-2 text-sm font-semibold text-ink">
+              {t('subtitle', { count: selectedIds.length })}
+            </span>
+            <Button
+              size="sm"
+              variant={majorityDisabled ? 'primary' : 'danger'}
+              loading={agentMutation.isPending}
+              onClick={() =>
+                setPendingAgent({ ids: selectedIds, agentEnabled: majorityDisabled })
               }
-            },
-            disabled: selectedProducts.size !== 1 || !products.find(p => selectedProducts.has(p.id))?.shopDomain,
-          },
-        ]}
-      />
+            >
+              {majorityDisabled ? (
+                <Bot className="size-4" aria-hidden />
+              ) : (
+                <BotOff className="size-4" aria-hidden />
+              )}
+              {majorityDisabled ? t('actions.enableAgent') : t('actions.disableAgent')}
+            </Button>
+            {singleSelected?.shopDomain && (
+              <a
+                href={`https://${singleSelected.shopDomain}/admin/products/${singleSelected.platformProductId}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-8 items-center gap-1.5 rounded-btn border border-line bg-surface px-3 text-[13px] font-medium text-ink hover:bg-surface-sunken"
+              >
+                <ExternalLink className="size-3.5" aria-hidden />
+                {t('actions.viewOnShopify')}
+              </a>
+            )}
+            <IconButton
+              aria-label={tc('deselect')}
+              title={tc('deselect')}
+              size="icon-sm"
+              onClick={() => setSelectedProducts(new Set())}
+            >
+              <X aria-hidden />
+            </IconButton>
+          </div>
+        </div>
+      )}
+
+      <Dialog
+        open={Boolean(pendingAgent)}
+        onOpenChange={(open) => {
+          if (!open && !agentMutation.isPending) setPendingAgent(null)
+        }}
+      >
+        <DialogContent
+          title={
+            pendingAgent?.agentEnabled
+              ? t('confirm.enableTitle', { count: pendingAgent.ids.length })
+              : t('confirm.disableTitle', { count: pendingAgent?.ids.length ?? 0 })
+          }
+          description={
+            pendingAgent?.agentEnabled
+              ? t('confirm.enableDescription')
+              : t('confirm.disableDescription')
+          }
+          side="center"
+        >
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={agentMutation.isPending}
+              onClick={() => setPendingAgent(null)}
+            >
+              {tc('cancel')}
+            </Button>
+            <Button
+              variant={pendingAgent?.agentEnabled ? 'primary' : 'danger'}
+              size="sm"
+              loading={agentMutation.isPending}
+              onClick={() => void confirmAgentToggle()}
+            >
+              {pendingAgent?.agentEnabled ? t('actions.enableAgent') : t('actions.disableAgent')}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Page>
   )
 }
