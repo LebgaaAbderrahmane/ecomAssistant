@@ -6,6 +6,7 @@ import { enqueueOrderJob } from '../../queues/order.queue';
 import { enqueueOrderCreatedEvent } from '../../queues/message.queue';
 import { handBackDeps } from '../escalations/handBack.deps';
 import { ordersWhere } from './ordersWhere';
+import { orderInclude, serializeOrder, type OrderWithRelations } from './serializeOrder';
 import { holdAgent } from './holdAgent';
 import { announceOrderCreated } from './announceOrder';
 import { FakeOrderInput } from '../../validators/order.validator';
@@ -92,18 +93,14 @@ export const getOrders = async (
   const [rawOrders, total] = await Promise.all([
     prisma.order.findMany({
       where: { ...where, ...cursorWhere },
-      include: { customer: true, conversation: { select: { takenOverByHuman: true } } },
+      include: orderInclude,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
     }),
     prisma.order.count({ where }),
   ]);
 
-  const orders = rawOrders.map((o) => ({
-    ...o,
-    customerName: o.customer?.name ?? '',
-    customerPhone: o.customer?.phone ?? '',
-  }));
+  const orders = rawOrders.map(serializeOrder);
 
   const hasNextPage = orders.length > limit;
   if (hasNextPage) orders.pop();
@@ -125,6 +122,20 @@ export const getOrders = async (
       prevCursor,
     },
   };
+};
+
+type FindOrderById = (args: {
+  where: { id: string; merchantId: string };
+  include: typeof orderInclude;
+}) => Promise<OrderWithRelations | null>;
+
+export const getOrderById = async (
+  merchantId: string,
+  id: string,
+  findOrder: FindOrderById = (args) => prisma.order.findFirst(args),
+) => {
+  const order = await findOrder({ where: { id, merchantId }, include: orderInclude });
+  return order ? serializeOrder(order) : null;
 };
 
 export const ingestOrder = async (input: FakeOrderInput) => {
