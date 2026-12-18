@@ -137,3 +137,13 @@ export interface DashboardSummary {
   }
   recentOrders: Order[]
 }
+
+export interface BulkMutationResult {
+  count: number
+}
+
+export interface DeliveryProviderInfo {
+  key: string
+  connected: boolean
+  available: boolean
+}
