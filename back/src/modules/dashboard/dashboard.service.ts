@@ -13,6 +13,18 @@ export interface DashboardAttentionItem {
   href: string;
 }
 
+export interface DashboardOrderTrendPoint {
+  date: string;
+  created: number;
+  confirmed: number;
+  cancelled: number;
+}
+
+export interface DashboardStatusCount {
+  status: 'PENDING' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+  count: number;
+}
+
 export interface DashboardSummary {
   attention: DashboardAttentionItem[];
   pulse: {
@@ -20,6 +32,10 @@ export interface DashboardSummary {
     waitingOnCustomer: number | null;
     escalations: number | null;
     medianResponseSeconds: number | null;
+  };
+  charts: {
+    orderTrend: DashboardOrderTrendPoint[];
+    statusBreakdown: DashboardStatusCount[];
   };
   recentOrders: ReturnType<typeof serializeOrder>[];
 }
@@ -52,6 +68,16 @@ export interface ResponseMessageRow {
   createdAt: Date;
 }
 
+export interface OrderActivityRow {
+  status: string;
+  createdAt: Date;
+}
+
+export interface OrderStatusGroupRow {
+  status: string;
+  count: number;
+}
+
 export interface DashboardDeps {
   findOpenEscalations: (merchantId: string) => Promise<EscalationAttentionRow[]>;
   countOpenEscalations: (merchantId: string) => Promise<number>;
@@ -68,6 +94,8 @@ export interface DashboardDeps {
     since: Date,
     take: number,
   ) => Promise<ResponseMessageRow[]>;
+  findOrdersSince: (merchantId: string, since: Date) => Promise<OrderActivityRow[]>;
+  countOrdersByStatus: (merchantId: string) => Promise<OrderStatusGroupRow[]>;
 }
 
 export interface DashboardSummaryData {
@@ -79,6 +107,8 @@ export interface DashboardSummaryData {
   pendingCount: number;
   whatsAppSession: WhatsAppSessionRow | null;
   messages: ResponseMessageRow[];
+  orderActivity: OrderActivityRow[];
+  statusGroups: OrderStatusGroupRow[];
 }
 
 const ATTENTION_ESCALATIONS_LIMIT = 10;
@@ -87,6 +117,17 @@ const RECENT_ORDERS_LIMIT = 8;
 const STUCK_PENDING_HOURS = 24;
 const MEDIAN_WINDOW_DAYS = 7;
 const RESPONSE_MESSAGE_SAMPLE = 5000;
+const ORDER_TREND_DAYS = 14;
+
+export const ORDER_STATUSES = [
+  'PENDING',
+  'CONFIRMED',
+  'SHIPPED',
+  'DELIVERED',
+  'CANCELLED',
+] as const;
+
+const CONFIRMED_STATUSES = new Set(['CONFIRMED', 'SHIPPED', 'DELIVERED']);
 
 const openEscalationWhere = (merchantId: string) => ({
   merchantId,
@@ -156,6 +197,17 @@ const defaultDeps: DashboardDeps = {
       orderBy: { createdAt: 'desc' },
       take,
     }),
+  findOrdersSince: (merchantId, since) =>
+    prisma.order.findMany({
+      where: { merchantId, createdAt: { gte: since } },
+      select: { status: true, createdAt: true },
+    }),
+  countOrdersByStatus: (merchantId) =>
+    prisma.order.groupBy({
+      by: ['status'],
+      where: { merchantId },
+      _count: { _all: true },
+    }).then((rows) => rows.map((row) => ({ status: row.status, count: row._count._all }))),
 };
 
 const ageSeconds = (since: Date | null, now: Date): number | undefined => {
@@ -201,6 +253,40 @@ const SEVERITY_RANK: Record<AttentionSeverity, number> = {
   danger: 0,
   warning: 1,
   info: 2,
+};
+
+const dateKey = (date: Date): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+export const buildOrderTrend = (
+  rows: OrderActivityRow[],
+  now: Date,
+): DashboardOrderTrendPoint[] => {
+  const buckets = new Map<string, DashboardOrderTrendPoint>();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  for (let offset = ORDER_TREND_DAYS - 1; offset >= 0; offset -= 1) {
+    const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset);
+    buckets.set(dateKey(day), { date: dateKey(day), created: 0, confirmed: 0, cancelled: 0 });
+  }
+
+  for (const row of rows) {
+    const bucket = buckets.get(dateKey(row.createdAt));
+    if (!bucket) continue;
+    bucket.created += 1;
+    if (CONFIRMED_STATUSES.has(row.status)) bucket.confirmed += 1;
+    if (row.status === 'CANCELLED') bucket.cancelled += 1;
+  }
+
+  return [...buckets.values()];
+};
+
+export const buildStatusBreakdown = (groups: OrderStatusGroupRow[]): DashboardStatusCount[] => {
+  const counts = new Map(groups.map((group) => [group.status, group.count]));
+  return ORDER_STATUSES.map((status) => ({ status, count: counts.get(status) ?? 0 }));
 };
 
 export const buildDashboardSummary = (
@@ -276,6 +362,10 @@ export const buildDashboardSummary = (
       escalations: data.escalationCount,
       medianResponseSeconds: computeMedianResponseSeconds(data.messages),
     },
+    charts: {
+      orderTrend: buildOrderTrend(data.orderActivity, now),
+      statusBreakdown: buildStatusBreakdown(data.statusGroups),
+    },
     recentOrders: data.recentOrders.map(serializeOrder),
   };
 };
@@ -288,6 +378,11 @@ export const getDashboardSummary = async (
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const stuckBefore = new Date(now.getTime() - STUCK_PENDING_HOURS * 60 * 60 * 1000);
   const messagesSince = new Date(now.getTime() - MEDIAN_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+  const trendSince = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - (ORDER_TREND_DAYS - 1),
+  );
 
   const [
     escalations,
@@ -298,6 +393,8 @@ export const getDashboardSummary = async (
     pendingCount,
     whatsAppSession,
     messages,
+    orderActivity,
+    statusGroups,
   ] = await Promise.all([
     deps.findOpenEscalations(merchantId),
     deps.countOpenEscalations(merchantId),
@@ -307,6 +404,8 @@ export const getDashboardSummary = async (
     deps.countPendingOrders(merchantId),
     deps.findWhatsAppSession(merchantId),
     deps.findMessagesSince(merchantId, messagesSince, RESPONSE_MESSAGE_SAMPLE),
+    deps.findOrdersSince(merchantId, trendSince),
+    deps.countOrdersByStatus(merchantId),
   ]);
 
   return buildDashboardSummary(
@@ -319,6 +418,8 @@ export const getDashboardSummary = async (
       pendingCount,
       whatsAppSession,
       messages,
+      orderActivity,
+      statusGroups,
     },
     now,
   );

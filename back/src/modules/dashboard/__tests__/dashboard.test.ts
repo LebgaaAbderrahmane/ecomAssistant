@@ -3,11 +3,15 @@ import assert from 'node:assert/strict';
 import type { Router } from 'express';
 import {
   buildDashboardSummary,
+  buildOrderTrend,
+  buildStatusBreakdown,
   computeMedianResponseSeconds,
   getDashboardSummary,
   type DashboardDeps,
   type DashboardSummaryData,
   type EscalationAttentionRow,
+  type OrderActivityRow,
+  type OrderStatusGroupRow,
   type PendingOrderAttentionRow,
   type ResponseMessageRow,
   type WhatsAppSessionRow,
@@ -102,6 +106,16 @@ const makeData = (overrides: Partial<DashboardSummaryData> = {}): DashboardSumma
     updatedAt: secondsAgo(120),
   },
   messages: [],
+  orderActivity: [
+    { status: 'CONFIRMED', createdAt: NOW },
+    { status: 'CANCELLED', createdAt: secondsAgo(3600) },
+    { status: 'PENDING', createdAt: secondsAgo(2 * 86400) },
+  ],
+  statusGroups: [
+    { status: 'PENDING', count: 7 },
+    { status: 'CONFIRMED', count: 5 },
+    { status: 'CANCELLED', count: 2 },
+  ],
   ...overrides,
 });
 
@@ -158,6 +172,45 @@ describe('computeMedianResponseSeconds', () => {
   });
 });
 
+describe('buildOrderTrend', () => {
+  it('builds 14 daily buckets ending today, counts confirmed statuses and ignores old rows', () => {
+    const rows: OrderActivityRow[] = [
+      { status: 'CONFIRMED', createdAt: NOW },
+      { status: 'SHIPPED', createdAt: NOW },
+      { status: 'DELIVERED', createdAt: NOW },
+      { status: 'CANCELLED', createdAt: secondsAgo(10) },
+      { status: 'PENDING', createdAt: secondsAgo(86400) },
+      { status: 'CONFIRMED', createdAt: new Date(2026, 10, 1, 12, 0, 0) },
+    ];
+    const trend = buildOrderTrend(rows, NOW);
+    assert.equal(trend.length, 14);
+    assert.equal(trend[0].date, '2026-12-05');
+    assert.deepEqual(trend[13], { date: '2026-12-18', created: 4, confirmed: 3, cancelled: 1 });
+    assert.deepEqual(trend[12], { date: '2026-12-17', created: 1, confirmed: 0, cancelled: 0 });
+    assert.equal(
+      trend.reduce((sum, point) => sum + point.created, 0),
+      5,
+    );
+  });
+});
+
+describe('buildStatusBreakdown', () => {
+  it('returns every status in a stable order with zero defaults', () => {
+    const groups: OrderStatusGroupRow[] = [
+      { status: 'DELIVERED', count: 4 },
+      { status: 'PENDING', count: 3 },
+      { status: 'UNKNOWN', count: 9 },
+    ];
+    assert.deepEqual(buildStatusBreakdown(groups), [
+      { status: 'PENDING', count: 3 },
+      { status: 'CONFIRMED', count: 0 },
+      { status: 'SHIPPED', count: 0 },
+      { status: 'DELIVERED', count: 4 },
+      { status: 'CANCELLED', count: 0 },
+    ]);
+  });
+});
+
 describe('buildDashboardSummary', () => {
   it('maps attention items, pulse and serialized recent orders', () => {
     const summary = buildDashboardSummary(makeData(), NOW);
@@ -205,6 +258,20 @@ describe('buildDashboardSummary', () => {
     assert.equal(summary.recentOrders[0].customerName, 'Karim');
     assert.equal(summary.recentOrders[0].customerPhone, '+213555000222');
     assert.equal(summary.recentOrders[0].productName, 'Casque Bluetooth');
+
+    assert.equal(summary.charts.orderTrend.length, 14);
+    const todayPoint = summary.charts.orderTrend[13];
+    assert.equal(todayPoint.date, '2026-12-18');
+    assert.equal(todayPoint.created, 2);
+    assert.equal(todayPoint.confirmed, 1);
+    assert.equal(todayPoint.cancelled, 1);
+    assert.deepEqual(summary.charts.statusBreakdown, [
+      { status: 'PENDING', count: 7 },
+      { status: 'CONFIRMED', count: 5 },
+      { status: 'SHIPPED', count: 0 },
+      { status: 'DELIVERED', count: 0 },
+      { status: 'CANCELLED', count: 2 },
+    ]);
   });
 
   it('orders attention by severity then oldest age', () => {
@@ -292,13 +359,27 @@ describe('getDashboardSummary', () => {
         calls.findMessagesSince = [merchantId, since, take];
         return [];
       },
+      findOrdersSince: async (merchantId, since) => {
+        calls.findOrdersSince = [merchantId, since];
+        return [];
+      },
+      countOrdersByStatus: async (merchantId) => {
+        calls.countOrdersByStatus = [merchantId];
+        return [];
+      },
     };
 
-    await getDashboardSummary('mer-1', deps, NOW);
+    const summary = await getDashboardSummary('mer-1', deps, NOW);
 
+    assert.equal(summary.charts.orderTrend.length, 14);
+    assert.equal(summary.charts.statusBreakdown.length, 5);
     for (const [name] of Object.entries(deps)) {
       assert.equal(calls[name]?.[0], 'mer-1', `${name} must be scoped to the merchant`);
     }
+    assert.equal(
+      (calls.findOrdersSince[1] as Date).getTime(),
+      new Date(2026, 11, 5, 0, 0, 0).getTime(),
+    );
     assert.equal(
       (calls.findPendingOrdersNeedingAttention[1] as Date).getTime(),
       NOW.getTime() - 24 * 60 * 60 * 1000,

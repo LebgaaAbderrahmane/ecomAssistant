@@ -127,6 +127,18 @@ export interface DashboardAttentionItem {
   href: string
 }
 
+export interface DashboardOrderTrendPoint {
+  date: string
+  created: number
+  confirmed: number
+  cancelled: number
+}
+
+export interface DashboardStatusCount {
+  status: OrderStatus
+  count: number
+}
+
 export interface DashboardSummary {
   attention: DashboardAttentionItem[]
   pulse: {
@@ -134,6 +146,10 @@ export interface DashboardSummary {
     waitingOnCustomer: number | null
     escalations: number | null
     medianResponseSeconds: number | null
+  }
+  charts: {
+    orderTrend: DashboardOrderTrendPoint[]
+    statusBreakdown: DashboardStatusCount[]
   }
   recentOrders: Order[]
 }
