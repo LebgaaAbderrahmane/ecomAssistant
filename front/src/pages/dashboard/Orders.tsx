@@ -957,7 +957,7 @@ export function Orders() {
   const isEmpty = !showSkeleton && !showError && sortedOrders.length === 0
 
   return (
-    <Page title={t('title')} description={t('subtitle', { count: total })}>
+    <Page stickyTableHeader title={t('title')} description={t('subtitle', { count: total })}>
       <div className="space-y-3">
         <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
           <div className="relative w-full lg:max-w-xs">

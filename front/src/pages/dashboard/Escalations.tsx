@@ -253,6 +253,7 @@ export function Escalations() {
 
   return (
     <Page
+      stickyTableHeader
       title={t('title')}
       description={t('openCount', { count: total })}
       actions={

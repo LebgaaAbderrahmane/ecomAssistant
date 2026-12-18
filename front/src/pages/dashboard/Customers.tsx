@@ -339,7 +339,7 @@ export function Customers() {
   )
 
   return (
-    <Page title={t('title')} description={t('subtitle', { count: total })}>
+    <Page stickyTableHeader title={t('title')} description={t('subtitle', { count: total })}>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
           <div className="relative w-full sm:max-w-xs">
