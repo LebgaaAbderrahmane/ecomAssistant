@@ -92,13 +92,12 @@
   "charts": {
     "activity": {
       "title": "Activité des commandes",
-      "description": "Commandes reçues sur les 14 derniers jours, par résultat.",
-      "aria": "Graphique des commandes reçues sur les 14 derniers jours",
+      "description": "Commandes reçues et confirmées sur les 14 derniers jours.",
+      "aria": "Graphique des commandes reçues et confirmées sur les 14 derniers jours",
       "empty": "Aucune commande sur les 14 derniers jours",
       "legend": {
-        "confirmed": "Confirmées",
-        "pending": "En attente",
-        "cancelled": "Annulées"
+        "received": "Reçues",
+        "confirmed": "Confirmées"
       },
       "tooltip": {
         "created": "Reçues",

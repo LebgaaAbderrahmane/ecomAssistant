@@ -422,9 +422,8 @@ function ChartsGrid({
           emptyLabel={t('charts.activity.empty')}
           ariaLabel={t('charts.activity.aria')}
           legend={{
+            received: t('charts.activity.legend.received'),
             confirmed: t('charts.activity.legend.confirmed'),
-            pending: t('charts.activity.legend.pending'),
-            cancelled: t('charts.activity.legend.cancelled'),
           }}
           tooltip={{
             created: t('charts.activity.tooltip.created'),

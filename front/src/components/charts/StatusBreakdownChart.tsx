@@ -18,11 +18,11 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS
 const CENTER = SIZE / 2
 
 const statusStyles: Record<OrderStatus, { stroke: string; dot: string }> = {
-  PENDING: { stroke: 'stroke-signal', dot: 'bg-signal' },
-  CONFIRMED: { stroke: 'stroke-brand-600', dot: 'bg-brand-600' },
-  SHIPPED: { stroke: 'stroke-info', dot: 'bg-info' },
-  DELIVERED: { stroke: 'stroke-success', dot: 'bg-success' },
-  CANCELLED: { stroke: 'stroke-danger', dot: 'bg-danger' },
+  PENDING: { stroke: 'stroke-chart-pending', dot: 'bg-chart-pending' },
+  CONFIRMED: { stroke: 'stroke-chart-confirmed', dot: 'bg-chart-confirmed' },
+  SHIPPED: { stroke: 'stroke-chart-shipped', dot: 'bg-chart-shipped' },
+  DELIVERED: { stroke: 'stroke-chart-delivered', dot: 'bg-chart-delivered' },
+  CANCELLED: { stroke: 'stroke-chart-cancelled', dot: 'bg-chart-cancelled' },
 }
 
 function percent(value: number, total: number, formatNumber: (value: number) => string) {

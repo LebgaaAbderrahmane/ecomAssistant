@@ -17,7 +17,7 @@ describe('OrderActivityChart', () => {
     title: 'Order activity',
     emptyLabel: 'No orders yet',
     ariaLabel: 'Orders over the last 14 days',
-    legend: { confirmed: 'Confirmed', pending: 'Pending', cancelled: 'Cancelled' },
+    legend: { received: 'Received', confirmed: 'Confirmed' },
     tooltip: { created: 'Created', confirmed: 'Confirmed', pending: 'Pending', cancelled: 'Cancelled' },
     formatDate: (date: string) => date.slice(5),
     formatNumber,
@@ -26,9 +26,8 @@ describe('OrderActivityChart', () => {
   it('renders an accessible figure, legend and data table', () => {
     render(<OrderActivityChart {...props} />)
     expect(screen.getByRole('img', { name: 'Orders over the last 14 days' })).toBeInTheDocument()
+    expect(screen.getAllByText('Received').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Confirmed').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Pending').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Cancelled').length).toBeGreaterThan(0)
     expect(screen.getByRole('table')).toBeInTheDocument()
     expect(screen.getAllByText('12-18').length).toBeGreaterThan(0)
   })

@@ -92,13 +92,12 @@
   "charts": {
     "activity": {
       "title": "Order activity",
-      "description": "Orders received over the last 14 days, by outcome.",
-      "aria": "Chart of orders received over the last 14 days",
+      "description": "Orders received and confirmed over the last 14 days.",
+      "aria": "Chart of orders received and confirmed over the last 14 days",
       "empty": "No orders in the last 14 days",
       "legend": {
-        "confirmed": "Confirmed",
-        "pending": "Pending",
-        "cancelled": "Cancelled"
+        "received": "Received",
+        "confirmed": "Confirmed"
       },
       "tooltip": {
         "created": "Received",

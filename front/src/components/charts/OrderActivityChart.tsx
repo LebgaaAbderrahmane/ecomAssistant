@@ -7,7 +7,7 @@ export interface OrderActivityChartProps {
   title: string
   emptyLabel: string
   ariaLabel: string
-  legend: { confirmed: string; pending: string; cancelled: string }
+  legend: { received: string; confirmed: string }
   tooltip: { created: string; confirmed: string; pending: string; cancelled: string }
   formatDate: (date: string) => string
   formatNumber: (value: number) => string
@@ -15,7 +15,7 @@ export interface OrderActivityChartProps {
 
 const VIEW_WIDTH = 720
 const VIEW_HEIGHT = 248
-const MARGIN = { top: 16, right: 12, bottom: 34, left: 38 }
+const MARGIN = { top: 16, right: 16, bottom: 34, left: 38 }
 const PLOT_WIDTH = VIEW_WIDTH - MARGIN.left - MARGIN.right
 const PLOT_HEIGHT = VIEW_HEIGHT - MARGIN.top - MARGIN.bottom
 const TICK_COUNT = 4
@@ -51,11 +51,21 @@ export function OrderActivityChart({
   const { step, max: yMax } = niceScale(maxCreated)
   const isEmpty = series.length === 0 || maxCreated === 0
   const slotWidth = series.length > 0 ? PLOT_WIDTH / series.length : PLOT_WIDTH
-  const barWidth = Math.min(26, Math.max(8, slotWidth * 0.58))
-  const yFor = (value: number) => MARGIN.top + PLOT_HEIGHT - (value / yMax) * PLOT_HEIGHT
+  const xFor = (index: number) => MARGIN.left + (index + 0.5) * slotWidth
+  const baseY = MARGIN.top + PLOT_HEIGHT
+  const yFor = (value: number) => baseY - (value / yMax) * PLOT_HEIGHT
   const ticks = Array.from({ length: TICK_COUNT + 1 }, (_, index) => index * step)
   const labelEvery = series.length > 10 ? 2 : 1
   const active = activeIndex !== null ? series[activeIndex] : null
+
+  const receivedPoints = series.map((point, index) => `${xFor(index)},${yFor(point.created)}`).join(' ')
+  const confirmedPoints = series.map((point, index) => `${xFor(index)},${yFor(point.confirmed)}`).join(' ')
+  const confirmedArea =
+    series.length > 0
+      ? `polygon(${xFor(0)},${baseY} ${confirmedPoints
+          .split(' ')
+          .join(' ')} ${xFor(series.length - 1)},${baseY})`
+      : ''
 
   return (
     <figure className="m-0">
@@ -92,99 +102,105 @@ export function OrderActivityChart({
             )
           })}
 
-          {!isEmpty &&
-            series.map((point, index) => {
-              const x = MARGIN.left + index * slotWidth + (slotWidth - barWidth) / 2
-              const createdRx = (point.created / yMax) * PLOT_HEIGHT
-              const confirmedRx = (point.confirmed / yMax) * PLOT_HEIGHT
-              const pendingRx = (point.pending / yMax) * PLOT_HEIGHT
-              const cancelledRx = (point.cancelled / yMax) * PLOT_HEIGHT
-              const baseY = MARGIN.top + PLOT_HEIGHT
-              const confirmedY = baseY - confirmedRx
-              const pendingY = confirmedY - pendingRx
-              const cancelledY = pendingY - cancelledRx
-              const activePoint = activeIndex === index
-              return (
-                <g key={point.date}>
-                  {createdRx > 0 && (
-                    <rect
-                      x={x - 2}
-                      y={baseY - createdRx}
-                      width={barWidth + 4}
-                      height={createdRx}
-                      rx={3}
-                      className="fill-surface-sunken"
+          {!isEmpty && (
+            <>
+              {confirmedArea && (
+                <polygon points={confirmedArea} className="fill-chart-confirmed/10" />
+              )}
+              <polyline
+                points={receivedPoints}
+                fill="none"
+                className="stroke-chart-received"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <polyline
+                points={confirmedPoints}
+                fill="none"
+                className="stroke-chart-confirmed"
+                strokeWidth={2.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+
+              {activeIndex !== null && (
+                <line
+                  x1={xFor(activeIndex)}
+                  x2={xFor(activeIndex)}
+                  y1={MARGIN.top}
+                  y2={baseY}
+                  className="stroke-line-strong"
+                  strokeWidth={1}
+                  strokeDasharray="3 4"
+                />
+              )}
+
+              {series.map((point, index) => {
+                const activePoint = activeIndex === index
+                return (
+                  <g key={point.date}>
+                    <circle
+                      cx={xFor(index)}
+                      cy={yFor(point.created)}
+                      r={activePoint ? 3.5 : 2}
+                      className="fill-chart-received"
                     />
-                  )}
-                  {confirmedRx > 0 && (
-                    <rect
-                      x={x}
-                      y={confirmedY}
-                      width={barWidth}
-                      height={confirmedRx}
-                      rx={Math.min(3, confirmedRx / 2)}
-                      className="fill-brand-600"
+                    <circle
+                      cx={xFor(index)}
+                      cy={yFor(point.confirmed)}
+                      r={activePoint ? 4 : 2.5}
+                      className="fill-chart-confirmed"
                     />
-                  )}
-                  {pendingRx > 0 && (
                     <rect
-                      x={x}
-                      y={pendingY}
-                      width={barWidth}
-                      height={pendingRx}
-                      className="fill-signal"
+                      x={MARGIN.left + index * slotWidth}
+                      y={MARGIN.top}
+                      width={slotWidth}
+                      height={PLOT_HEIGHT}
+                      fill="transparent"
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`${formatDate(point.date)} — ${tooltip.created}: ${formatNumber(point.created)}, ${tooltip.confirmed}: ${formatNumber(point.confirmed)}, ${tooltip.pending}: ${formatNumber(point.pending)}, ${tooltip.cancelled}: ${formatNumber(point.cancelled)}`}
+                      className={cn('cursor-default outline-none', activePoint && 'fill-ink/5')}
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onFocus={() => setActiveIndex(index)}
+                      onBlur={() => setActiveIndex(null)}
                     />
-                  )}
-                  {cancelledRx > 0 && (
-                    <rect
-                      x={x}
-                      y={cancelledY}
-                      width={barWidth}
-                      height={cancelledRx}
-                      rx={Math.min(3, cancelledRx / 2)}
-                      className="fill-danger"
-                    />
-                  )}
-                  <rect
-                    x={MARGIN.left + index * slotWidth}
-                    y={MARGIN.top}
-                    width={slotWidth}
-                    height={PLOT_HEIGHT}
-                    fill="transparent"
-                    tabIndex={0}
-                    role="button"
-                    aria-label={`${formatDate(point.date)} — ${tooltip.created}: ${formatNumber(point.created)}, ${tooltip.confirmed}: ${formatNumber(point.confirmed)}, ${tooltip.pending}: ${formatNumber(point.pending)}, ${tooltip.cancelled}: ${formatNumber(point.cancelled)}`}
-                    className={cn(
-                      'cursor-default outline-none',
-                      activePoint && 'fill-ink/5',
+                    {(index % labelEvery === 0 || index === series.length - 1) && (
+                      <text
+                        x={xFor(index)}
+                        y={VIEW_HEIGHT - 10}
+                        textAnchor="middle"
+                        className="fill-ink-faint font-mono text-xs"
+                      >
+                        {formatDate(point.date)}
+                      </text>
                     )}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onFocus={() => setActiveIndex(index)}
-                    onBlur={() => setActiveIndex(null)}
-                  />
-                  {(index % labelEvery === 0 || index === series.length - 1) && (
-                    <text
-                      x={MARGIN.left + index * slotWidth + slotWidth / 2}
-                      y={VIEW_HEIGHT - 10}
-                      textAnchor="middle"
-                      className="fill-ink-faint font-mono text-xs"
-                    >
-                      {formatDate(point.date)}
-                    </text>
-                  )}
-                </g>
-              )
-            })}
+                  </g>
+                )
+              })}
+            </>
+          )}
 
           {isEmpty && (
-            <text
-              x={VIEW_WIDTH / 2}
-              y={MARGIN.top + PLOT_HEIGHT / 2}
-              textAnchor="middle"
-              className="fill-ink-muted text-sm"
-            >
-              {emptyLabel}
-            </text>
+            <>
+              <line
+                x1={MARGIN.left}
+                x2={VIEW_WIDTH - MARGIN.right}
+                y1={baseY}
+                y2={baseY}
+                className="stroke-line"
+                strokeWidth={1}
+              />
+              <text
+                x={VIEW_WIDTH / 2}
+                y={MARGIN.top + PLOT_HEIGHT / 2}
+                textAnchor="middle"
+                className="fill-ink-muted text-sm"
+              >
+                {emptyLabel}
+              </text>
+            </>
           )}
         </svg>
 
@@ -193,8 +209,8 @@ export function OrderActivityChart({
             role="status"
             className="pointer-events-none absolute top-2 z-10 min-w-36 rounded-card border border-line bg-surface p-2.5 text-xs text-ink shadow-pop"
             style={{
-              left: `${(((activeIndex ?? 0) + 0.5) / Math.max(series.length, 1)) * 100}%`,
-              transform: `translateX(-${(((activeIndex ?? 0) + 0.5) / Math.max(series.length, 1)) * 100}%)`,
+              left: `${Math.min(88, Math.max(12, ((MARGIN.left + ((activeIndex ?? 0) + 0.5) * slotWidth) / VIEW_WIDTH) * 100))}%`,
+              transform: 'translateX(-50%)',
             }}
           >
             <p className="mb-1.5 text-xs font-semibold text-ink">{formatDate(active.date)}</p>
@@ -205,21 +221,21 @@ export function OrderActivityChart({
               </div>
               <div className="flex items-center justify-between gap-3">
                 <dt className="flex items-center gap-1.5 text-ink-muted">
-                  <span className="size-2 rounded-full bg-brand-600" aria-hidden />
+                  <span className="size-2 rounded-full bg-chart-confirmed" aria-hidden />
                   {tooltip.confirmed}
                 </dt>
                 <dd className="font-mono font-semibold tabular-nums">{formatNumber(active.confirmed)}</dd>
               </div>
               <div className="flex items-center justify-between gap-3">
                 <dt className="flex items-center gap-1.5 text-ink-muted">
-                  <span className="size-2 rounded-full bg-signal" aria-hidden />
+                  <span className="size-2 rounded-full bg-chart-pending" aria-hidden />
                   {tooltip.pending}
                 </dt>
                 <dd className="font-mono font-semibold tabular-nums">{formatNumber(active.pending)}</dd>
               </div>
               <div className="flex items-center justify-between gap-3">
                 <dt className="flex items-center gap-1.5 text-ink-muted">
-                  <span className="size-2 rounded-full bg-danger" aria-hidden />
+                  <span className="size-2 rounded-full bg-chart-cancelled" aria-hidden />
                   {tooltip.cancelled}
                 </dt>
                 <dd className="font-mono font-semibold tabular-nums">{formatNumber(active.cancelled)}</dd>
@@ -233,16 +249,12 @@ export function OrderActivityChart({
         <span className="sr-only">{title}</span>
         <span className="flex flex-wrap items-center gap-4">
           <span className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm bg-brand-600" aria-hidden />
+            <span className="h-0.5 w-3 rounded-full bg-chart-received" aria-hidden />
+            {legend.received}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-0.5 w-3 rounded-full bg-chart-confirmed" aria-hidden />
             {legend.confirmed}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm bg-signal" aria-hidden />
-            {legend.pending}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm bg-danger" aria-hidden />
-            {legend.cancelled}
           </span>
         </span>
       </figcaption>
