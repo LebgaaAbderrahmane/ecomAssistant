@@ -65,9 +65,12 @@
     "disconnected": "WhatsApp est déconnecté. Reconnectez-le dans les paramètres pour répondre.",
     "takeOverFirst": "Prenez le contrôle de la conversation pour répondre.",
     "quickRepliesLabel": "Réponses rapides",
-    "quickThanks": "Merci pour votre message !",
-    "quickChecking": "Je vérifie cela et je reviens vers vous.",
-    "quickOrder": "Je vous envoie les détails de votre commande."
+    "attachImage": "Joindre une image",
+    "removeImage": "Retirer l'image",
+    "imagePreviewAlt": "Aperçu de l'image",
+    "imageCaptionPlaceholder": "Ajouter une légende (facultatif)...",
+    "imageInvalidType": "Choisissez une image JPEG, PNG, WebP ou GIF.",
+    "imageTooLarge": "L'image dépasse 5 Mo."
   },
   "context": {
     "title": "Contexte",
@@ -100,5 +103,21 @@
     "sendError": "Impossible d'envoyer le message",
     "retryError": "Impossible de réessayer le message",
     "markedUnread": "Conversation marquée comme non lue"
+  },
+  "quickReplies": {
+    "manage": "Gérer",
+    "title": "Réponses rapides",
+    "description": "Ajoutez, modifiez ou supprimez vos réponses rapides.",
+    "editLabel": "Texte de la réponse rapide",
+    "save": "Enregistrer",
+    "delete": "Supprimer",
+    "addLabel": "Nouvelle réponse rapide",
+    "addPlaceholder": "Écrire une réponse rapide...",
+    "add": "Ajouter",
+    "empty": "Aucune réponse rapide pour le moment.",
+    "saved": "Réponse rapide enregistrée",
+    "added": "Réponse rapide ajoutée",
+    "deleted": "Réponse rapide supprimée",
+    "error": "Impossible de mettre à jour les réponses rapides."
   }
 }

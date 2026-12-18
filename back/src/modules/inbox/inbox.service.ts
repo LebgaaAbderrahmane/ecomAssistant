@@ -1,11 +1,21 @@
 import type { Prisma } from '@prisma/client'
+import fs from 'fs/promises'
+import path from 'path'
 import prisma from '../../config/db.config'
+import { resolveMediaPath } from '../../lib/uploads'
 import { conversationService } from '../whatsapp/conversation.service'
 import { openwaService } from '../whatsapp/whatsapp.service'
 import { resolveDeliveryTarget } from '../whatsapp/reply.service'
 import { handBack } from '../escalations/handBack'
 import { enqueueAgentEventJob } from '../../queues/message.queue'
 import { inboxEvents } from './inboxEvents'
+import {
+  IMAGE_PLACEHOLDER,
+  InboxMediaError,
+  imageCaptionFromContent,
+  normalizeImageCaption,
+  saveInboxImage,
+} from './inbox.media'
 import {
   buildConversationWhere,
   buildCursorWhere,
@@ -285,14 +295,38 @@ async function deliverMerchantMessage(input: {
   conversationId: string
   sessionId: string
   target: string
-  message: { id: string; content: string }
+  message: {
+    id: string
+    content: string
+    contentType: string
+    mediaUrl: string | null
+    mimeType: string | null
+    filePath: string | null
+  }
 }) {
   try {
-    const { messageId } = await openwaService.sendText(
-      input.sessionId,
-      input.target,
-      input.message.content,
-    )
+    let messageId: string
+    if (input.message.contentType === 'image') {
+      const source = input.message.filePath || input.message.mediaUrl
+      if (!source) throw new Error('Image file is missing')
+      const fullPath = resolveMediaPath(source)
+      const buffer = await fs.readFile(fullPath)
+      const caption = imageCaptionFromContent(input.message.content)
+      const result = await openwaService.sendImage(input.sessionId, input.target, {
+        base64: buffer.toString('base64'),
+        mimetype: input.message.mimeType || 'image/png',
+        filename: path.basename(fullPath),
+        ...(caption ? { caption } : {}),
+      })
+      messageId = result.messageId
+    } else {
+      const result = await openwaService.sendText(
+        input.sessionId,
+        input.target,
+        input.message.content,
+      )
+      messageId = result.messageId
+    }
     const updated = await prisma.message.update({
       where: { id: input.message.id },
       data: {
@@ -363,7 +397,77 @@ export async function sendMerchantMessage(
     conversationId,
     sessionId: waSession.sessionId,
     target,
-    message: { id: created.id, content: created.content },
+    message: {
+      id: created.id,
+      content: created.content,
+      contentType: created.contentType,
+      mediaUrl: created.mediaUrl,
+      mimeType: created.mimeType,
+      filePath: created.filePath,
+    },
+  })
+  return { message: serializeMessage(delivered) }
+}
+
+export async function sendMerchantImage(
+  merchantId: string,
+  conversationId: string,
+  buffer: Buffer,
+  rawCaption: unknown,
+) {
+  let caption: string
+  try {
+    caption = normalizeImageCaption(rawCaption)
+  } catch (err) {
+    if (err instanceof InboxMediaError) throw new InboxError(400, 'INVALID_IMAGE', err.message)
+    throw err
+  }
+
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: conversationId, merchantId },
+    include: { customer: true },
+  })
+  if (!conversation) throw new InboxError(404, 'NOT_FOUND', 'Conversation not found')
+  if (!conversation.takenOverByHuman) {
+    throw new InboxError(409, 'NOT_TAKEN_OVER', 'Take over the conversation before replying')
+  }
+
+  const waSession = await requireConnectedSession(merchantId)
+  const target = resolveDeliveryTarget(conversation.customer) ?? (conversation.customerPhone || null)
+  if (!target) throw new InboxError(400, 'NO_TARGET', 'Customer has no WhatsApp number')
+
+  let stored: Awaited<ReturnType<typeof saveInboxImage>>
+  try {
+    stored = await saveInboxImage(buffer)
+  } catch (err) {
+    if (err instanceof InboxMediaError) throw new InboxError(400, 'INVALID_IMAGE', err.message)
+    throw err
+  }
+
+  const content = caption || IMAGE_PLACEHOLDER
+  const created = await conversationService.addMessage(conversation.id, 'agent', content, {
+    direction: 'OUT',
+    sender: 'MERCHANT',
+    contentType: 'image',
+    mediaUrl: stored.mediaUrl,
+    mimeType: stored.mimeType,
+    filePath: stored.filePath,
+    messageType: 'image',
+    deliveryStatus: 'queued',
+  })
+  const delivered = await deliverMerchantMessage({
+    merchantId,
+    conversationId,
+    sessionId: waSession.sessionId,
+    target,
+    message: {
+      id: created.id,
+      content: created.content,
+      contentType: created.contentType,
+      mediaUrl: created.mediaUrl,
+      mimeType: created.mimeType,
+      filePath: created.filePath,
+    },
   })
   return { message: serializeMessage(delivered) }
 }
@@ -403,7 +507,14 @@ export async function retryConversationMessage(
     conversationId,
     sessionId: waSession.sessionId,
     target,
-    message: { id: message.id, content: message.content },
+    message: {
+      id: message.id,
+      content: message.content,
+      contentType: message.contentType,
+      mediaUrl: message.mediaUrl,
+      mimeType: message.mimeType,
+      filePath: message.filePath,
+    },
   })
   return { message: serializeMessage(delivered) }
 }

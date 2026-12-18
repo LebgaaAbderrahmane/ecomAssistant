@@ -28,6 +28,33 @@ export const createCheckout = async (req: AuthenticatedRequest, res: Response) =
   }
 };
 
+
+export const cancel = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await billingService.cancelSubscription(req.merchant!.merchantId);
+    res.json(result);
+  } catch (err: unknown) {
+    const status = (err as { status?: number }).status || 500;
+    res.status(status).json({
+      code: (err as { code?: string }).code,
+      message: err instanceof Error ? err.message : "Internal server error",
+    });
+  }
+};
+
+export const reactivate = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await billingService.reactivateSubscription(req.merchant!.merchantId);
+    res.json(result);
+  } catch (err: unknown) {
+    const status = (err as { status?: number }).status || 500;
+    res.status(status).json({
+      code: (err as { code?: string }).code,
+      message: err instanceof Error ? err.message : "Internal server error",
+    });
+  }
+};
+
 export const webhook = async (req: Request, res: Response) => {
   const signature = (req.headers["signature"] || req.headers["x-signature"]) as string | undefined;
   const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;

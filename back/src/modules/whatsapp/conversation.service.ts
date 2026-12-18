@@ -1,6 +1,7 @@
 import prisma from "../../config/db.config";
 import { clearNoAnswer } from "../orders/noAnswer";
 import type { ConversationStatus, Prisma } from "@prisma/client";
+import { assertUsageLimit } from "../billing/billing.quota";
 
 export const conversationService = {
   getByPhone: async (merchantId: string, phone: string) => {
@@ -114,6 +115,7 @@ export const conversationService = {
       where: { merchantId_customerId: { merchantId, customerId } },
     });
     if (existing) return existing;
+    await assertUsageLimit(merchantId, "conversations");
 
     return prisma.conversation.create({
       data: {
@@ -141,6 +143,7 @@ export const conversationService = {
       });
       return existing;
     }
+    await assertUsageLimit(merchantId, "conversations");
 
     return prisma.conversation.create({
       data: {

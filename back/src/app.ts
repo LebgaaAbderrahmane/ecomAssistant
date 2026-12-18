@@ -1,12 +1,12 @@
 import express, { type Express, type Request, type Response, type NextFunction } from 'express'
 import cors from 'cors'
 import cookieParser from 'cookie-parser'
-import path from 'path'
 import passport from './config/passport.js'
 import apiRouter from './routes/index.js'
 import { csrfProtection } from './middlwares/csrf.js'
 import swaggerUi from 'swagger-ui-express';
 import { swaggerSpec } from './config/swagger';
+import { uploadsRoot } from './lib/uploads';
 
 const app: Express = express()
 
@@ -31,7 +31,7 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok man', timestamp: new Date().toISOString() })
 })
 
-app.use('/uploads', express.static(path.resolve('/app/uploads')));
+app.use('/uploads', express.static(uploadsRoot()));
 app.use('/', apiRouter)
 
 app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

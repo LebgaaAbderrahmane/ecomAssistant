@@ -16,6 +16,7 @@ import type {
   OnboardingStatus,
   Order,
   Product,
+  QuickReply,
   StoreStatus,
   WhatsAppSessionStatus,
 } from './types.js'
@@ -47,6 +48,7 @@ export const queryKeys = {
   deliveryProviders: () => ['delivery', 'providers'] as const,
   dashboardSummary: () => ['dashboard', 'summary'] as const,
   billingSummary: () => ['billing', 'summary'] as const,
+  quickReplies: () => ['quick-replies'] as const,
   conversations: (params?: QueryParams) => ['conversations', params ?? {}] as const,
   conversationMessages: (id: string) => ['conversation-messages', id] as const,
 }
@@ -189,6 +191,28 @@ export function useCreateBillingCheckout() {
   })
 }
 
+export function useCancelBillingSubscription() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<BillingSummary>('/billing/cancel', {}),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.billingSummary() })
+      void client.invalidateQueries({ queryKey: queryKeys.onboardingStatus() })
+    },
+  })
+}
+
+export function useReactivateBillingSubscription() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<BillingSummary>('/billing/reactivate', {}),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.billingSummary() })
+      void client.invalidateQueries({ queryKey: queryKeys.onboardingStatus() })
+    },
+  })
+}
+
 export function useConversationsInfinite(params: QueryParams = {}) {
   return useInfiniteQuery({
     queryKey: [...queryKeys.conversations(params), 'infinite'],
@@ -247,6 +271,65 @@ export function useSendConversationMessage() {
         queryKey: queryKeys.conversationMessages(variables.conversationId),
       })
     },
+  })
+}
+
+export function useSendConversationImage() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      conversationId,
+      file,
+      caption,
+    }: {
+      conversationId: string
+      file: File
+      caption: string
+    }) =>
+      api.upload<{ message: InboxMessage }>(
+        `/conversations/${conversationId}/messages/image`,
+        file,
+        caption ? { 'X-Caption': encodeURIComponent(caption) } : {},
+      ),
+    onSuccess: (_data, variables) => {
+      void client.invalidateQueries({ queryKey: ['conversations'] })
+      void client.invalidateQueries({
+        queryKey: queryKeys.conversationMessages(variables.conversationId),
+      })
+    },
+  })
+}
+
+export function useQuickReplies(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.quickReplies(),
+    enabled,
+    queryFn: () => api.get<QuickReply[]>('/conversations/quick-replies'),
+  })
+}
+
+export function useCreateQuickReply() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (text: string) => api.post<QuickReply>('/conversations/quick-replies', { text }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: queryKeys.quickReplies() }),
+  })
+}
+
+export function useUpdateQuickReply() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, text }: { id: string; text: string }) =>
+      api.patch<QuickReply>(`/conversations/quick-replies/${id}`, { text }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: queryKeys.quickReplies() }),
+  })
+}
+
+export function useDeleteQuickReply() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/conversations/quick-replies/${id}`),
+    onSuccess: () => void client.invalidateQueries({ queryKey: queryKeys.quickReplies() }),
   })
 }
 

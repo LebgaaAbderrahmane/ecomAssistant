@@ -89,8 +89,8 @@ How the system works is in [architecture.md](architecture.md).
 - [ ] **Ship when the order is confirmed.** Create the parcel at the carrier and send the tracking number to the customer.
 - [x] **Delivery price table.** The merchant edits the price for each of the 58 wilayas. A default table comes with a new account.
 - [ ] **Real numbers on the home page.** Confirmation rate, average time to confirm, pending follow-ups, failed orders, and the latest escalations.
-- [ ] **Subscriptions.** Plans, a 14-day free trial, limits, upgrade and downgrade, and the billing page.
-- [ ] **Forgot and reset password pages.**
+- [x] **Subscriptions.** Plans, a 14-day free trial, enforced order/conversation limits, plan changes, cancel/reactivate, the billing page and invoices (Chargily hosted checkout; no stored cards).
+- [x] **Forgot and reset password pages.**
 - [ ] **Try the agent before going live.** The merchant chats with the agent on their own catalog.
 - [x] **Save onboarding progress.** The merchant continues where they stopped.
 
@@ -98,7 +98,7 @@ How the system works is in [architecture.md](architecture.md).
 
 - [ ] **Connect WooCommerce.**
 - [ ] **Official WhatsApp Cloud API.** An option next to the QR code, with approved message templates.
-- [ ] **Pairing code login.** Link WhatsApp with a code as an alternative to the QR code.
+- [x] **Pairing code login.** Link WhatsApp with a code as an alternative to the QR code.
 - [ ] **Read and delivery status.** Show if a message was delivered and read, and mark customer messages as read.
 - [ ] **Product cards.** Send a product photo with its name and price, and reply to a specific customer message.
 - [ ] **Message templates page.** The merchant edits the confirmation and follow-up texts.

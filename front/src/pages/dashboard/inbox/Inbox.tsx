@@ -11,6 +11,7 @@ import {
   useMarkConversationRead,
   useMarkConversationUnread,
   useRetryConversationMessage,
+  useSendConversationImage,
   useSendConversationMessage,
   useTakeOverConversation,
   useWhatsAppStatus,
@@ -105,6 +106,7 @@ export function Inbox() {
   const detailQuery = useConversationMessages(selectedId)
   const whatsappQuery = useWhatsAppStatus()
   const sendMutation = useSendConversationMessage()
+  const sendImageMutation = useSendConversationImage()
   const retryMutation = useRetryConversationMessage()
   const markReadMutation = useMarkConversationRead()
   const markUnreadMutation = useMarkConversationUnread()
@@ -215,6 +217,24 @@ export function Inbox() {
     }
   }
 
+  const handleSendImage = async (file: File, caption: string): Promise<boolean> => {
+    if (!selectedId) return false
+    try {
+      const result = await sendImageMutation.mutateAsync({
+        conversationId: selectedId,
+        file,
+        caption,
+      })
+      if (result.message.deliveryStatus === 'failed') {
+        toast.error(t('toasts.sendFailed'))
+      }
+      return true
+    } catch {
+      toast.error(t('toasts.sendError'))
+      return false
+    }
+  }
+
   const handleRetryMessage = async (messageId: string) => {
     if (!selectedId) return
     try {
@@ -309,7 +329,8 @@ export function Inbox() {
               onMarkUnread={() => void handleMarkUnread()}
               actionPending={actionPending}
               onSend={handleSend}
-              sending={sendMutation.isPending}
+              onSendImage={handleSendImage}
+              sending={sendMutation.isPending || sendImageMutation.isPending}
               onRetryMessage={handleRetryMessage}
             />
           ) : (

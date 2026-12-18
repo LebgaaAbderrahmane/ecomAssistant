@@ -17,6 +17,7 @@ import {
   EscalateConversationArgsSchema,
 } from '../schemas/intents.schemas';
 import { createOrderOnce } from './createOrderOnce';
+import { assertUsageLimit } from '../../billing/billing.quota';
 import { CHANGEABLE_ORDER_FILTER, judgeCancel, judgeConfirm, judgeModify } from './orderRules';
 import type { ToolErrorCode } from './errorCodes';
 import {
@@ -495,6 +496,21 @@ const createOrder: ToolHandler = async (entities, ctx) => {
       // The customer is in the filter, so a key never gives back another customer's order.
       idempotencyKey ? prisma.order.findFirst({ where: { merchantId, customerId, platformOrderId } }) : null,
     create: async () => {
+      try {
+        await assertUsageLimit(merchantId, 'orders');
+      } catch (err) {
+        if ((err as { code?: string }).code === 'PLAN_LIMIT_REACHED' || (err as { code?: string }).code === 'SUBSCRIPTION_INACTIVE') {
+          return {
+            ok: false,
+            failure: {
+              success: false,
+              errorCode: 'INTERNAL',
+              error: 'This store cannot create new orders right now. The merchant needs to review their subscription in Billing.',
+            },
+          };
+        }
+        throw err;
+      }
       // Validate commune exists
       const communeCheck = await validateCommune(communeInput, wilaya);
       if (!communeCheck.valid) {

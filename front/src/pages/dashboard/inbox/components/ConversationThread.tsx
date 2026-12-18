@@ -50,6 +50,7 @@ export function ConversationThread({
   onMarkUnread,
   actionPending,
   onSend,
+  onSendImage,
   sending,
   onRetryMessage,
 }: {
@@ -66,6 +67,7 @@ export function ConversationThread({
   onMarkUnread: () => void
   actionPending: boolean
   onSend: (text: string) => Promise<boolean>
+  onSendImage: (file: File, caption: string) => Promise<boolean>
   sending: boolean
   onRetryMessage: (messageId: string) => Promise<void>
 }) {
@@ -239,6 +241,7 @@ export function ConversationThread({
         takenOver={conversation.takenOverByHuman}
         sending={sending}
         onSend={onSend}
+        onSendImage={onSendImage}
       />
     </div>
   )

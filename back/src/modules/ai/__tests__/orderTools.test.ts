@@ -164,7 +164,18 @@ describe('createOrder', () => {
     fakeModel('commune', { findFirst: async () => ({ name: 'Es Senia', wilaya: 'Oran' }) });
     fakeModel('product', { findFirst: async () => ({ id: 'p1', name: 'Nike', price: 12000, stockStatus: 'in_stock' }) });
     fakeModel('wilayaDeliveryCost', { findFirst: async () => ({ cost: 600 }) });
-    fakeModel('order', { findFirst: async () => null });
+    fakeModel('subscription', {
+      findUnique: async () => ({
+        status: 'active',
+        planKey: 'max',
+        trialEndsAt: new Date(Date.now() + 86400000),
+        currentPeriodStart: new Date(Date.now() - 86400000),
+        currentPeriodEnd: new Date(Date.now() + 86400000),
+        cancelAtPeriodEnd: false,
+      }),
+      update: async () => ({}),
+    });
+    fakeModel('order', { findFirst: async () => null, count: async () => 0 });
     fakeModel('$transaction', async (fn: (t: typeof tx) => unknown) => fn(tx));
 
     // The registry has no queue import. A COD job would open a Redis connection and the run would hang.
@@ -176,6 +187,33 @@ describe('createOrder', () => {
 
     assert.equal(result.success, true);
     assert.equal(created.length, 1);
+  });
+
+  it('refuses to create an order when the plan limit is reached', async () => {
+    fakeModel('commune', { findFirst: async () => ({ name: 'Es Senia', wilaya: 'Oran' }) });
+    fakeModel('product', { findFirst: async () => ({ id: 'p1', name: 'Nike', price: 12000, stockStatus: 'in_stock' }) });
+    fakeModel('wilayaDeliveryCost', { findFirst: async () => ({ cost: 600 }) });
+    fakeModel('subscription', {
+      findUnique: async () => ({
+        status: 'active',
+        planKey: 'base',
+        trialEndsAt: new Date(Date.now() + 86400000),
+        currentPeriodStart: new Date(Date.now() - 86400000),
+        currentPeriodEnd: new Date(Date.now() + 86400000),
+        cancelAtPeriodEnd: false,
+      }),
+      update: async () => ({}),
+    });
+    fakeModel('order', { findFirst: async () => null, count: async () => 300 });
+
+    const result = await executeTool(
+      'createOrder',
+      { productId: 'p1', quantity: 1, wilaya: 'Oran', commune: 'Es Senia', address: 'x', ...ids },
+      { idempotencyKey: 'draft-2' },
+    );
+
+    assert.equal(result.success, false);
+    assert.match(result.error ?? '', /subscription in Billing/);
   });
 });
 

@@ -2,6 +2,7 @@ import passport from 'passport';
 import { Strategy as GoogleStrategy, Profile as GoogleProfile } from 'passport-google-oauth20';
 import { config } from './index';
 import prisma from './db.config';
+import { seedDefaultQuickReplies } from '../modules/inbox/quickReplies.service';
 
 passport.use(
   new GoogleStrategy(
@@ -46,6 +47,7 @@ passport.use(
               isVerified: true,
             },
           });
+          await seedDefaultQuickReplies(merchant.id, merchant.preferredLanguage);
           (merchant as any).__isNew = true;
         }
 

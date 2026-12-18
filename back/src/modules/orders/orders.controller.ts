@@ -37,9 +37,16 @@ export const getOneOrder = async (req: AuthenticatedRequest, res: Response) => {
 };
 
 export const postFakeOrder = async (req: Request, res: Response) => {
-  const order = req.body;
-  const result = await ingestOrder(order);
-  return res.status(202).json(result);
+  try {
+    const result = await ingestOrder(req.body);
+    return res.status(202).json(result);
+  } catch (err: any) {
+    console.error('[orders] Failed to ingest order:', err.message || err);
+    return res.status(err.status || 500).json({
+      code: err.code,
+      message: err.message || 'Internal server error',
+    });
+  }
 };
 
 export const patchBulkStatus = async (req: AuthenticatedRequest, res: Response) => {
@@ -87,12 +94,4 @@ export const getOrderIds = async (req: AuthenticatedRequest, res: Response) => {
 
   const ids = await listOrderIds(merchantId, status, search, dateRange, noAnswer === 'true');
   res.json({ ids });
-  try {
-    const order = req.body;
-    const result = await ingestOrder(order);
-    return res.status(202).json(result);
-  } catch (err: any) {
-    console.error('[orders] Failed to ingest order:', err.message || err);
-    return res.status(err.status || 500).json({ message: err.message || 'Internal server error' });
-  }
 };

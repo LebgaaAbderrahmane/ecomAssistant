@@ -5,6 +5,7 @@ import { OrderStatus } from "@prisma/client";
 import { redis } from "../config";
 import { decryptToken, encryptToken } from "../lib/crypto";
 import { mapShopifyOrderStatus } from "./shopifyOrderStatus";
+import { assertUsageLimit } from "../modules/billing/billing.quota";
 import {
   AbstractStoreConnection,
   OrderDetails,
@@ -365,6 +366,17 @@ export class ShopifyConnection extends AbstractStoreConnection {
           data: { status: mapShopifyOrderStatus(o.financial_status, defaultOrderStatus) },
         });
         continue;
+      }
+
+      try {
+        await assertUsageLimit(this.merchantId, "orders");
+      } catch (err) {
+        const code = (err as { code?: string }).code;
+        if (code === "PLAN_LIMIT_REACHED" || code === "SUBSCRIPTION_INACTIVE") {
+          console.warn(`[Shopify] Skipping new order ${o.id} — ${(err as Error).message}`);
+          continue;
+        }
+        throw err;
       }
 
       const firstItem = o.line_items[0];

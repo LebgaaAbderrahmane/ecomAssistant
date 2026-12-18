@@ -11,6 +11,7 @@ import { holdAgent } from './holdAgent';
 import { announceOrderCreated } from './announceOrder';
 import { FakeOrderInput } from '../../validators/order.validator';
 import eventBus from '../../events/eventBus';
+import { assertUsageLimit } from '../billing/billing.quota';
 
 interface GetOrdersParams {
   merchantId: string;
@@ -139,6 +140,7 @@ export const getOrderById = async (
 };
 
 export const ingestOrder = async (input: FakeOrderInput) => {
+  await assertUsageLimit(input.merchantId, 'orders');
   const product = await prisma.product.findFirst({
     where: { id: input.productId, merchantId: input.merchantId },
   });

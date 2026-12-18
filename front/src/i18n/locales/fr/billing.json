@@ -12,7 +12,9 @@
     "expiredTitle": "Essai expiré",
     "expiredDescription": "Votre essai gratuit est terminé. Choisissez un plan pour continuer à utiliser EcomAssistant.",
     "canceledTitle": "Abonnement annulé",
-    "canceledDescription": "Votre abonnement est annulé. Vous pouvez choisir un nouveau plan à tout moment."
+    "canceledDescription": "Votre abonnement est annulé. Vous pouvez choisir un nouveau plan à tout moment.",
+    "cancelingTitle": "Abonnement en fin de période",
+    "cancelingDescription": "Votre plan {{plan}} reste actif jusqu'au {{date}}. Vous pouvez le réactiver avant cette date."
   },
   "pendingTitle": "Paiement en attente",
   "pendingDescription": "Une commande de paiement pour le plan {{plan}} est en cours de confirmation.",
@@ -27,7 +29,9 @@
     "period": "Période : {{start}} — {{end}}",
     "orders": "Commandes",
     "conversations": "Conversations",
-    "messages": "Messages"
+    "messages": "Messages",
+    "limit": "sur {{limit}}",
+    "unlimited": "Illimité"
   },
   "plans": {
     "title": "Choisir un plan",
@@ -90,5 +94,17 @@
     "expiredTitle": "Essai expiré",
     "expiredDescription": "Choisissez un plan pour continuer à utiliser EcomAssistant.",
     "action": "Voir la facturation"
+  },
+  "lifecycle": {
+    "cancel": "Résilier l'abonnement",
+    "cancelingNote": "Résiliation programmée le {{date}}. Vous pouvez réactiver avant cette date.",
+    "reactivate": "Réactiver l'abonnement",
+    "cancelTitle": "Résilier votre abonnement ?",
+    "cancelDescription": "Votre plan {{plan}} reste actif jusqu'au {{date}}. Vous pourrez le réactiver avant cette date.",
+    "keep": "Garder l'abonnement",
+    "cancelConfirm": "Confirmer la résiliation",
+    "cancelSuccess": "Résiliation programmée",
+    "reactivateSuccess": "Abonnement réactivé",
+    "actionError": "Impossible de mettre à jour l'abonnement."
   }
 }

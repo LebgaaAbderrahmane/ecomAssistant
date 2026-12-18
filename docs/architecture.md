@@ -41,7 +41,7 @@ File paths are relative to the repo root. Facts were checked against the code on
 
 **Multi-tenant.** One deployment serves many merchants. Every row in the database belongs to a `merchantId`.
 
-**What is built and what is not.** The message loop works end to end. Confirmation messages are sent. Human takeover works as an on/off switch. The Overview uses real summary data (KPIs, charts, needs-attention queue, recent orders). The Inbox covers conversation history, takeover/handback and merchant replies; Billing covers trial/subscription state, Chargily checkout and invoice history (plan-limit enforcement is not built). See [section 13](#13-known-gaps).
+**What is built and what is not.** The message loop works end to end. Confirmation messages are sent. Human takeover works as an on/off switch. The Overview uses real summary data (KPIs, charts, needs-attention queue, recent orders). The Inbox covers conversation history, takeover/handback, merchant replies, image sending and editable quick replies; Billing covers trial/subscription state, Chargily checkout, invoices, plan-limit enforcement and cancel/reactivate lifecycle. See [section 13](#13-known-gaps).
 
 ---
 
@@ -159,8 +159,8 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 | `/customers` | `modules/customers` | `GET /`, `GET /ids`, `PATCH /bulk-block` | yes |
 | `/escalations` | `modules/escalations` | `GET /`, `POST /:id/resolve`, `POST /resolve-all` | yes |
 | `/messages` | `modules/fakeMessages` | `POST /fake-messages` | none |
-| `/billing` | `modules/billing` | `GET /summary`, `POST /checkout`, `POST /webhook`, `GET /payment/success`, `GET /payment/failure` | `summary` and `checkout` only |
-| `/conversations` | `modules/inbox` | `GET /` (filters: `filter`: `all`, `needs_human`, `escalated`, `mine`; `search`; cursor), `GET /:id/messages`, `POST /:id/messages`, `POST /:id/messages/:messageId/retry`, `POST /:id/takeover`, `POST /:id/handback`, `POST /:id/read`, `POST /:id/unread` | yes |
+| `/billing` | `modules/billing` | `GET /summary`, `POST /checkout`, `POST /cancel`, `POST /reactivate`, `POST /webhook`, `GET /payment/success`, `GET /payment/failure` | `summary`, `checkout`, `cancel`, `reactivate` only |
+| `/conversations` | `modules/inbox` | `GET /` (filters: `filter`: `all`, `needs_human`, `escalated`, `mine`; `search`; cursor), `GET/POST /quick-replies`, `PATCH/DELETE /quick-replies/:id`, `GET /:id/messages`, `POST /:id/messages`, `POST /:id/messages/image` (raw image body + `X-Caption`), `POST /:id/messages/:messageId/retry`, `POST /:id/takeover`, `POST /:id/handback`, `POST /:id/read`, `POST /:id/unread` | yes |
 | `/delivery` | `modules/delivery` | `status`, `providers`, `config`, `connect`, `disconnect`, `GET/PUT /wilaya-costs`, `ship-order/:orderId`, `parcels`, `tracking/:number`, `POST /webhook/:provider` | all except `webhook` |
 | `/dashboard` | `modules/dashboard` | `GET /summary` | yes |
 | `/onboarding` | `modules/onboarding` | `GET /status` (store, WhatsApp, agent and catalog checklist state, `nextStep`, `complete`) | yes |
@@ -246,6 +246,7 @@ erDiagram
 | `WhatsAppSession` | One OpenWA session per merchant: session id, status, phone number. |
 | `DeliveryProviderConfig` | The merchant's carrier and credentials. One per merchant. |
 | `Notification` | Dashboard notifications (escalations, disconnects). |
+| `QuickReply` | Per-merchant saved canned replies shown in the Inbox composer. |
 | `Subscription`, `Invoice` | Per-merchant trial/subscription status, current plan and period, pending Chargily checkout, and paid invoice history. |
 | `Subscription`, `Invoice` | Per-merchant trial/subscription status, current plan and period, pending Chargily checkout, and paid invoice history. |
 | `Commune` | Reference list of communes. |
@@ -321,6 +322,8 @@ Rules the layer enforces:
 - `GET /conversations` returns the merchant's conversations, newest activity first, with customer, last message and unread count. Cursor pagination (`cursor`, `limit`) and filters `all`, `needs_human`, `escalated`, `mine`; `search` matches customer name/phone or message text.
 - `GET /conversations/:id/messages` returns the conversation, full message history and context: customer, current order (or latest order), recent orders, products discussed and escalation reason. Every query is scoped by `merchantId`.
 - `POST /conversations/:id/messages` accepts `{ text }` only when a human owns the chat (`takenOverByHuman`) and WhatsApp is connected. It saves the message as `OUT`/`MERCHANT` with `deliveryStatus: queued`, sends through OpenWA and updates it to `sent` or `failed` with `deliveryError`. A failed send is returned as a 201 message row so the UI can show Retry; `POST /conversations/:id/messages/:messageId/retry` re-sends it.
+- `POST /conversations/:id/messages/image` takes a raw image body (JPEG/PNG/WebP/GIF, max 5 MB, signature-checked) and `X-Caption`, stores it under `uploads/media/`, saves an OUT image message and sends via OpenWA `send-image`. Retry re-reads the stored file and re-sends the same image/caption. The frontend composer validates type/size, previews the attachment and supports an optional caption.
+- Quick replies are persisted per merchant in `QuickReply` (max 20, text up to 500 chars). Existing merchants were seeded with three localized defaults in the migration, new merchants are seeded during registration/Google signup; deleting all stays empty. `GET/POST /conversations/quick-replies` and `PATCH/DELETE /conversations/quick-replies/:id` back the composer manager (add/edit/delete) and buttons that fill the composer.
 - `POST /conversations/:id/takeover` sets `takenOverByHuman: true`; `handback` releases it, clears escalation state and queues `TRIGGER_HANDBACK`. `read`/`unread` update `lastReadMessageAt`.
 - Real-time: the `inboxEvents` emitter feeds `message.created` and `conversation.updated` SSE frames through `/whatsapp/events` (the dashboard invalidates Inbox queries); the Inbox also polls every 5 seconds as a fallback.
 
@@ -337,16 +340,18 @@ Rules the layer enforces:
 
 `modules/billing` owns the billing page data. `config/plans.ts` is the source of truth for the three plans (Base 10 000, Max 30 000, Entreprise 100 000 DZD) shown in the UI; no plan price is hardcoded in the frontend.
 
-- `GET /billing/summary` (authenticated, tenant-scoped) lazily creates a `Subscription` row with a 14-day trial from the merchant's `createdAt`, derives `trialing` → `expired` or `active` → `past_due` from dates, and returns the plans, subscription state, usage counts (orders, conversations, messages in the current billing period) and invoices.
+- `GET /billing/summary` (authenticated, tenant-scoped) lazily creates a `Subscription` row with a 14-day trial from the merchant's `createdAt`, derives `trialing` → `expired`, `active` → `past_due` unless cancellation is scheduled (then `canceled` at period end), and returns the plans, subscription state (including `cancelAtPeriodEnd`), usage counts and plan limits (orders, conversations, messages in the current billing period) and invoices.
 - `POST /billing/checkout` creates a Chargily checkout for a plan with `metadata: { merchantId, plan }`, stores the pending plan/checkout on the subscription, and returns the checkout URL. Success/failure URLs return to `/dashboard/billing?checkout=success|failed`.
-- `POST /billing/webhook` verifies the Chargily HMAC over `req.rawBody`, parses `checkout.paid` / failed events, activates the subscription for one month on payment and records an `Invoice` (unique by Chargily checkout id); failed events clear the pending checkout. The route is exempt from CSRF.
+- `POST /billing/webhook` verifies the Chargily HMAC over `req.rawBody`, parses `checkout.paid` / failed events, activates the subscription for one month on payment (clearing `cancelAtPeriodEnd`) and records an `Invoice` (unique by Chargily checkout id); failed events clear the pending checkout. The route is exempt from CSRF.
+- `POST /billing/cancel` schedules cancellation at period end for active subscriptions; `POST /billing/reactivate` clears the scheduled cancellation before period end. Both return the refreshed summary; the Billing page confirms cancellation, shows the scheduled-end banner/note, and offers reactivation.
+- `modules/billing/billing.quota.ts` enforces limits before creating orders or conversations. Trial uses Base limits (`300` orders / `1,000` conversations per month); active plans use their `config/plans.ts` caps (`null` = unlimited); `expired`, `canceled` and `past_due` subscriptions are blocked with HTTP 402 and codes `SUBSCRIPTION_INACTIVE` / `PLAN_LIMIT_REACHED`. Checks cover `ingestOrder`, the agent `createOrder` tool, new conversations (`conversationService`, fake messages), and Shopify webhooks skip new orders when over cap; incoming WhatsApp messages that would create a new over-cap conversation are acknowledged and ignored.
+- Payment methods remain hosted-only through Chargily: no card details are stored, and the Billing page says so. Plan changes use hosted checkout; cancel/reactivate controls the subscription lifecycle.
 - The sidebar secondary nav always contains Billing after onboarding, the account area shows the real trial/plan/overdue status once loaded, and the shell shows a notice for trial ending in ≤3 days or past-due/expired accounts.
-- Not built yet: plan-limit enforcement, stored payment methods (Chargily hosted checkout only), and cancel/reactivate actions.
 
 ### 4.13 Media
 
 - OpenWA sends media inline in the webhook as base64.
-- `whatsapp.controller.ts` writes it to `/app/uploads/media/<conversationId>-<timestamp>.<ext>`.
+- `whatsapp.controller.ts` writes it to `/app/uploads/media/<conversationId>-<timestamp>.<ext>`. `lib/uploads.ts` resolves the upload root (`/app/uploads` in Docker, repo `uploads/` on host, or `UPLOADS_DIR`) for static serving and for outbound Inbox images stored under `media/`.
 - Voice notes go to `modules/ai/media/transcription.service.ts` (Gemini). Images go to `imageCaption.service.ts` (Gemini).
 - The result is stored in `Message.text`. The agent only ever reads text.
 - `/uploads` is served with no login.
@@ -852,7 +857,7 @@ Grouped by what they block.
 | The agent does not stop when `back` cuts the call | the customer message call has a 90 s deadline, but the agent never checks `context.is_active()` and has no graceful shutdown (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | Not deployable | dev-mode images, `db push`, CI has no lint, Docker build or migration check | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | The agent cannot match a product photo to the catalog | back only writes a text caption | [roadmap.md](roadmap.md) |
-| Plan-limit enforcement, WooCommerce, official WhatsApp API | billing limits are configured/displayed but not enforced; WooCommerce and Cloud API are later items | [roadmap.md](roadmap.md) |
+| WooCommerce, official WhatsApp API, stored payment methods | plan limits and cancel/reactivate are enforced; payments stay hosted-only through Chargily; WooCommerce and Cloud API are later items | [roadmap.md](roadmap.md) |
 
 
 ---

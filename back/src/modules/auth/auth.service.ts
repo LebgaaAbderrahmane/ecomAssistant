@@ -5,6 +5,7 @@ import { hashPassword, comparePassword } from "../../lib/crypto";
 import { generateOTP, hashOTP, compareOTP } from "../../lib/otp";
 import { emailQueue } from "../../queues/email.queue";
 import { storeMailCode } from "../mail/mail-code";
+import { seedDefaultQuickReplies } from "../inbox/quickReplies.service";
 import crypto from "crypto";
 
 const REFRESH_TOKEN_TTL = Number(process.env.REFRESH_TOKEN_TTL) || 60 * 60 * 24 * 30;
@@ -56,6 +57,8 @@ export const registerMerchant = async (
       },
     });
   }
+
+  await seedDefaultQuickReplies(merchant.id, merchant.preferredLanguage);
 
   const otp = generateOTP();
   if (config.isDev) console.log(`\n🔑 [DEV] OTP for ${email}: ${otp}\n`);

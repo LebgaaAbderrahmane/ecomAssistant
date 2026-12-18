@@ -104,6 +104,64 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return res.json()
 }
 
+async function upload<T>(
+  path: string,
+  file: Blob,
+  headers: Record<string, string> = {},
+): Promise<T> {
+  const buildHeaders = () => {
+    const csrfToken = getCSRFToken()
+    return {
+      'Content-Type': file.type || 'application/octet-stream',
+      ...headers,
+      ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
+    }
+  }
+
+  const res = await fetch(`${BASE_URL}${path}`, {
+    method: 'POST',
+    headers: buildHeaders(),
+    body: file,
+    credentials: 'include',
+  })
+
+  if (!res.ok) {
+    if (res.status === 401 && path !== '/auth/refresh') {
+      if (!refreshPromise) {
+        refreshPromise = tryRefreshToken()
+      }
+      const refreshed = await refreshPromise
+      refreshPromise = null
+
+      if (refreshed) {
+        const retryRes = await fetch(`${BASE_URL}${path}`, {
+          method: 'POST',
+          headers: buildHeaders(),
+          body: file,
+          credentials: 'include',
+        })
+        if (retryRes.ok) return retryRes.json()
+        const retryBody = await retryRes.json().catch(() => ({}))
+        throw new ApiError(
+          retryBody.message || `Erreur ${retryRes.status}`,
+          retryRes.status,
+          retryBody.errors,
+        )
+      }
+      clearSession()
+    }
+
+    const body = await res.json().catch(() => ({}))
+    throw new ApiError(
+      body.message || `Erreur ${res.status}`,
+      res.status,
+      body.errors,
+    )
+  }
+
+  return res.json()
+}
+
 export const api = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body: unknown) =>
@@ -115,4 +173,6 @@ export const api = {
   patch: <T>(path: string, body: unknown) =>
     request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+  upload: <T>(path: string, file: Blob, headers?: Record<string, string>) =>
+    upload<T>(path, file, headers),
 }

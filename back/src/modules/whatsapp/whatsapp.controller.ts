@@ -200,11 +200,20 @@ export async function handleWebhook(
               console.log(`[WhatsApp] No customer found for phone=${phone}, ignoring`);
               return res.status(200).json({ status: "ignored" });
             }
-            conversation = await conversationService.findOrCreateByCustomer(
-              waSession.merchantId,
-              customer.id,
-              customer.phone,
-            );
+            try {
+              conversation = await conversationService.findOrCreateByCustomer(
+                waSession.merchantId,
+                customer.id,
+                customer.phone,
+              );
+            } catch (err) {
+              const code = (err as { code?: string }).code;
+              if (code === 'PLAN_LIMIT_REACHED' || code === 'SUBSCRIPTION_INACTIVE') {
+                console.warn(`[WhatsApp] Inbound message ignored — ${(err as Error).message}`);
+                return res.status(200).json({ status: 'limit_reached' });
+              }
+              throw err;
+            }
             console.log(`[WhatsApp] Auto-created conversation ${conversation.id} for customer ${customer.name}`);
           }
         }
