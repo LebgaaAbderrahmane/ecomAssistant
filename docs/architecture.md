@@ -151,7 +151,7 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 | Prefix | Module | Main routes | Auth |
 |---|---|---|---|
 | `/auth` | `modules/auth` | `signup`, `verify-email`, `login`, `refresh`, `forgot-password`, `reset-password`, `logout`, `logout-all`, `GET /me`, `PATCH /me` (shop name), `google` | mixed |
-| `/orders` | `modules/orders` | `GET /` (filters: `status`, `search`, `dateRange`, `noAnswer=true`), `GET /ids`, `PATCH /bulk-status`, `/bulk-hold`, `/bulk-tracking`, `POST /simulate-order` | all except `simulate-order` |
+| `/orders` | `modules/orders` | `GET /` (filters: `status`, `search`, `dateRange`, `noAnswer=true`), `GET /ids`, `GET /:id`, `PATCH /bulk-status`, `/bulk-hold`, `/bulk-tracking`, `POST /simulate-order` | all except `simulate-order` |
 | `/store-connection` | `modules/storeConnections` | `GET /status`, then `/shopify/*`: OAuth, order and product webhooks, sync, settings | mixed |
 | `/whatsapp` | `modules/whatsapp` | `POST /webhook`, session create, pairing code, reconnect, disconnect, status, `GET /events` (SSE), notifications | all except `webhook` |
 | `/agent-config` | `modules/agent-config` | `GET /`, `PUT /`, `POST /activate` | yes |
@@ -161,9 +161,17 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 | `/messages` | `modules/fakeMessages` | `POST /fake-messages` | none |
 | `/billing` | `modules/billing` | `POST /checkout`, `GET /webhook`, `GET /payment/success`, `GET /payment/failure` | `checkout` only |
 | `/delivery` | `modules/delivery` | `status`, `providers`, `config`, `connect`, `disconnect`, `ship-order/:orderId`, `parcels`, `tracking/:number`, `POST /webhook/:provider` | all except `webhook` |
+| `/dashboard` | `modules/dashboard` | `GET /summary` | yes |
 
 Each module follows the same layout: `*.routes.ts` (paths and middleware), `*.controller.ts` (HTTP), `*.service.ts` (logic and Prisma).
 Lists use cursor pagination (`types/pagination.types.ts`).
+
+`GET /orders/:id` returns one order scoped to the merchant (404 when absent) in the same shape as `/orders` rows. Both use `orders/serializeOrder.ts` (`customer` `{id,name,phone}`, `conversation` `{takenOverByHuman}` or null, all order fields plus `customerName`/`customerPhone`).
+
+`GET /dashboard/summary` returns `DashboardSummary` for the logged-in merchant:
+- `attention`: open escalations, disconnected WhatsApp session, and `PENDING` orders marked `noAnswerAt` or older than 24 h. Items have `kind` `escalation`, `whatsapp` or `order`, sorted by severity then oldest age.
+- `pulse`: `confirmedToday` (CONFIRMED orders updated since local midnight), `waitingOnCustomer` (PENDING orders), `escalations` (open escalated conversations), `medianResponseSeconds` (customer message to next AI reply over the last 7 days, latest 5000 messages; null when no pair).
+- `recentOrders`: latest 8 orders, same row shape as `/orders`.
 
 ### 4.5 Authentication and security middleware
 

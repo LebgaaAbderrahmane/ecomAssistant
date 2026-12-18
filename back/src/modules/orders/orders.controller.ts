@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { getOrders, bulkUpdateStatus, bulkHoldAgent, bulkUpdateTracking, listOrderIds } from './orders.service';
+import { getOrders, getOrderById, bulkUpdateStatus, bulkHoldAgent, bulkUpdateTracking, listOrderIds } from './orders.service';
 import { GetOrdersQuery } from '../../validators/order.validator';
 import { AuthenticatedRequest } from '../../middlwares/auth.middlware';
 import { ingestOrder } from './orders.service';
@@ -22,6 +22,18 @@ export const listOrders = async (req: AuthenticatedRequest, res: Response) => {
   });
 
   return res.status(200).json(result);
+};
+
+export const getOneOrder = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const merchantId = req.merchant!.merchantId;
+    const order = await getOrderById(merchantId, req.params.id);
+    if (!order) return res.status(404).json({ message: 'Order not found' });
+    return res.status(200).json(order);
+  } catch (err: any) {
+    console.error('[orders] getOneOrder error:', err.message || err);
+    return res.status(500).json({ message: err.message || 'Internal server error' });
+  }
 };
 
 export const postFakeOrder = async (req: Request, res: Response) => {

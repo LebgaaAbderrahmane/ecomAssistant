@@ -1,0 +1,15 @@
+import type { Prisma } from '@prisma/client';
+
+export const orderInclude = {
+  customer: { select: { id: true, name: true, phone: true } },
+  conversation: { select: { takenOverByHuman: true } },
+} satisfies Prisma.OrderInclude;
+
+export type OrderWithRelations = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
+
+// One shape for every endpoint that returns an order row (list, detail, dashboard).
+export const serializeOrder = (order: OrderWithRelations) => ({
+  ...order,
+  customerName: order.customer?.name ?? '',
+  customerPhone: order.customer?.phone ?? '',
+});
