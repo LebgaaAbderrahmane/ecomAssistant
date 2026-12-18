@@ -106,8 +106,8 @@ export function OrderActivityChart({
   const isEmpty = series.length === 0 || maxCreated === 0
 
   return (
-    <figure className="m-0" aria-label={ariaLabel}>
-      <div className="relative h-[232px] w-full min-w-0">
+    <figure className="m-0 flex h-full min-h-0 flex-1 flex-col" aria-label={ariaLabel}>
+      <div className="relative min-h-[232px] w-full min-w-0 flex-1">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             data={series}

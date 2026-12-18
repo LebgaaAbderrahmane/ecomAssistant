@@ -195,16 +195,16 @@ function AttentionCard({
   language: string | undefined
   t: TFunction
 }) {
-  const visible = showAll ? items : items.slice(0, 5)
-  const hasMore = items.length > 5
+  const visible = showAll ? items : items.slice(0, 4)
+  const hasMore = items.length > 4
   const hasDanger = items.some((item) => item.severity === 'danger')
 
   return (
-    <Card className="p-0">
-      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+    <Card className="flex h-full flex-col p-4 sm:p-5">
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line pb-3">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-ink">{t('attention.title')}</h2>
-          <p className="mt-0.5 truncate text-xs text-ink-muted">{t('attention.description')}</p>
+          <h2 className="text-base font-semibold text-ink">{t('attention.title')}</h2>
+          <p className="mt-0.5 text-[13px] text-ink-muted">{t('attention.description')}</p>
         </div>
         {items.length > 0 && (
           <Badge variant={hasDanger ? 'danger' : 'warning'} className="shrink-0">
@@ -222,7 +222,7 @@ function AttentionCard({
         />
       ) : (
         <>
-          <ul>
+          <ul className="min-h-0 flex-1">
             {visible.map((item) => {
               const Icon = severityIcon[item.severity] ?? Info
               const ageIso =
@@ -232,7 +232,7 @@ function AttentionCard({
               return (
                 <li
                   key={item.id}
-                  className="border-b border-line-light px-4 py-3 last:border-0"
+                  className="border-b border-line-light py-3 last:border-0"
                 >
                   <div className="flex items-start gap-2.5">
                     <span
@@ -277,7 +277,7 @@ function AttentionCard({
             })}
           </ul>
           {hasMore && (
-            <div className="border-t border-line px-4 py-2 sm:px-5">
+            <div className="shrink-0 border-t border-line pt-2">
               <Button variant="ghost" size="sm" onClick={onToggle} aria-expanded={showAll}>
                 {showAll
                   ? t('attention.showLess')
@@ -681,8 +681,8 @@ export function DashboardHome() {
       {summaryQuery.isSuccess && summary && !isNewAccount && (
         <>
           <KpiGrid pulse={summary.pulse} language={language} t={t} />
-          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
-            <Card className="min-w-0">
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+            <Card className="flex h-full min-w-0 flex-col">
               <CardHeader
                 title={t('charts.activity.title')}
                 description={t('charts.activity.description')}
