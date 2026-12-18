@@ -18,6 +18,9 @@ import {
 } from '../dashboard.service';
 import type { OrderWithRelations } from '../../orders/serializeOrder';
 
+// Unit tests do not need a live Redis; keep the config client lazy.
+process.env.REDIS_AUTO_CONNECT = 'false';
+
 // The auth middleware loads the config on import, and the config refuses to load without these.
 for (const key of [
   'DATABASE_URL',
@@ -33,9 +36,6 @@ for (const key of [
 }
 const { default: dashboardRouter } = await import('../dashboard.routes');
 const { authenticate } = await import('../../../middlwares/auth.middlware');
-const { redis } = await import('../../../config/index');
-// The config also starts a Redis client, which would keep the test process alive.
-after(() => redis.destroy());
 
 const NOW = new Date(2026, 11, 18, 12, 0, 0);
 const secondsAgo = (seconds: number) => new Date(NOW.getTime() - seconds * 1000);

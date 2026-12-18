@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import type { Router } from 'express';
 import type { OrderWithRelations } from '../serializeOrder';
 
+// Unit tests do not need a live Redis; keep the config client lazy.
+process.env.REDIS_AUTO_CONNECT = 'false';
+
 // The routes and service load the config on import, and the config refuses to load without these.
 for (const key of [
   'DATABASE_URL',
@@ -20,13 +23,11 @@ const { default: ordersRouter } = await import('../orders.routes');
 const { getOrderById } = await import('../orders.service');
 const { orderInclude } = await import('../serializeOrder');
 const { authenticate } = await import('../../../middlwares/auth.middlware');
-const { redis } = await import('../../../config/index');
 const { orderQueue } = await import('../../../queues/order.queue');
 const { messageQueue } = await import('../../../queues/message.queue');
-// The config and the queues open Redis connections, which would keep the test process alive.
+// Close the queue clients so the test process can exit.
 after(async () => {
   await Promise.all([orderQueue.close(), messageQueue.close()]);
-  await redis.destroy();
 });
 
 const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelations => ({

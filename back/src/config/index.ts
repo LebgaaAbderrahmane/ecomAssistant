@@ -50,6 +50,10 @@ redis.on("error", (err) => {
   console.error("Redis error:", err);
 });
 
-redis.connect()
-  .then(() => console.log("Redis connected"))
-  .catch((err) => console.error("Redis connection failed:", err));
+const autoConnectRedis = process.env.REDIS_AUTO_CONNECT !== "false";
+
+if (autoConnectRedis) {
+  redis.connect()
+    .then(() => console.log("Redis connected"))
+    .catch((err) => console.error("Redis connection failed:", err));
+}
