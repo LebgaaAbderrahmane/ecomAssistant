@@ -1164,8 +1164,8 @@ export function Orders() {
         <>
           <div className="rounded-card border border-line bg-surface">
             <TableContainer className="hidden xl:block xl:overflow-x-visible">
-              <Table className="w-full table-fixed text-[13px]">
-                <TableHeader className="sticky top-0 z-10 [&_th]:bg-surface-sunken">
+              <Table className="w-full table-fixed border-separate border-spacing-0 text-[13px]">
+                <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-20 [&_th]:border-b [&_th]:border-line [&_th]:bg-surface-sunken">
                   <tr>
                     <TableHead className="w-[4%] px-2">
                       <Checkbox
