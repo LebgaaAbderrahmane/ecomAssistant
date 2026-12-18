@@ -200,45 +200,42 @@ export function WilayaSettings() {
       ) : (
         <>
           <Banner tone="info">{t('wilaya.fallbackHint')}</Banner>
-
-          <Card className="space-y-4">
-            <div className="flex flex-wrap items-end gap-3">
-              <Input
-                label={t('wilaya.searchLabel')}
-                placeholder={t('wilaya.searchPlaceholder')}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                wrapperClassName="min-w-52 flex-1"
-              />
-              <div className="flex items-end gap-2">
+          <Card className="overflow-hidden p-0">
+            <div className="space-y-4 p-4 sm:p-5">
+              <div className="flex flex-wrap items-end gap-3">
                 <Input
-                  label={t('wilaya.bulkLabel')}
-                  placeholder={t('wilaya.bulkPlaceholder')}
-                  value={bulkValue}
-                  inputMode="decimal"
-                  dir="ltr"
-                  className="w-36 text-end font-mono tabular"
-                  onChange={(event) => setBulkValue(event.target.value)}
-                  error={bulkParsed === 'invalid' ? t('wilaya.invalidCost') : undefined}
+                  label={t('wilaya.searchLabel')}
+                  placeholder={t('wilaya.searchPlaceholder')}
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  wrapperClassName="min-w-52 flex-1"
                 />
-                <Button
-                  variant="secondary"
-                  onClick={applyBulk}
-                  disabled={bulkDisabled}
-                >
-                  {t('wilaya.bulkApply')}
-                </Button>
+                <div className="flex items-end gap-2">
+                  <Input
+                    label={t('wilaya.bulkLabel')}
+                    placeholder={t('wilaya.bulkPlaceholder')}
+                    value={bulkValue}
+                    inputMode="decimal"
+                    dir="ltr"
+                    className="w-36 text-end font-mono tabular"
+                    onChange={(event) => setBulkValue(event.target.value)}
+                    error={bulkParsed === 'invalid' ? t('wilaya.invalidCost') : undefined}
+                  />
+                  <Button variant="secondary" onClick={applyBulk} disabled={bulkDisabled}>
+                    {t('wilaya.bulkApply')}
+                  </Button>
+                </div>
               </div>
+              <p className="text-xs text-ink-muted">
+                {t('wilaya.configured', { count: configuredCount, total: WILAYAS.length })}
+              </p>
             </div>
-
-            <p className="text-xs text-ink-muted">
-              {t('wilaya.configured', { count: configuredCount, total: WILAYAS.length })}
-            </p>
-
             {filtered.length === 0 ? (
-              <EmptyState title={t('wilaya.emptySearch')} />
+              <div className="border-t border-line">
+                <EmptyState title={t('wilaya.emptySearch')} />
+              </div>
             ) : (
-              <div className="rounded-card border border-line">
+              <div className="border-t border-line">
                 <TableContainer>
                   <Table>
                     <TableHeader>
