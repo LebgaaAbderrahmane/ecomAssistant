@@ -5,7 +5,9 @@ import { Check, CreditCard, Sparkles, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   useBillingSummary,
+  useCancelBillingSubscription,
   useCreateBillingCheckout,
+  useReactivateBillingSubscription,
 } from '../../api/queries.js'
 import type { BillingSummary } from '../../api/types.js'
 import { formatCurrency, formatDate, formatNumber } from '../../lib/format.js'
@@ -16,6 +18,8 @@ import {
   Banner,
   Button,
   Card,
+  Dialog,
+  DialogContent,
   EmptyState,
   ErrorState,
   Skeleton,
@@ -38,6 +42,16 @@ function StatusBanner({ summary }: { summary: BillingSummary }) {
     )
   }
   if (subscription.status === 'active') {
+    if (subscription.cancelAtPeriodEnd) {
+      return (
+        <Banner tone="warning" title={t('status.cancelingTitle')}>
+          {t('status.cancelingDescription', {
+            plan: subscription.planName ?? '—',
+            date: formatDate(date, language),
+          })}
+        </Banner>
+      )
+    }
     return (
       <Banner tone="success" title={t('status.activeTitle')}>
         {t('status.activeDescription', {
@@ -92,8 +106,11 @@ export function Billing() {
   const checkoutResult = searchParams.get('checkout')
   const summaryQuery = useBillingSummary()
   const checkoutMutation = useCreateBillingCheckout()
+  const cancelMutation = useCancelBillingSubscription()
+  const reactivateMutation = useReactivateBillingSubscription()
   const [busyPlan, setBusyPlan] = useState<string | null>(null)
   const [checkoutError, setCheckoutError] = useState(false)
+  const [cancelOpen, setCancelOpen] = useState(false)
 
   useEffect(() => {
     if (checkoutResult) void summaryQuery.refetch()
@@ -111,6 +128,25 @@ export function Billing() {
       toast.error(t('plans.checkoutError'))
     } finally {
       setBusyPlan(null)
+    }
+  }
+
+  const handleCancel = async () => {
+    try {
+      await cancelMutation.mutateAsync()
+      setCancelOpen(false)
+      toast.success(t('lifecycle.cancelSuccess'))
+    } catch {
+      toast.error(t('lifecycle.actionError'))
+    }
+  }
+
+  const handleReactivate = async () => {
+    try {
+      await reactivateMutation.mutateAsync()
+      toast.success(t('lifecycle.reactivateSuccess'))
+    } catch {
+      toast.error(t('lifecycle.actionError'))
     }
   }
 
@@ -171,22 +207,72 @@ export function Billing() {
                     ['orders', summary.usage.orders],
                     ['conversations', summary.usage.conversations],
                     ['messages', summary.usage.messages],
-                  ].map(([key, value]) => (
-                    <div key={String(key)} className="rounded-card border border-line p-3">
-                      <dt className="text-xs text-ink-muted">{t(`usage.${key}`)}</dt>
-                      <dd className="mt-1 font-mono text-xl font-semibold tabular text-ink">
-                        {formatNumber(Number(value), language)}
-                      </dd>
-                    </div>
-                  ))}
+                  ].map(([key, value]) => {
+                    const limits = summary.usage.limits
+                    const limit =
+                      key === 'orders'
+                        ? limits?.ordersPerMonth
+                        : key === 'conversations'
+                          ? limits?.conversationsPerMonth
+                          : undefined
+                    return (
+                      <div key={String(key)} className="rounded-card border border-line p-3">
+                        <dt className="text-xs text-ink-muted">{t(`usage.${key}`)}</dt>
+                        <dd className="mt-1 font-mono text-xl font-semibold tabular text-ink">
+                          {formatNumber(Number(value), language)}
+                        </dd>
+                        {limit !== undefined && (
+                          <p className="mt-1 text-[11px] text-ink-muted">
+                            {limit === null
+                              ? t('usage.unlimited')
+                              : t('usage.limit', { limit: formatNumber(limit, language) })}
+                          </p>
+                        )}
+                      </div>
+                    )
+                  })}
                 </dl>
               </Card>
-              <Card className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="size-4 text-brand-600" aria-hidden />
-                  <h2 className="text-base font-semibold text-ink">{t('payment.title')}</h2>
+              <Card className="space-y-4">
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="size-4 text-brand-600" aria-hidden />
+                    <h2 className="text-base font-semibold text-ink">{t('payment.title')}</h2>
+                  </div>
+                  <p className="text-[13px] text-ink-muted">{t('payment.description')}</p>
                 </div>
-                <p className="text-[13px] text-ink-muted">{t('payment.description')}</p>
+                {subscription.status === 'active' && (
+                  <div className="space-y-2 border-t border-line pt-4">
+                    {subscription.cancelAtPeriodEnd ? (
+                      <>
+                        <p className="text-[13px] text-ink-muted">
+                          {t('lifecycle.cancelingNote', {
+                            date: formatDate(
+                              subscription.currentPeriodEnd ?? new Date(),
+                              language,
+                            ),
+                          })}
+                        </p>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={reactivateMutation.isPending}
+                          onClick={() => void handleReactivate()}
+                        >
+                          {t('lifecycle.reactivate')}
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCancelOpen(true)}
+                      >
+                        {t('lifecycle.cancel')}
+                      </Button>
+                    )}
+                  </div>
+                )}
               </Card>
             </div>
 
@@ -315,6 +401,35 @@ export function Billing() {
               )}
             </Card>
 
+            <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
+              <DialogContent
+                title={t('lifecycle.cancelTitle')}
+                description={t('lifecycle.cancelDescription', {
+                  plan: subscription.planName ?? '—',
+                  date: formatDate(
+                    subscription.currentPeriodEnd ?? new Date(),
+                    language,
+                  ),
+                })}
+              >
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    variant="secondary"
+                    onClick={() => setCancelOpen(false)}
+                    disabled={cancelMutation.isPending}
+                  >
+                    {t('lifecycle.keep')}
+                  </Button>
+                  <Button
+                    variant="danger"
+                    loading={cancelMutation.isPending}
+                    onClick={() => void handleCancel()}
+                  >
+                    {t('lifecycle.cancelConfirm')}
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
           </>
         ) : null}
       </div>

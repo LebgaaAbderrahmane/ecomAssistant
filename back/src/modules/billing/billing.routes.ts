@@ -11,5 +11,7 @@ router.post('/webhook', controller.webhook);
 router.get('/payment/success', controller.paymentSuccess);
 router.get('/payment/failure', controller.paymentFailure);
 router.post('/checkout', authenticate, validate(BillingSchema), controller.createCheckout);
+router.post('/cancel', authenticate, controller.cancel);
+router.post('/reactivate', authenticate, controller.reactivate);
 
 export default router;

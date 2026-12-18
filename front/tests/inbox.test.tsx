@@ -8,11 +8,15 @@ import type {
   ConversationDetail,
   ConversationSummary,
   InboxMessage,
+  QuickReply,
 } from '../src/api/types.js'
 
 const apiMock = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
+  patch: vi.fn(),
+  delete: vi.fn(),
+  upload: vi.fn(),
 }))
 
 const toastMock = vi.hoisted(() => ({
@@ -105,6 +109,7 @@ type State = {
   connected: boolean
   conversations: ConversationSummary[]
   details: Record<string, ConversationDetail>
+  quickReplies: QuickReply[]
 }
 
 function makeState(connected = true): State {
@@ -176,6 +181,14 @@ function makeState(connected = true): State {
       'conv-a': makeDetail(convA, messagesA),
       'conv-b': makeDetail(convB, messagesB),
     },
+    quickReplies: [
+      {
+        id: 'q1',
+        text: 'Merci pour votre message!',
+        createdAt: '2026-12-18T09:00:00.000Z',
+        updatedAt: '2026-12-18T09:00:00.000Z',
+      },
+    ],
   }
 }
 
@@ -187,6 +200,9 @@ function wireApi(state: State) {
         phoneNumber: '+213555000000',
         hasSession: true,
       }
+    }
+    if (path === '/conversations/quick-replies') {
+      return state.quickReplies
     }
     if (path.startsWith('/conversations?')) {
       return {
@@ -204,6 +220,16 @@ function wireApi(state: State) {
   })
 
   apiMock.post.mockImplementation(async (path: string, body?: unknown) => {
+    if (path === '/conversations/quick-replies') {
+      const reply: QuickReply = {
+        id: `q-${state.quickReplies.length + 1}`,
+        text: (body as { text: string }).text,
+        createdAt: '2026-12-18T09:01:00.000Z',
+        updatedAt: '2026-12-18T09:01:00.000Z',
+      }
+      state.quickReplies.push(reply)
+      return reply
+    }
     const readMatch = path.match(/^\/conversations\/([^/]+)\/(read|unread|takeover|handback)$/)
     if (readMatch) {
       const [, id, action] = readMatch
@@ -253,6 +279,23 @@ function wireApi(state: State) {
     }
     throw new Error(`Unexpected POST ${path}`)
   })
+
+  apiMock.patch.mockImplementation(async (path: string, body?: unknown) => {
+    const match = path.match(/^\/conversations\/quick-replies\/([^/]+)$/)
+    if (!match) throw new Error(`Unexpected PATCH ${path}`)
+    const reply = state.quickReplies.find((item) => item.id === match[1])
+    if (!reply) throw new Error('Quick reply not found')
+    reply.text = (body as { text: string }).text
+    reply.updatedAt = '2026-12-18T09:02:00.000Z'
+    return reply
+  })
+
+  apiMock.delete.mockImplementation(async (path: string) => {
+    const match = path.match(/^\/conversations\/quick-replies\/([^/]+)$/)
+    if (!match) throw new Error(`Unexpected DELETE ${path}`)
+    state.quickReplies = state.quickReplies.filter((item) => item.id !== match[1])
+    return { id: match[1] }
+  })
 }
 
 function renderInbox(initialEntry = '/dashboard/inbox') {
@@ -270,9 +313,14 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   apiMock.get.mockReset()
   apiMock.post.mockReset()
+  apiMock.patch.mockReset()
+  apiMock.delete.mockReset()
+  apiMock.upload.mockReset()
   toastMock.success.mockReset()
   toastMock.error.mockReset()
   Element.prototype.scrollIntoView = vi.fn()
+  Object.defineProperty(URL, 'createObjectURL', { value: vi.fn(() => 'blob:preview'), configurable: true })
+  Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true })
 })
 
 describe('Inbox', () => {
@@ -353,5 +401,85 @@ describe('Inbox', () => {
     expect(screen.getByLabelText('Write a message...')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Hand back to AI' })).toBeInTheDocument()
+  })
+})
+
+describe('Inbox attachments and quick replies', () => {
+  it('uploads an image with an optional caption', async () => {
+    const state = makeState(true)
+    wireApi(state)
+    apiMock.upload.mockResolvedValue({
+      message: makeMessage({
+        id: 'm-img',
+        conversationId: 'conv-b',
+        content: 'Voici la photo',
+        text: 'Voici la photo',
+        contentType: 'image',
+        messageType: 'image',
+        mediaUrl: '/uploads/media/out.png',
+        mimeType: 'image/png',
+        sender: 'MERCHANT',
+        role: 'agent',
+        direction: 'OUT',
+        deliveryStatus: 'sent',
+      }),
+    })
+    const { container } = renderInbox('/dashboard/inbox?conversation=conv-b')
+    await screen.findByText('Votre commande arrive')
+
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'photo.png', {
+      type: 'image/png',
+    })
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [file] } })
+    expect(await screen.findByText('photo.png')).toBeInTheDocument()
+    expect(screen.getByAltText('Image preview')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Write a message...'), {
+      target: { value: 'Voici la photo' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() =>
+      expect(apiMock.upload).toHaveBeenCalledWith(
+        '/conversations/conv-b/messages/image',
+        file,
+        { 'X-Caption': encodeURIComponent('Voici la photo') },
+      ),
+    )
+  })
+
+  it('lists, adds, edits and deletes persisted quick replies', async () => {
+    const state = makeState(true)
+    wireApi(state)
+    renderInbox('/dashboard/inbox?conversation=conv-b')
+
+    expect(await screen.findByRole('button', { name: 'Merci pour votre message!' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Manage' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Quick replies')).toBeInTheDocument()
+
+    fireEvent.change(within(dialog).getByLabelText('New quick reply'), {
+      target: { value: 'Nouvelle réponse' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
+    await waitFor(() =>
+      expect(apiMock.post).toHaveBeenCalledWith('/conversations/quick-replies', {
+        text: 'Nouvelle réponse',
+      }),
+    )
+
+    const editInput = within(dialog).getAllByLabelText('Quick reply text')[0]
+    fireEvent.change(editInput, { target: { value: 'Réponse modifiée' } })
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Save' })[0])
+    await waitFor(() =>
+      expect(apiMock.patch).toHaveBeenCalledWith('/conversations/quick-replies/q1', {
+        text: 'Réponse modifiée',
+      }),
+    )
+
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Delete' })[0])
+    await waitFor(() =>
+      expect(apiMock.delete).toHaveBeenCalledWith('/conversations/quick-replies/q1'),
+    )
   })
 })

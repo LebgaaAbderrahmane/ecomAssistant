@@ -65,9 +65,12 @@
     "disconnected": "واتساب غير متصل. أعد ربطه من الإعدادات للرد.",
     "takeOverFirst": "تولَّ المحادثة للرد.",
     "quickRepliesLabel": "ردود سريعة",
-    "quickThanks": "شكراً على رسالتك!",
-    "quickChecking": "سأتحقق من ذلك وأعود إليك.",
-    "quickOrder": "سأرسل لك تفاصيل طلبك."
+    "attachImage": "إرفاق صورة",
+    "removeImage": "إزالة الصورة",
+    "imagePreviewAlt": "معاينة الصورة",
+    "imageCaptionPlaceholder": "أضف تعليقاً (اختياري)...",
+    "imageInvalidType": "اختر صورة JPEG أو PNG أو WebP أو GIF.",
+    "imageTooLarge": "تتجاوز الصورة 5 ميغابايت."
   },
   "context": {
     "title": "السياق",
@@ -100,5 +103,21 @@
     "sendError": "تعذر إرسال الرسالة",
     "retryError": "تعذرت إعادة محاولة إرسال الرسالة",
     "markedUnread": "تم تحديد المحادثة كغير مقروءة"
+  },
+  "quickReplies": {
+    "manage": "إدارة",
+    "title": "ردود سريعة",
+    "description": "أضف ردودك السريعة أو عدّلها أو احذفها.",
+    "editLabel": "نص الرد السريع",
+    "save": "حفظ",
+    "delete": "حذف",
+    "addLabel": "رد سريع جديد",
+    "addPlaceholder": "اكتب رداً سريعاً...",
+    "add": "إضافة",
+    "empty": "لا توجد ردود سريعة بعد.",
+    "saved": "تم حفظ الرد السريع",
+    "added": "تمت إضافة الرد السريع",
+    "deleted": "تم حذف الرد السريع",
+    "error": "تعذر تحديث الردود السريعة."
   }
 }

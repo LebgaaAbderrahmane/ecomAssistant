@@ -1,4 +1,4 @@
-import { PLAN_KEYS, type PlanKey } from '../../config/plans'
+import { PLANS, PLAN_KEYS, type PlanKey, type PlanLimits } from '../../config/plans'
 
 export type BillingStatus = 'trialing' | 'active' | 'past_due' | 'expired' | 'canceled'
 export const TRIAL_DAYS = 14
@@ -19,15 +19,95 @@ export function effectiveSubscriptionStatus(
     status: string
     trialEndsAt: Date
     currentPeriodEnd?: Date | null
+    cancelAtPeriodEnd?: boolean
   },
   now: Date = new Date(),
 ): BillingStatus {
   const status = subscription.status as BillingStatus
   if (status === 'trialing' && now >= subscription.trialEndsAt) return 'expired'
   if (status === 'active' && subscription.currentPeriodEnd && now >= subscription.currentPeriodEnd) {
-    return 'past_due'
+    return subscription.cancelAtPeriodEnd ? 'canceled' : 'past_due'
   }
   return status
+}
+
+export interface BillingPeriod {
+  periodStart: Date
+  displayPeriodEnd: Date
+  countRangeEnd: Date
+}
+
+export function billingPeriodFor(
+  subscription: {
+    trialEndsAt: Date
+    currentPeriodStart?: Date | null
+    currentPeriodEnd?: Date | null
+  },
+  status: BillingStatus,
+  now: Date = new Date(),
+): BillingPeriod {
+  const trialStart = addDays(subscription.trialEndsAt, -TRIAL_DAYS)
+  if (status === 'trialing') {
+    return {
+      periodStart: trialStart,
+      displayPeriodEnd: subscription.trialEndsAt,
+      countRangeEnd: subscription.trialEndsAt < now ? subscription.trialEndsAt : now,
+    }
+  }
+  const periodStart = subscription.currentPeriodStart ?? trialStart
+  const displayPeriodEnd = subscription.currentPeriodEnd ?? now
+  return {
+    periodStart,
+    displayPeriodEnd,
+    countRangeEnd: displayPeriodEnd < now ? displayPeriodEnd : now,
+  }
+}
+
+export type BillingUsageKind = 'orders' | 'conversations'
+
+export type UsageLimitDecision =
+  | { allowed: true; limit: number | null }
+  | {
+      allowed: false
+      status: number
+      code: 'SUBSCRIPTION_INACTIVE' | 'PLAN_LIMIT_REACHED'
+      message: string
+      limit?: number
+    }
+
+export function planLimitsFor(status: BillingStatus, planKey?: string | null): PlanLimits | null {
+  if (status === 'trialing') return PLANS.base.limits
+  if (status === 'active' && planKey && planKey in PLANS) return PLANS[planKey as PlanKey].limits
+  return null
+}
+
+export function evaluateUsageLimit(input: {
+  status: BillingStatus
+  planKey?: string | null
+  kind: BillingUsageKind
+  used: number
+}): UsageLimitDecision {
+  if (input.status !== 'trialing' && input.status !== 'active') {
+    return {
+      allowed: false,
+      status: 402,
+      code: 'SUBSCRIPTION_INACTIVE',
+      message: `Your subscription is ${input.status}. Choose a plan in Billing to continue.`,
+    }
+  }
+  const limits = planLimitsFor(input.status, input.planKey) ?? PLANS.base.limits
+  const limit = input.kind === 'orders' ? limits.ordersPerMonth : limits.conversationsPerMonth
+  if (limit === null) return { allowed: true, limit }
+  if (input.used >= limit) {
+    return {
+      allowed: false,
+      status: 402,
+      code: 'PLAN_LIMIT_REACHED',
+      message: `Your plan allows ${limit} ${input.kind} per month. Upgrade in Billing to continue.`,
+      limit,
+    }
+  }
+  return { allowed: true, limit }
 }
 
 export interface ParsedChargilyEvent {

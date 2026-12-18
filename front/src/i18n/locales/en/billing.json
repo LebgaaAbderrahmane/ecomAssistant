@@ -12,7 +12,9 @@
     "expiredTitle": "Trial expired",
     "expiredDescription": "Your free trial has ended. Choose a plan to keep using EcomAssistant.",
     "canceledTitle": "Subscription canceled",
-    "canceledDescription": "Your subscription is canceled. You can choose a new plan at any time."
+    "canceledDescription": "Your subscription is canceled. You can choose a new plan at any time.",
+    "cancelingTitle": "Subscription ending",
+    "cancelingDescription": "Your {{plan}} plan stays active until {{date}}. You can reactivate it before then."
   },
   "pendingTitle": "Payment pending",
   "pendingDescription": "A payment checkout for the {{plan}} plan is awaiting confirmation.",
@@ -27,7 +29,9 @@
     "period": "Period: {{start}} — {{end}}",
     "orders": "Orders",
     "conversations": "Conversations",
-    "messages": "Messages"
+    "messages": "Messages",
+    "limit": "of {{limit}}",
+    "unlimited": "Unlimited"
   },
   "plans": {
     "title": "Choose a plan",
@@ -90,5 +94,17 @@
     "expiredTitle": "Trial expired",
     "expiredDescription": "Choose a plan to keep using EcomAssistant.",
     "action": "View billing"
+  },
+  "lifecycle": {
+    "cancel": "Cancel subscription",
+    "cancelingNote": "Cancellation scheduled for {{date}}. You can reactivate before then.",
+    "reactivate": "Reactivate subscription",
+    "cancelTitle": "Cancel your subscription?",
+    "cancelDescription": "Your {{plan}} plan stays active until {{date}}. You can reactivate it before then.",
+    "keep": "Keep subscription",
+    "cancelConfirm": "Confirm cancellation",
+    "cancelSuccess": "Cancellation scheduled",
+    "reactivateSuccess": "Subscription reactivated",
+    "actionError": "Could not update the subscription."
   }
 }

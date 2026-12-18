@@ -293,6 +293,7 @@ export interface BillingSummary {
     trialDaysLeft: number
     currentPeriodStart: string | null
     currentPeriodEnd: string | null
+    cancelAtPeriodEnd: boolean
   }
   usage: {
     periodStart: string
@@ -300,6 +301,10 @@ export interface BillingSummary {
     orders: number
     conversations: number
     messages: number
+    limits: {
+      ordersPerMonth: number | null
+      conversationsPerMonth: number | null
+    } | null
   }
   invoices: Array<{
     id: string
@@ -312,4 +317,11 @@ export interface BillingSummary {
     issuedAt: string
     paidAt: string | null
   }>
+}
+
+export interface QuickReply {
+  id: string
+  text: string
+  createdAt: string
+  updatedAt: string
 }

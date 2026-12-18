@@ -4,34 +4,16 @@ import { config } from "../../config";
 import { PLANS, PLAN_KEYS, type PlanKey } from "../../config/plans";
 import { chargilyClient } from "./chargily.client";
 import {
-  addDays,
   addMonths,
+  billingPeriodFor,
   effectiveSubscriptionStatus,
   parseChargilyWebhook,
-  TRIAL_DAYS,
+  planLimitsFor,
   type ParsedChargilyEvent,
 } from "./billing.helpers";
+import { ensureSubscription } from "./billing.quota";
 
 const CHECKOUT_LOCALE = "ar";
-
-async function ensureSubscription(merchantId: string) {
-  const existing = await prisma.subscription.findUnique({ where: { merchantId } });
-  if (existing) return existing;
-  const merchant = await prisma.merchant.findUnique({
-    where: { id: merchantId },
-    select: { createdAt: true },
-  });
-  if (!merchant) throw Object.assign(new Error("Merchant not found"), { status: 404 });
-  return prisma.subscription.upsert({
-    where: { merchantId },
-    update: {},
-    create: {
-      merchantId,
-      status: "trialing",
-      trialEndsAt: addDays(merchant.createdAt, TRIAL_DAYS),
-    },
-  });
-}
 
 export const billingService = {
   ensureSubscription,
@@ -47,18 +29,10 @@ export const billingService = {
       });
     }
 
-    const trialStart = addDays(subscription.trialEndsAt, -TRIAL_DAYS);
-    const periodStart =
-      effectiveStatus === "trialing"
-        ? trialStart
-        : subscription.currentPeriodStart ?? trialStart;
-    const rawPeriodEnd =
-      effectiveStatus === "trialing"
-        ? subscription.trialEndsAt
-        : subscription.currentPeriodEnd ?? now;
-    const periodEnd = rawPeriodEnd < now ? rawPeriodEnd : now;
-    const range = { gte: periodStart, lte: periodEnd };
-    const displayPeriodEnd = rawPeriodEnd;
+    const period = billingPeriodFor(subscription, effectiveStatus, now);
+    const periodStart = period.periodStart;
+    const range = { gte: periodStart, lte: period.countRangeEnd };
+    const displayPeriodEnd = period.displayPeriodEnd;
 
     const [orders, conversations, messages, invoices] = await Promise.all([
       prisma.order.count({ where: { merchantId, createdAt: range } }),
@@ -100,6 +74,7 @@ export const billingService = {
         trialDaysLeft,
         currentPeriodStart: subscription.currentPeriodStart?.toISOString() ?? null,
         currentPeriodEnd: subscription.currentPeriodEnd?.toISOString() ?? null,
+        cancelAtPeriodEnd: subscription.cancelAtPeriodEnd ?? false,
       },
       usage: {
         periodStart: periodStart.toISOString(),
@@ -107,6 +82,7 @@ export const billingService = {
         orders,
         conversations,
         messages,
+        limits: planLimitsFor(effectiveStatus, planKey),
       },
       invoices: invoices.map((invoice) => ({
         id: invoice.id,
@@ -170,6 +146,56 @@ export const billingService = {
     }
   },
 
+  cancelSubscription: async (merchantId: string) => {
+    const now = new Date();
+    let subscription = await ensureSubscription(merchantId);
+    const status = effectiveSubscriptionStatus(subscription, now);
+    if (status !== subscription.status) {
+      subscription = await prisma.subscription.update({
+        where: { merchantId },
+        data: { status },
+      });
+    }
+    if (status !== "active") {
+      throw Object.assign(new Error("Only an active subscription can be canceled"), {
+        status: 409,
+        code: "NOT_ACTIVE",
+      });
+    }
+    if (!subscription.cancelAtPeriodEnd) {
+      await prisma.subscription.update({
+        where: { merchantId },
+        data: { cancelAtPeriodEnd: true },
+      });
+    }
+    return billingService.getSummary(merchantId);
+  },
+
+  reactivateSubscription: async (merchantId: string) => {
+    const now = new Date();
+    let subscription = await ensureSubscription(merchantId);
+    const status = effectiveSubscriptionStatus(subscription, now);
+    if (status !== subscription.status) {
+      subscription = await prisma.subscription.update({
+        where: { merchantId },
+        data: { status },
+      });
+    }
+    if (status !== "active") {
+      throw Object.assign(new Error("Choose a plan to reactivate your subscription"), {
+        status: 409,
+        code: "NOT_ACTIVE",
+      });
+    }
+    if (subscription.cancelAtPeriodEnd) {
+      await prisma.subscription.update({
+        where: { merchantId },
+        data: { cancelAtPeriodEnd: false },
+      });
+    }
+    return billingService.getSummary(merchantId);
+  },
+
   handleWebhookEvent: async (event: ParsedChargilyEvent) => {
     const now = new Date();
     const planConfig = PLANS[event.plan];
@@ -185,6 +211,7 @@ export const billingService = {
           providerCheckoutId: event.checkoutId,
           currentPeriodStart: now,
           currentPeriodEnd: addMonths(now, 1),
+          cancelAtPeriodEnd: false,
         },
       });
       const existing = await prisma.invoice.findFirst({

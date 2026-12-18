@@ -126,6 +126,24 @@ export const openwaService = {
     );
   },
 
+  sendImage: async (
+    sessionId: string,
+    to: string,
+    media: { base64: string; mimetype: string; filename?: string; caption?: string },
+  ): Promise<SendResult> => {
+    return request<SendResult>(
+      "POST",
+      `/sessions/${sessionId}/messages/send-image`,
+      {
+        chatId: addSuffix(to),
+        base64: media.base64,
+        mimetype: media.mimetype,
+        ...(media.filename ? { filename: media.filename } : {}),
+        ...(media.caption ? { caption: media.caption } : {}),
+      },
+    );
+  },
+
   sendChatState: async (
     sessionId: string,
     to: string,

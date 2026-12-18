@@ -12,7 +12,9 @@
     "expiredTitle": "انتهت التجربة",
     "expiredDescription": "انتهت تجربتك المجانية. اختر خطة لمواصلة استخدام EcomAssistant.",
     "canceledTitle": "اشتراك ملغى",
-    "canceledDescription": "تم إلغاء اشتراكك. يمكنك اختيار خطة جديدة في أي وقت."
+    "canceledDescription": "تم إلغاء اشتراكك. يمكنك اختيار خطة جديدة في أي وقت.",
+    "cancelingTitle": "انتهاء الاشتراك",
+    "cancelingDescription": "تبقى خطة {{plan}} نشطة حتى {{date}}. يمكنك إعادة تفعيلها قبل ذلك."
   },
   "pendingTitle": "الدفع قيد الانتظار",
   "pendingDescription": "عملية دفع خطة {{plan}} بانتظار التأكيد.",
@@ -27,7 +29,9 @@
     "period": "الفترة: {{start}} — {{end}}",
     "orders": "الطلبات",
     "conversations": "المحادثات",
-    "messages": "الرسائل"
+    "messages": "الرسائل",
+    "limit": "من أصل {{limit}}",
+    "unlimited": "غير محدود"
   },
   "plans": {
     "title": "اختر خطة",
@@ -90,5 +94,17 @@
     "expiredTitle": "انتهت التجربة",
     "expiredDescription": "اختر خطة لمواصلة استخدام EcomAssistant.",
     "action": "عرض الفوترة"
+  },
+  "lifecycle": {
+    "cancel": "إلغاء الاشتراك",
+    "cancelingNote": "تمت جدولة الإلغاء في {{date}}. يمكنك إعادة التفعيل قبل ذلك.",
+    "reactivate": "إعادة تفعيل الاشتراك",
+    "cancelTitle": "إلغاء اشتراكك؟",
+    "cancelDescription": "تظل خطة {{plan}} نشطة حتى {{date}}. يمكنك إعادة تفعيلها قبل ذلك.",
+    "keep": "الإبقاء على الاشتراك",
+    "cancelConfirm": "تأكيد الإلغاء",
+    "cancelSuccess": "تمت جدولة الإلغاء",
+    "reactivateSuccess": "تمت إعادة تفعيل الاشتراك",
+    "actionError": "تعذر تحديث الاشتراك."
   }
 }

@@ -66,6 +66,7 @@ function makeSummary(overrides: Partial<BillingSummary> = {}): BillingSummary {
       trialDaysLeft: 7,
       currentPeriodStart: null,
       currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
     },
     usage: {
       periodStart: '2026-12-11T10:00:00.000Z',
@@ -73,6 +74,7 @@ function makeSummary(overrides: Partial<BillingSummary> = {}): BillingSummary {
       orders: 42,
       conversations: 18,
       messages: 230,
+      limits: { ordersPerMonth: 300, conversationsPerMonth: 1000 },
     },
     invoices: [],
     ...overrides,
@@ -112,6 +114,7 @@ describe('Billing page', () => {
     expect(screen.getByText('Up to 1,500 orders / month')).toBeInTheDocument()
     expect(screen.getAllByText('Shared Inbox and human takeover').length).toBeGreaterThan(0)
     expect(screen.getByText('Unlimited orders')).toBeInTheDocument()
+    expect(screen.getByText('of 300')).toBeInTheDocument()
 
     const maxCard = screen.getByText('Max').closest('.rounded-card') as HTMLElement
     fireEvent.click(within(maxCard).getByRole('button', { name: 'Choose this plan' }))
@@ -133,6 +136,7 @@ describe('Billing page', () => {
           trialDaysLeft: 0,
           currentPeriodStart: '2026-12-18T10:00:00.000Z',
           currentPeriodEnd: '2027-01-18T10:00:00.000Z',
+          cancelAtPeriodEnd: false,
         },
         invoices: [
           {
@@ -170,6 +174,7 @@ describe('Billing page', () => {
           trialDaysLeft: 0,
           currentPeriodStart: '2026-11-18T10:00:00.000Z',
           currentPeriodEnd: '2026-12-18T10:00:00.000Z',
+          cancelAtPeriodEnd: false,
         },
       }),
     )
@@ -180,5 +185,58 @@ describe('Billing page', () => {
       'href',
       '/dashboard/billing',
     )
+  })
+})
+
+describe('Billing lifecycle actions', () => {
+  it('confirms cancellation and reacts to a cancellation-scheduled subscription', async () => {
+    apiMock.get.mockResolvedValue(
+      makeSummary({
+        subscription: {
+          status: 'active',
+          planKey: 'max',
+          planName: 'Max',
+          pendingPlanKey: null,
+          trialEndsAt: '2026-12-25T10:00:00.000Z',
+          trialDaysLeft: 0,
+          currentPeriodStart: '2026-12-18T10:00:00.000Z',
+          currentPeriodEnd: '2027-01-18T10:00:00.000Z',
+          cancelAtPeriodEnd: false,
+        },
+      }),
+    )
+    renderWithQuery(<Billing />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel subscription' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Cancel your subscription?')).toBeInTheDocument()
+    expect(within(dialog).getByText(/stays active until/)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm cancellation' }))
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/billing/cancel', {}))
+    expect(toastMock.success).toHaveBeenCalledWith('Cancellation scheduled')
+  })
+
+  it('reactivates a subscription scheduled to cancel', async () => {
+    apiMock.get.mockResolvedValue(
+      makeSummary({
+        subscription: {
+          status: 'active',
+          planKey: 'max',
+          planName: 'Max',
+          pendingPlanKey: null,
+          trialEndsAt: '2026-12-25T10:00:00.000Z',
+          trialDaysLeft: 0,
+          currentPeriodStart: '2026-12-18T10:00:00.000Z',
+          currentPeriodEnd: '2027-01-18T10:00:00.000Z',
+          cancelAtPeriodEnd: true,
+        },
+      }),
+    )
+    renderWithQuery(<Billing />)
+    expect(await screen.findByText('Subscription ending')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reactivate subscription' }))
+    await waitFor(() =>
+      expect(apiMock.post).toHaveBeenCalledWith('/billing/reactivate', {}),
+    )
+    expect(toastMock.success).toHaveBeenCalledWith('Subscription reactivated')
   })
 })

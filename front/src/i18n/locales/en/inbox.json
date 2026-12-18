@@ -65,9 +65,12 @@
     "disconnected": "WhatsApp is disconnected. Reconnect it in settings to reply.",
     "takeOverFirst": "Take over the conversation to reply.",
     "quickRepliesLabel": "Quick replies",
-    "quickThanks": "Thank you for your message!",
-    "quickChecking": "Let me check that and get back to you.",
-    "quickOrder": "I'll send you your order details."
+    "attachImage": "Attach image",
+    "removeImage": "Remove image",
+    "imagePreviewAlt": "Image preview",
+    "imageCaptionPlaceholder": "Add a caption (optional)...",
+    "imageInvalidType": "Choose a JPEG, PNG, WebP or GIF image.",
+    "imageTooLarge": "The image exceeds 5 MB."
   },
   "context": {
     "title": "Context",
@@ -100,5 +103,21 @@
     "sendError": "Could not send the message",
     "retryError": "Could not retry the message",
     "markedUnread": "Conversation marked as unread"
+  },
+  "quickReplies": {
+    "manage": "Manage",
+    "title": "Quick replies",
+    "description": "Add, edit or delete your quick replies.",
+    "editLabel": "Quick reply text",
+    "save": "Save",
+    "delete": "Delete",
+    "addLabel": "New quick reply",
+    "addPlaceholder": "Write a quick reply...",
+    "add": "Add",
+    "empty": "No quick replies yet.",
+    "saved": "Quick reply saved",
+    "added": "Quick reply added",
+    "deleted": "Quick reply deleted",
+    "error": "Could not update quick replies."
   }
 }
