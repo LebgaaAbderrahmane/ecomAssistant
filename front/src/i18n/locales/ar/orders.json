@@ -1,17 +1,6 @@
 {
   "title": "الطلبات",
   "subtitle": "{{count}} طلب(ات)",
-  "views": {
-    "label": "العروض",
-    "all": "الكل",
-    "needs_action": "بحاجة إلى إجراء",
-    "pending": "بانتظار التأكيد",
-    "confirmed": "مؤكدة",
-    "shipped": "تم شحنها",
-    "delivered": "تم توصيلها",
-    "failed": "فاشلة / ملغاة",
-    "no_answer": "بدون رد"
-  },
   "filters": {
     "searchLabel": "البحث في الطلبات",
     "searchPlaceholder": "العميل، الهاتف، المنتج...",
@@ -64,8 +53,6 @@
     "clearSelection": "إلغاء التحديد",
     "selectAll": "تحديد الكل",
     "selectOrder": "تحديد الطلب {{order}}",
-    "densityComfortable": "كثافة مريحة",
-    "densityCompact": "كثافة مضغوطة",
     "columns": "الأعمدة الظاهرة"
   },
   "table": {

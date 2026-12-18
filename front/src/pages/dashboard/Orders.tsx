@@ -3,7 +3,6 @@ import type { MouseEvent as ReactMouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import {
-  AlignJustify,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -19,7 +18,6 @@ import {
   Pause,
   Play,
   RefreshCw,
-  Rows3,
   Search,
   Truck,
   X,
@@ -63,9 +61,6 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  Tabs,
-  TabsList,
-  TabsTrigger,
 } from '../../components/primitives/index.js'
 import {
   useBulkOrderHold,
@@ -82,30 +77,6 @@ import {
   formatPhone,
   formatRelativeTime,
 } from '../../lib/format.js'
-
-const ORDER_VIEWS = [
-  'all',
-  'needs_action',
-  'pending',
-  'confirmed',
-  'shipped',
-  'delivered',
-  'failed',
-  'no_answer',
-] as const
-
-type OrderView = (typeof ORDER_VIEWS)[number]
-
-const VIEW_PARAMS: Record<OrderView, { status?: string; noAnswer?: boolean }> = {
-  all: {},
-  needs_action: { status: 'PENDING,PROCESSING' },
-  pending: { status: 'PENDING' },
-  confirmed: { status: 'CONFIRMED' },
-  shipped: { status: 'SHIPPED' },
-  delivered: { status: 'DELIVERED' },
-  failed: { status: 'CANCELLED' },
-  no_answer: { noAnswer: true },
-}
 
 const STATUS_OPTIONS: OrderStatus[] = [
   'PENDING',
@@ -179,11 +150,6 @@ const SORT_KEYS: SortKey[] = [
   'createdAt',
 ]
 
-function parseViewParam(raw: string | null): OrderView | null {
-  if (raw && (ORDER_VIEWS as readonly string[]).includes(raw)) return raw as OrderView
-  return null
-}
-
 function parseStatuses(raw: string | null): OrderStatus[] {
   if (!raw) return []
   return raw
@@ -193,46 +159,10 @@ function parseStatuses(raw: string | null): OrderStatus[] {
     )
 }
 
-function deriveView(searchParams: URLSearchParams): OrderView {
-  const explicit = parseViewParam(searchParams.get('view'))
-  if (explicit) return explicit
-  if (searchParams.get('noAnswer') === 'true') return 'no_answer'
-  const statuses = parseStatuses(searchParams.get('status'))
-  if (statuses.length === 1) {
-    switch (statuses[0]) {
-      case 'PENDING':
-        return 'pending'
-      case 'CONFIRMED':
-        return 'confirmed'
-      case 'SHIPPED':
-        return 'shipped'
-      case 'DELIVERED':
-        return 'delivered'
-      case 'CANCELLED':
-        return 'failed'
-      default:
-        break
-    }
-  }
-  if (
-    statuses.length === 2 &&
-    statuses.includes('PENDING') &&
-    statuses.includes('PROCESSING')
-  ) {
-    return 'needs_action'
-  }
-  return 'all'
-}
-
 function effectiveFilters(searchParams: URLSearchParams): {
   status?: string
   noAnswer: boolean
 } {
-  const explicit = parseViewParam(searchParams.get('view'))
-  if (explicit) {
-    const preset = VIEW_PARAMS[explicit]
-    return { status: preset.status, noAnswer: preset.noAnswer ?? false }
-  }
   const statuses = parseStatuses(searchParams.get('status'))
   return {
     status: statuses.length > 0 ? statuses.join(',') : undefined,
@@ -315,7 +245,6 @@ export function Orders() {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const search = searchParams.get('search') ?? ''
-  const activeView = deriveView(searchParams)
   const filters = effectiveFilters(searchParams)
   const dateRangeParam = searchParams.get('dateRange')
   const dateRange =
@@ -326,7 +255,6 @@ export function Orders() {
   const cursorStack = useMemo(() => parseCursorStack(searchParams.get('cursor')), [searchParams])
   const currentCursor = cursorStack.length > 0 ? cursorStack[cursorStack.length - 1] : undefined
   const { sort, dir } = parseSort(searchParams.get('sort'), searchParams.get('dir'))
-  const density = searchParams.get('density') === 'compact' ? 'compact' : 'comfortable'
   const visibleColumns = useMemo(() => parseColumns(searchParams.get('columns')), [searchParams])
   const selectedStatuses = useMemo(
     () => parseStatuses(searchParams.get('status')),
@@ -551,27 +479,9 @@ export function Orders() {
     openOrder(id)
   }
 
-  const applyView = (view: string) => {
-    const nextView = view as OrderView
-    mutateParams(
-      (next) => {
-        next.delete('view')
-        next.delete('status')
-        next.delete('noAnswer')
-        if (nextView !== 'all') next.set('view', nextView)
-        const preset = VIEW_PARAMS[nextView]
-        if (preset.status) next.set('status', preset.status)
-        if (preset.noAnswer) next.set('noAnswer', 'true')
-      },
-      { resetCursor: true },
-    )
-  }
-
   const toggleStatus = (status: OrderStatus, checked: boolean) => {
     mutateParams(
       (next) => {
-        next.delete('view')
-        next.delete('noAnswer')
         const current = parseStatuses(next.get('status'))
         const updated = checked
           ? Array.from(new Set([...current, status]))
@@ -583,10 +493,19 @@ export function Orders() {
     )
   }
 
+  const toggleNoAnswer = (checked: boolean) => {
+    mutateParams(
+      (next) => {
+        if (checked) next.set('noAnswer', 'true')
+        else next.delete('noAnswer')
+      },
+      { resetCursor: true },
+    )
+  }
+
   const clearFilters = () => {
     mutateParams(
       (next) => {
-        next.delete('view')
         next.delete('status')
         next.delete('noAnswer')
         next.delete('search')
@@ -618,16 +537,6 @@ export function Orders() {
         next.set('dir', sortKey === 'createdAt' ? 'desc' : 'asc')
       }
     })
-  }
-
-  const toggleDensity = () => {
-    mutateParams(
-      (next) => {
-        if (density === 'compact') next.delete('density')
-        else next.set('density', 'compact')
-      },
-      { replace: true },
-    )
   }
 
   const toggleColumn = (column: ColumnKey, checked: boolean) => {
@@ -799,11 +708,7 @@ export function Orders() {
   }
 
   const hasActiveFilters = Boolean(
-    filters.status ||
-      filters.noAnswer ||
-      search.trim() ||
-      dateRange ||
-      activeView !== 'all',
+    filters.status || filters.noAnswer || search.trim() || dateRange,
   )
 
   const isNoAnswerOrder = (order: Order) =>
@@ -831,8 +736,7 @@ export function Orders() {
     return <StatusBadge status={paused ? 'paused' : 'active'} label={label} />
   }
 
-  const rowPadding = density === 'compact' ? 'py-1.5' : 'py-2.5'
-  const cellClass = cn('px-2 align-middle text-[13px]', rowPadding)
+  const cellClass = 'px-2 py-2.5 align-middle text-[13px]'
 
   const renderTableCell = (order: Order, column: ColumnKey) => {
     switch (column) {
@@ -1097,16 +1001,6 @@ export function Orders() {
       }
     >
       <div className="space-y-3">
-        <Tabs value={activeView} onValueChange={applyView}>
-          <TabsList className="w-full justify-start sm:w-auto">
-            {ORDER_VIEWS.map((view) => (
-              <TabsTrigger key={view} value={view}>
-                {t(`views.${view}`)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-
         <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
           <div className="relative w-full lg:max-w-xs">
             <Search
@@ -1157,6 +1051,14 @@ export function Orders() {
                       />
                     </div>
                   ))}
+                </div>
+                <div className="my-1 h-px bg-line" />
+                <div className="px-1 py-1">
+                  <Checkbox
+                    checked={filters.noAnswer}
+                    onCheckedChange={(checked) => toggleNoAnswer(Boolean(checked))}
+                    label={t('filters.noAnswer')}
+                  />
                 </div>
               </PopoverContent>
             </Popover>
@@ -1213,27 +1115,6 @@ export function Orders() {
                 </div>
               </PopoverContent>
             </Popover>
-            <IconButton
-              variant="secondary"
-              size="icon"
-              aria-label={
-                density === 'compact'
-                  ? t('actions.densityComfortable')
-                  : t('actions.densityCompact')
-              }
-              title={
-                density === 'compact'
-                  ? t('actions.densityComfortable')
-                  : t('actions.densityCompact')
-              }
-              onClick={toggleDensity}
-            >
-              {density === 'compact' ? (
-                <Rows3 className="size-4" aria-hidden />
-              ) : (
-                <AlignJustify className="size-4" aria-hidden />
-              )}
-            </IconButton>
           </div>
         </div>
       </div>

@@ -1,17 +1,6 @@
 {
   "title": "Orders",
   "subtitle": "{{count}} order(s)",
-  "views": {
-    "label": "Views",
-    "all": "All",
-    "needs_action": "Needs action",
-    "pending": "Pending confirmation",
-    "confirmed": "Confirmed",
-    "shipped": "Shipped",
-    "delivered": "Delivered",
-    "failed": "Failed / Cancelled",
-    "no_answer": "No answer"
-  },
   "filters": {
     "searchLabel": "Search orders",
     "searchPlaceholder": "Customer, phone, product...",
@@ -64,8 +53,6 @@
     "clearSelection": "Deselect",
     "selectAll": "Select all",
     "selectOrder": "Select order {{order}}",
-    "densityComfortable": "Comfortable density",
-    "densityCompact": "Compact density",
     "columns": "Visible columns"
   },
   "table": {

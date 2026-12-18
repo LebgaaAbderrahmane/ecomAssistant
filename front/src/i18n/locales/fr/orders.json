@@ -1,17 +1,6 @@
 {
   "title": "Commandes",
   "subtitle": "{{count}} commande(s)",
-  "views": {
-    "label": "Vues",
-    "all": "Toutes",
-    "needs_action": "À traiter",
-    "pending": "Confirmation en attente",
-    "confirmed": "Confirmées",
-    "shipped": "Expédiées",
-    "delivered": "Livrées",
-    "failed": "Échouées / Annulées",
-    "no_answer": "Sans réponse"
-  },
   "filters": {
     "searchLabel": "Rechercher des commandes",
     "searchPlaceholder": "Client, téléphone, produit...",
@@ -64,8 +53,6 @@
     "clearSelection": "Désélectionner",
     "selectAll": "Tout sélectionner",
     "selectOrder": "Sélectionner la commande {{order}}",
-    "densityComfortable": "Densité confortable",
-    "densityCompact": "Densité compacte",
     "columns": "Colonnes visibles"
   },
   "table": {
