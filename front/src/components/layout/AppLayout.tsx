@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { SidebarProvider } from '../../lib/sidebar.js'
@@ -7,7 +7,6 @@ import { AppHeader } from './AppHeader.js'
 import { CommandPalette, useCommandPalette } from './CommandPalette.js'
 import { BillingNotice } from './BillingNotice.js'
 import { PageChromeContext } from './pageChrome.js'
-import { RouteFallback } from './RouteFallback.js'
 
 export function AppLayout() {
   const { t } = useTranslation('layout')
@@ -42,9 +41,7 @@ export function AppLayout() {
             />
             <main id="main-content" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
               <BillingNotice />
-              <Suspense fallback={<RouteFallback />}>
-                <Outlet />
-              </Suspense>
+              <Outlet />
             </main>
           </PageChromeContext.Provider>
         </div>

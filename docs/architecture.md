@@ -708,6 +708,8 @@ Server state uses TanStack Query (`front/src/api/queries.ts`); accessible primit
 
 The Inbox route `/dashboard/inbox` covers conversations and takeover. Forgot/reset password routes exist at `/forgot-password` and `/reset-password`.
 
+Layout routes (`AppLayout`, `OnboardingLayout`, `SettingsLayout`) are imported eagerly so the shell and the settings inner sidebar stay mounted while child pages change. Each lazy page route has its own `<Suspense>` boundary and a page-specific skeleton (`components/layout/PageSkeletons.tsx`, `pages/onboarding/OnboardingSkeletons.tsx`, `pages/dashboard/settings/SettingsSkeletons.tsx`), so onboarding no longer shows the dashboard fallback and settings section switches keep the inner navigation stable.
+
 ### 9.3 How it talks to the backend
 
 - `front/src/lib/api.ts` uses `fetch` with `credentials: 'include'` and an empty base URL. All calls are relative paths.
