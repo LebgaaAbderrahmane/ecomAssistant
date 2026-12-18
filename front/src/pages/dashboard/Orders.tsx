@@ -15,7 +15,6 @@ import {
   Package,
   Pause,
   Play,
-  RefreshCw,
   Search,
   Truck,
   X,
@@ -958,24 +957,7 @@ export function Orders() {
   const isEmpty = !showSkeleton && !showError && sortedOrders.length === 0
 
   return (
-    <Page
-      title={t('title')}
-      description={t('subtitle', { count: total })}
-      actions={
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => void ordersQuery.refetch()}
-          disabled={ordersQuery.isFetching}
-        >
-          <RefreshCw
-            className={cn('size-4', ordersQuery.isFetching && 'animate-spin')}
-            aria-hidden
-          />
-          {t('actions.refresh')}
-        </Button>
-      }
-    >
+    <Page title={t('title')} description={t('subtitle', { count: total })}>
       <div className="space-y-3">
         <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
           <div className="relative w-full lg:max-w-xs">

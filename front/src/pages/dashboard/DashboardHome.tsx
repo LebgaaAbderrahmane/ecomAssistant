@@ -13,7 +13,6 @@ import {
   Info,
   Package,
   PackageOpen,
-  RefreshCw,
   Smartphone,
   type LucideIcon,
 } from 'lucide-react'
@@ -43,7 +42,6 @@ import {
   CardHeader,
   EmptyState,
   ErrorState,
-  IconButton,
   Skeleton,
   StatusBadge,
   Table,
@@ -629,34 +627,16 @@ export function DashboardHome() {
     year: 'numeric',
   })
 
-  const refreshAll = () => {
-    void summaryQuery.refetch()
-    void agentConfigQuery.refetch()
-    void whatsappQuery.refetch()
-  }
-
   return (
     <Page
       title={title}
       description={dateLabel}
       actions={
-        <>
-          {statusLoading ? (
-            <Skeleton className="h-5 w-32 rounded-full" />
-          ) : (
-            <StatusBadge status={agentState} label={t(`agentStatus.${agentState}`)} />
-          )}
-          <IconButton
-            aria-label={t('refresh')}
-            title={t('refresh')}
-            variant="secondary"
-            size="icon-sm"
-            disabled={summaryQuery.isFetching}
-            onClick={refreshAll}
-          >
-            <RefreshCw className={cn(summaryQuery.isFetching && 'animate-spin')} aria-hidden />
-          </IconButton>
-        </>
+        statusLoading ? (
+          <Skeleton className="h-5 w-32 rounded-full" />
+        ) : (
+          <StatusBadge status={agentState} label={t(`agentStatus.${agentState}`)} />
+        )
       }
     >
       {summaryQuery.isPending && <OverviewSkeleton label={t('loading')} />}

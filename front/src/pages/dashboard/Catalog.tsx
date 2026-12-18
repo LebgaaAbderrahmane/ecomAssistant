@@ -6,7 +6,6 @@ import {
   ExternalLink,
   ImageOff,
   MoreHorizontal,
-  RefreshCw,
   Search,
   X,
 } from 'lucide-react'
@@ -426,24 +425,7 @@ export function Catalog() {
   )
 
   return (
-    <Page
-      title={t('title')}
-      description={t('subtitle', { count: total })}
-      actions={
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => void productsQuery.refetch()}
-          disabled={productsQuery.isFetching}
-        >
-          <RefreshCw
-            className={productsQuery.isFetching ? 'size-4 animate-spin' : 'size-4'}
-            aria-hidden
-          />
-          {tc('refresh')}
-        </Button>
-      }
-    >
+    <Page title={t('title')} description={t('subtitle', { count: total })}>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
           <div className="relative w-full sm:max-w-xs">

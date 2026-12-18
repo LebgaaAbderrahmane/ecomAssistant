@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CheckCircle2, MessageCircle, RefreshCw, Search, X } from 'lucide-react'
+import { CheckCircle2, MessageCircle, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../../lib/api.js'
 import {
@@ -252,31 +252,17 @@ export function Escalations() {
       title={t('title')}
       description={t('openCount', { count: total })}
       actions={
-        <>
-          {escalations.length > 0 && (
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={resolveAllMutation.isPending}
-              onClick={() => void handleResolveAll()}
-            >
-              <CheckCircle2 className="size-4" aria-hidden />
-              <span className="hidden sm:inline">{t('resolveAll')}</span>
-            </Button>
-          )}
+        escalations.length > 0 ? (
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => void escalationsQuery.refetch()}
-            disabled={escalationsQuery.isFetching}
+            loading={resolveAllMutation.isPending}
+            onClick={() => void handleResolveAll()}
           >
-            <RefreshCw
-              className={escalationsQuery.isFetching ? 'size-4 animate-spin' : 'size-4'}
-              aria-hidden
-            />
-            {tc('refresh')}
+            <CheckCircle2 className="size-4" aria-hidden />
+            <span className="hidden sm:inline">{t('resolveAll')}</span>
           </Button>
-        </>
+        ) : undefined
       }
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
