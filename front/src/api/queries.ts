@@ -86,6 +86,18 @@ export function useCustomers(params: QueryParams = {}, enabled = true) {
   })
 }
 
+export function useCustomersInfinite(params: QueryParams = {}, enabled = true) {
+  return useInfiniteQuery({
+    queryKey: [...queryKeys.customers(params), 'infinite'],
+    enabled,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      api.get<ListResponse<Customer>>(`/customers${buildQuery({ ...params, cursor: pageParam })}`),
+    getNextPageParam: (lastPage) =>
+      lastPage.pagination.hasNextPage ? (lastPage.pagination.nextCursor ?? undefined) : undefined,
+  })
+}
+
 export function useProducts(params: QueryParams = {}, enabled = true) {
   return useQuery({
     queryKey: queryKeys.products(params),
@@ -94,10 +106,33 @@ export function useProducts(params: QueryParams = {}, enabled = true) {
   })
 }
 
+export function useProductsInfinite(params: QueryParams = {}, enabled = true) {
+  return useInfiniteQuery({
+    queryKey: [...queryKeys.products(params), 'infinite'],
+    enabled,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      api.get<ListResponse<Product>>(`/products${buildQuery({ ...params, cursor: pageParam })}`),
+    getNextPageParam: (lastPage) =>
+      lastPage.pagination.hasNextPage ? (lastPage.pagination.nextCursor ?? undefined) : undefined,
+  })
+}
+
 export function useEscalations(params: QueryParams = {}) {
   return useQuery({
     queryKey: queryKeys.escalations(params),
     queryFn: () => api.get<ListResponse<Escalation>>(`/escalations${buildQuery(params)}`),
+  })
+}
+
+export function useEscalationsInfinite(params: QueryParams = {}) {
+  return useInfiniteQuery({
+    queryKey: [...queryKeys.escalations(params), 'infinite'],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      api.get<ListResponse<Escalation>>(`/escalations${buildQuery({ ...params, cursor: pageParam })}`),
+    getNextPageParam: (lastPage) =>
+      lastPage.pagination.hasNextPage ? (lastPage.pagination.nextCursor ?? undefined) : undefined,
   })
 }
 
