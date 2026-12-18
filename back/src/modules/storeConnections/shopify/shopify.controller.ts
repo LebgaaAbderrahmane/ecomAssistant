@@ -190,6 +190,18 @@ export async function updateStoreSettings(
 ): Promise<void> {
   const merchantId = req.merchant!.merchantId;
   const { currency, defaultOrderStatus } = req.body;
+  if (currency !== undefined && !/^[A-Z]{3}$/.test(String(currency))) {
+    res.status(400).json({ error: "Invalid currency" });
+    return;
+  }
+  if (
+    defaultOrderStatus !== undefined &&
+    defaultOrderStatus !== "PENDING" &&
+    defaultOrderStatus !== "CONFIRMED"
+  ) {
+    res.status(400).json({ error: "Invalid default order status" });
+    return;
+  }
   try {
     const storeConn = await prisma.storeConnection.findFirst({
       where: { merchantId, source: "SHOPIFY" },

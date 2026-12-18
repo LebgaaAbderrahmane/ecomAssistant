@@ -304,6 +304,7 @@ Rules the layer enforces:
 - Connect: `GET /store-connection/shopify/authenticate` starts OAuth with a random nonce. `GET .../callback` finishes it.
 - The access token is encrypted with `lib/crypto.ts`. **The key is hardcoded in that file today.**
 - Webhooks from Shopify go to `/store-connection/shopify/webhooks/orders` and `/products`. Both check the Shopify HMAC on `req.rawBody`.
+- `GET/PATCH /store-connection/shopify/store-settings` reads and saves the connection's `currency` and `defaultOrderStatus` (`PENDING` or `CONFIRMED`). The dashboard edits the default order status; it decides the status of imported Shopify orders whose financial status is neither `paid` (always `CONFIRMED`) nor `refunded`/`voided` (always `CANCELLED`).
 - On a new order, `ShopifyConnection.upsertOrders` saves the order. The controller then calls `sendOrderNotification`, which creates or updates the conversation and sends a confirmation message. It also emits `order.created`.
 - Catalog sync: `sync-all` and `sync-orders`.
 

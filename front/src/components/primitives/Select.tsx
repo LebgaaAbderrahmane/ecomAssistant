@@ -9,14 +9,17 @@ export const SelectValue = SelectPrimitive.Value
 export function SelectTrigger({
   children,
   className,
+  id,
   'aria-label': ariaLabel,
 }: {
   children: ReactNode
   className?: string
+  id?: string
   'aria-label'?: string
 }) {
   return (
     <SelectPrimitive.Trigger
+      id={id}
       aria-label={ariaLabel}
       className={cn(
         'flex h-10 w-full items-center justify-between gap-2 rounded-input border border-line-strong bg-surface px-3 text-sm text-ink focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/25 data-[placeholder]:text-ink-faint',
