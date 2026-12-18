@@ -1,21 +1,90 @@
 {
   "title": "Dashboard",
-  "subtitle": "Overview of your AI WhatsApp agent performance",
-  "kpi": {
-    "ordersThisMonth": "Orders this month",
-    "confirmationRate": "Confirmation rate",
-    "avgDelay": "Average delay",
-    "noAnswer": "No answer"
+  "loading": "Loading dashboard…",
+  "greeting": "Hello, {{name}}",
+  "greetingFallback": "Hello",
+  "refresh": "Refresh",
+  "agentStatus": {
+    "active": "Agent active",
+    "paused": "Agent paused",
+    "disconnected": "WhatsApp disconnected",
+    "unknown": "Status unavailable"
   },
-  "chart": {
-    "title": "Confirmations vs Cancellations",
-    "period": "Last 14 days",
-    "confirmed": "Confirmed",
-    "cancelled": "Cancelled"
+  "attention": {
+    "title": "Needs attention",
+    "description": "Items waiting for your action.",
+    "count": "{{count}} waiting",
+    "emptyTitle": "Nothing needs you",
+    "emptyDescription": "The agent is handling the queue. Anything that needs you will show up here.",
+    "viewAll": "View all {{count}} items",
+    "showLess": "Show less",
+    "severity": {
+      "danger": "Critical",
+      "warning": "Warning",
+      "info": "Info"
+    },
+    "actions": {
+      "escalation": "Handle escalation",
+      "whatsapp": "Reconnect WhatsApp",
+      "order": "Open order",
+      "failedTurn": "View failure",
+      "open": "Open"
+    }
   },
-  "recentEscalations": "Recent escalations",
-  "viewAll": "View all",
-  "noEscalations": "No open escalations",
-  "escalated": "Escalated",
-  "recentOrders": "Recent orders"
+  "pulse": {
+    "title": "Agent pulse",
+    "confirmedToday": "Confirmed today",
+    "waitingOnCustomer": "Waiting on customer",
+    "escalations": "Open escalations",
+    "medianResponse": "Median response",
+    "hints": {
+      "confirmedToday": "Orders confirmed since midnight.",
+      "waitingOnCustomer": "Orders waiting for a customer reply.",
+      "escalations": "Unresolved open escalations.",
+      "medianResponse": "Median time between a customer message and the agent's reply."
+    },
+    "empty": "No metrics available yet.",
+    "duration": {
+      "hours": "{{value}}h",
+      "minutes": "{{value}} min",
+      "seconds": "{{value}}s"
+    }
+  },
+  "recentOrders": {
+    "title": "Recent orders",
+    "description": "Your last 8 orders.",
+    "caption": "Your last 8 orders",
+    "viewAll": "All orders",
+    "columns": {
+      "order": "Order",
+      "customer": "Customer",
+      "product": "Product",
+      "total": "Total",
+      "status": "Status",
+      "age": "Received"
+    },
+    "empty": "No orders yet.",
+    "status": {
+      "PENDING": "Pending",
+      "CONFIRMED": "Confirmed",
+      "CANCELLED": "Cancelled",
+      "PROCESSING": "Processing",
+      "SHIPPED": "Shipped",
+      "DELIVERED": "Delivered"
+    }
+  },
+  "newAccount": {
+    "title": "Welcome to your dispatch desk",
+    "description": "Two steps to get your agent confirming orders.",
+    "connectWhatsapp": "Connect WhatsApp",
+    "connectWhatsappHint": "Scan the QR code to link your WhatsApp Business number.",
+    "importCatalog": "Import catalog",
+    "importCatalogHint": "Connect your store or add products so the agent can answer.",
+    "connected": "WhatsApp connected"
+  },
+  "error": {
+    "title": "Could not load the dashboard",
+    "description": "The activity summary is unavailable. Check your connection and try again.",
+    "retry": "Retry"
+  }
 }

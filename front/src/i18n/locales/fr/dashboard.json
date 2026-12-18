@@ -1,21 +1,90 @@
 {
   "title": "Tableau de bord",
-  "subtitle": "Aperçu des performances de votre agent WhatsApp IA",
-  "kpi": {
-    "ordersThisMonth": "Commandes ce mois",
-    "confirmationRate": "Taux de confirmation",
-    "avgDelay": "Délai moyen",
-    "noAnswer": "Sans réponse"
+  "loading": "Chargement du tableau de bord…",
+  "greeting": "Bonjour, {{name}}",
+  "greetingFallback": "Bonjour",
+  "refresh": "Actualiser",
+  "agentStatus": {
+    "active": "Agent actif",
+    "paused": "Agent en pause",
+    "disconnected": "WhatsApp déconnecté",
+    "unknown": "Statut indisponible"
   },
-  "chart": {
-    "title": "Confirmations vs Annulations",
-    "period": "14 derniers jours",
-    "confirmed": "Confirmées",
-    "cancelled": "Annulées"
+  "attention": {
+    "title": "À traiter maintenant",
+    "description": "Les éléments qui attendent votre action.",
+    "count": "{{count}} en attente",
+    "emptyTitle": "Rien à traiter",
+    "emptyDescription": "L'agent gère la file. Les éléments qui demandent votre attention apparaîtront ici.",
+    "viewAll": "Voir les {{count}} éléments",
+    "showLess": "Afficher moins",
+    "severity": {
+      "danger": "Critique",
+      "warning": "Attention",
+      "info": "Information"
+    },
+    "actions": {
+      "escalation": "Traiter l'escalade",
+      "whatsapp": "Reconnecter WhatsApp",
+      "order": "Ouvrir la commande",
+      "failedTurn": "Voir l'échec",
+      "open": "Ouvrir"
+    }
   },
-  "recentEscalations": "Escalades récentes",
-  "viewAll": "Voir tout",
-  "noEscalations": "Aucune escalade ouverte",
-  "escalated": "Escaladée",
-  "recentOrders": "Commandes récentes"
+  "pulse": {
+    "title": "Pouls de l'agent",
+    "confirmedToday": "Confirmées aujourd'hui",
+    "waitingOnCustomer": "En attente client",
+    "escalations": "Escalades ouvertes",
+    "medianResponse": "Réponse médiane",
+    "hints": {
+      "confirmedToday": "Commandes confirmées depuis minuit.",
+      "waitingOnCustomer": "Commandes en attente d'une réponse du client.",
+      "escalations": "Escalades ouvertes non résolues.",
+      "medianResponse": "Temps médian entre un message client et la réponse de l'agent."
+    },
+    "empty": "Aucune statistique disponible pour le moment.",
+    "duration": {
+      "hours": "{{value}} h",
+      "minutes": "{{value}} min",
+      "seconds": "{{value}} s"
+    }
+  },
+  "recentOrders": {
+    "title": "Commandes récentes",
+    "description": "Les 8 dernières commandes.",
+    "caption": "Les 8 dernières commandes",
+    "viewAll": "Toutes les commandes",
+    "columns": {
+      "order": "Commande",
+      "customer": "Client",
+      "product": "Produit",
+      "total": "Total",
+      "status": "Statut",
+      "age": "Reçue"
+    },
+    "empty": "Aucune commande pour le moment.",
+    "status": {
+      "PENDING": "En attente",
+      "CONFIRMED": "Confirmée",
+      "CANCELLED": "Annulée",
+      "PROCESSING": "En traitement",
+      "SHIPPED": "Expédiée",
+      "DELIVERED": "Livrée"
+    }
+  },
+  "newAccount": {
+    "title": "Bienvenue sur votre poste de pilotage",
+    "description": "Deux étapes pour que votre agent commence à confirmer vos commandes.",
+    "connectWhatsapp": "Connecter WhatsApp",
+    "connectWhatsappHint": "Scannez le QR code pour relier votre numéro WhatsApp Business.",
+    "importCatalog": "Importer le catalogue",
+    "importCatalogHint": "Connectez votre boutique ou ajoutez vos produits pour que l'agent réponde.",
+    "connected": "WhatsApp connecté"
+  },
+  "error": {
+    "title": "Impossible de charger le tableau de bord",
+    "description": "Le résumé de l'activité n'est pas disponible. Vérifiez votre connexion puis réessayez.",
+    "retry": "Réessayer"
+  }
 }
