@@ -141,8 +141,28 @@
     "status": "Status"
   },
   "wilaya": {
-    "description": "Set delivery fees per wilaya.",
-    "title": "Delivery pricing table by wilaya (to be implemented)"
+    "description": "Set the delivery fees per wilaya used by orders and the agent.",
+    "fallbackHint": "Wilayas without a fee are charged 0 DZD when an order is created.",
+    "searchLabel": "Search a wilaya",
+    "searchPlaceholder": "Wilaya name or number...",
+    "bulkLabel": "Set for all",
+    "bulkPlaceholder": "Amount in DZD",
+    "bulkApply": "Apply to all",
+    "codeColumn": "No.",
+    "wilayaColumn": "Wilaya",
+    "costColumn": "Delivery fee",
+    "costFor": "Delivery fee for {{name}}",
+    "invalidCost": "Invalid amount",
+    "notSet": "Not set",
+    "configured": "{{count}} / {{total}} wilayas configured",
+    "emptySearch": "No wilaya found",
+    "saveBar_one": "{{count}} change",
+    "saveBar_other": "{{count}} changes",
+    "upToDate": "No changes",
+    "reset": "Reset",
+    "saved": "Delivery fees saved",
+    "saveError": "Could not save delivery fees",
+    "loadError": "Could not load delivery fees"
   },
   "sectionNavLabel": "Settings sections"
 }

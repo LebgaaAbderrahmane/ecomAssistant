@@ -141,8 +141,28 @@
     "status": "Statut"
   },
   "wilaya": {
-    "description": "Définissez les frais de livraison par wilaya.",
-    "title": "Tableau des frais de livraison par wilaya (à implémenter)"
+    "description": "Définissez les frais de livraison par wilaya utilisés dans les commandes et par l'agent.",
+    "fallbackHint": "Les wilayas sans tarif sont facturées 0 DZD lors de la création d'une commande.",
+    "searchLabel": "Rechercher une wilaya",
+    "searchPlaceholder": "Nom ou numéro de wilaya...",
+    "bulkLabel": "Définir pour toutes",
+    "bulkPlaceholder": "Montant en DZD",
+    "bulkApply": "Appliquer à toutes",
+    "codeColumn": "N°",
+    "wilayaColumn": "Wilaya",
+    "costColumn": "Frais de livraison",
+    "costFor": "Frais de livraison pour {{name}}",
+    "invalidCost": "Montant invalide",
+    "notSet": "Non défini",
+    "configured": "{{count}} / {{total}} wilayas configurées",
+    "emptySearch": "Aucune wilaya trouvée",
+    "saveBar_one": "{{count}} modification",
+    "saveBar_other": "{{count}} modifications",
+    "upToDate": "Aucune modification",
+    "reset": "Réinitialiser",
+    "saved": "Tarifs de livraison enregistrés",
+    "saveError": "Erreur lors de l'enregistrement des tarifs",
+    "loadError": "Impossible de charger les tarifs de livraison"
   },
   "sectionNavLabel": "Sections des paramètres"
 }

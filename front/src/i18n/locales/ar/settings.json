@@ -141,8 +141,28 @@
     "status": "الحالة"
   },
   "wilaya": {
-    "description": "تحديد تكاليف الشحن حسب الولاية.",
-    "title": "جدول تكاليف الشحن حسب الولاية (قيد التنفيذ)"
+    "description": "حدّد تكاليف الشحن حسب الولاية المستخدمة في الطلبات والوكيل.",
+    "fallbackHint": "الولايات التي لا تحتوي على تكلفة تُحسب بـ 0 دج عند إنشاء الطلب.",
+    "searchLabel": "ابحث عن ولاية",
+    "searchPlaceholder": "اسم الولاية أو رقمها...",
+    "bulkLabel": "تحديد للكل",
+    "bulkPlaceholder": "المبلغ بالدينار",
+    "bulkApply": "تطبيق على الكل",
+    "codeColumn": "الرقم",
+    "wilayaColumn": "الولاية",
+    "costColumn": "تكلفة الشحن",
+    "costFor": "تكلفة الشحن لولاية {{name}}",
+    "invalidCost": "مبلغ غير صالح",
+    "notSet": "غير محدد",
+    "configured": "{{count}} / {{total}} ولاية محددة",
+    "emptySearch": "لا توجد ولاية مطابقة",
+    "saveBar_one": "تغيير واحد",
+    "saveBar_other": "{{count}} تغييرات",
+    "upToDate": "لا توجد تغييرات",
+    "reset": "إعادة تعيين",
+    "saved": "تم حفظ تكاليف الشحن",
+    "saveError": "تعذر حفظ تكاليف الشحن",
+    "loadError": "تعذر تحميل تكاليف الشحن"
   },
   "sectionNavLabel": "أقسام الإعدادات"
 }

@@ -2,6 +2,7 @@ import { Request, Response } from 'express'
 import { DELIVERY_PROVIDERS, DeliveryProviderKey } from '@ecomassistant/shared'
 import { AuthenticatedRequest } from '../../middlwares/auth.middlware.js'
 import { deliveryService } from './delivery.service.js'
+import { parseWilayaCosts, WilayaCostError } from './wilayaCosts.js'
 
 export const getStatus = async (req: AuthenticatedRequest, res: Response) => {
   const merchantId = req.merchant!.merchantId
@@ -30,6 +31,31 @@ export const getConfig = async (req: AuthenticatedRequest, res: Response) => {
     provider: config?.provider ?? null,
     isConnected: config?.isConnected ?? false,
   })
+}
+
+export const getWilayaCosts = async (req: AuthenticatedRequest, res: Response) => {
+  const merchantId = req.merchant!.merchantId
+  try {
+    const costs = await deliveryService.listWilayaCosts(merchantId)
+    res.json({ costs })
+  } catch {
+    res.status(500).json({ message: 'Failed to load delivery costs' })
+  }
+}
+
+export const updateWilayaCosts = async (req: AuthenticatedRequest, res: Response) => {
+  const merchantId = req.merchant!.merchantId
+  try {
+    const rows = parseWilayaCosts(req.body?.costs)
+    const costs = await deliveryService.replaceWilayaCosts(merchantId, rows)
+    res.json({ costs })
+  } catch (err) {
+    if (err instanceof WilayaCostError) {
+      res.status(400).json({ message: err.message })
+      return
+    }
+    res.status(500).json({ message: 'Failed to save delivery costs' })
+  }
 }
 
 export const connectProvider = async (req: AuthenticatedRequest, res: Response) => {

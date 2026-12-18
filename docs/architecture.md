@@ -160,7 +160,7 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 | `/escalations` | `modules/escalations` | `GET /`, `POST /:id/resolve`, `POST /resolve-all` | yes |
 | `/messages` | `modules/fakeMessages` | `POST /fake-messages` | none |
 | `/billing` | `modules/billing` | `POST /checkout`, `GET /webhook`, `GET /payment/success`, `GET /payment/failure` | `checkout` only |
-| `/delivery` | `modules/delivery` | `status`, `providers`, `config`, `connect`, `disconnect`, `ship-order/:orderId`, `parcels`, `tracking/:number`, `POST /webhook/:provider` | all except `webhook` |
+| `/delivery` | `modules/delivery` | `status`, `providers`, `config`, `connect`, `disconnect`, `GET/PUT /wilaya-costs`, `ship-order/:orderId`, `parcels`, `tracking/:number`, `POST /webhook/:provider` | all except `webhook` |
 | `/dashboard` | `modules/dashboard` | `GET /summary` | yes |
 
 Each module follows the same layout: `*.routes.ts` (paths and middleware), `*.controller.ts` (HTTP), `*.service.ts` (logic and Prisma).
@@ -311,6 +311,7 @@ Rules the layer enforces:
 
 - Pattern: `AbstractDeliveryProvider` with four drivers (`Yalidine`, `Procolis`, `Noest`, `Maystro`), created by `ProviderFactory`.
 - A merchant connects one carrier with an id and token. `connect()` tests the credentials first. They are stored in `DeliveryProviderConfig`. **They are stored in plain text today.**
+- `GET /delivery/wilaya-costs` lists the merchant's saved per-wilaya fees. `PUT /delivery/wilaya-costs` replaces them in one transaction from `{ costs: [{ wilayaCode, cost }] }`; codes must exist in the shared `WILAYAS` list and costs must be non-negative numbers.
 - `POST /delivery/ship-order/:orderId` builds a parcel from the order and calls the carrier. The tracking number is saved on the order.
 - `POST /delivery/webhook/:provider` receives carrier events. It tries each connected merchant of that provider, parses the event, updates the order status, and sends a WhatsApp message on `shipped` and `delivered`.
 - Nothing calls `shipOrder` when an order is confirmed. Shipping is manual.
