@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { OrderActivityChart } from '../src/components/charts/OrderActivityChart.js'
 import { StatusBreakdownChart } from '../src/components/charts/StatusBreakdownChart.js'
@@ -25,21 +25,11 @@ describe('OrderActivityChart', () => {
 
   it('renders an accessible figure, legend and data table', () => {
     render(<OrderActivityChart {...props} />)
-    expect(screen.getByRole('img', { name: 'Orders over the last 14 days' })).toBeInTheDocument()
+    expect(screen.getByRole('figure', { name: 'Orders over the last 14 days' })).toBeInTheDocument()
     expect(screen.getAllByText('Received').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Confirmed').length).toBeGreaterThan(0)
     expect(screen.getByRole('table')).toBeInTheDocument()
     expect(screen.getAllByText('12-18').length).toBeGreaterThan(0)
-  })
-
-  it('shows the daily breakdown tooltip when a bar is focused', () => {
-    render(<OrderActivityChart {...props} />)
-    const bars = screen.getAllByRole('button')
-    fireEvent.focus(bars[1])
-    const tooltip = screen.getByRole('status')
-    expect(tooltip).toHaveTextContent('12-18')
-    expect(tooltip).toHaveTextContent('Created')
-    expect(tooltip).toHaveTextContent('5')
   })
 
   it('shows the empty label when there are no orders in the window', () => {

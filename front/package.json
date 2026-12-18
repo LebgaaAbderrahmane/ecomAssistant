@@ -39,6 +39,7 @@
     "react-hook-form": "^7.93.0",
     "react-i18next": "^17.0.9",
     "react-router-dom": "^6.26.0",
+    "recharts": "^3.11.3",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.7.3",
     "zod": "^4.6.7"

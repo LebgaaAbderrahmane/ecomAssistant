@@ -1,5 +1,13 @@
-import { useMemo, useState } from 'react'
-import { cn } from '../../lib/cn.js'
+import { useMemo } from 'react'
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
 import type { DashboardOrderTrendPoint } from '../../api/types.js'
 
 export interface OrderActivityChartProps {
@@ -13,17 +21,64 @@ export interface OrderActivityChartProps {
   formatNumber: (value: number) => string
 }
 
-const VIEW_WIDTH = 720
-const VIEW_HEIGHT = 248
-const MARGIN = { top: 16, right: 16, bottom: 34, left: 38 }
-const PLOT_WIDTH = VIEW_WIDTH - MARGIN.left - MARGIN.right
-const PLOT_HEIGHT = VIEW_HEIGHT - MARGIN.top - MARGIN.bottom
+interface SeriesPoint extends DashboardOrderTrendPoint {
+  pending: number
+}
+
 const TICK_COUNT = 4
+const AXIS_COLOR = 'rgb(var(--ink-faint))'
+const GRID_COLOR = 'rgb(var(--line))'
+const CURSOR_COLOR = 'rgb(var(--line-strong))'
+const RECEIVED_COLOR = 'rgb(var(--chart-received))'
+const CONFIRMED_COLOR = 'rgb(var(--chart-confirmed))'
+const PENDING_COLOR = 'rgb(var(--chart-pending))'
+const CANCELLED_COLOR = 'rgb(var(--chart-cancelled))'
 
 function niceScale(maxValue: number) {
   const max = Math.max(1, maxValue)
   const step = max <= TICK_COUNT ? 1 : Math.ceil(max / TICK_COUNT)
   return { step, max: step * TICK_COUNT }
+}
+
+function ActivityTooltip({
+  active,
+  payload,
+  tooltip,
+  formatDate,
+  formatNumber,
+}: {
+  active?: boolean
+  payload?: Array<{ payload?: SeriesPoint }>
+  tooltip: OrderActivityChartProps['tooltip']
+  formatDate: (date: string) => string
+  formatNumber: (value: number) => string
+}) {
+  const point = active ? payload?.[0]?.payload : undefined
+  if (!point) return null
+  const rows = [
+    { label: tooltip.created, value: point.created, color: undefined },
+    { label: tooltip.confirmed, value: point.confirmed, color: CONFIRMED_COLOR },
+    { label: tooltip.pending, value: point.pending, color: PENDING_COLOR },
+    { label: tooltip.cancelled, value: point.cancelled, color: CANCELLED_COLOR },
+  ]
+  return (
+    <div className="min-w-36 rounded-card border border-line bg-surface p-2.5 text-xs text-ink shadow-pop">
+      <p className="mb-1.5 text-xs font-semibold text-ink">{formatDate(point.date)}</p>
+      <dl className="space-y-0.5">
+        {rows.map((row) => (
+          <div key={row.label} className="flex items-center justify-between gap-3">
+            <dt className="flex items-center gap-1.5 text-ink-muted">
+              {row.color && (
+                <span className="size-2 rounded-full" style={{ backgroundColor: row.color }} aria-hidden />
+              )}
+              {row.label}
+            </dt>
+            <dd className="font-mono font-semibold tabular-nums">{formatNumber(row.value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
 }
 
 export function OrderActivityChart({
@@ -36,212 +91,95 @@ export function OrderActivityChart({
   formatDate,
   formatNumber,
 }: OrderActivityChartProps) {
-  const [activeIndex, setActiveIndex] = useState<number | null>(null)
-
-  const series = useMemo(
+  const series = useMemo<SeriesPoint[]>(
     () =>
-      data.map((point) => {
-        const pending = Math.max(0, point.created - point.confirmed - point.cancelled)
-        return { ...point, pending }
-      }),
+      data.map((point) => ({
+        ...point,
+        pending: Math.max(0, point.created - point.confirmed - point.cancelled),
+      })),
     [data],
   )
 
   const maxCreated = Math.max(0, ...series.map((point) => point.created))
   const { step, max: yMax } = niceScale(maxCreated)
-  const isEmpty = series.length === 0 || maxCreated === 0
-  const slotWidth = series.length > 0 ? PLOT_WIDTH / series.length : PLOT_WIDTH
-  const xFor = (index: number) => MARGIN.left + (index + 0.5) * slotWidth
-  const baseY = MARGIN.top + PLOT_HEIGHT
-  const yFor = (value: number) => baseY - (value / yMax) * PLOT_HEIGHT
   const ticks = Array.from({ length: TICK_COUNT + 1 }, (_, index) => index * step)
-  const labelEvery = series.length > 10 ? 2 : 1
-  const active = activeIndex !== null ? series[activeIndex] : null
-
-  const receivedPoints = series.map((point, index) => `${xFor(index)},${yFor(point.created)}`).join(' ')
-  const confirmedPoints = series.map((point, index) => `${xFor(index)},${yFor(point.confirmed)}`).join(' ')
-  const confirmedArea =
-    series.length > 0
-      ? `polygon(${xFor(0)},${baseY} ${confirmedPoints
-          .split(' ')
-          .join(' ')} ${xFor(series.length - 1)},${baseY})`
-      : ''
+  const isEmpty = series.length === 0 || maxCreated === 0
 
   return (
-    <figure className="m-0">
-      <div className="relative" dir="ltr">
-        <svg
-          role="img"
-          aria-label={ariaLabel}
-          viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
-          className="h-auto w-full"
-          onMouseLeave={() => setActiveIndex(null)}
-        >
-          {ticks.map((tick) => {
-            const y = yFor(tick)
-            return (
-              <g key={tick}>
-                <line
-                  x1={MARGIN.left}
-                  x2={VIEW_WIDTH - MARGIN.right}
-                  y1={y}
-                  y2={y}
-                  className="stroke-line"
-                  strokeWidth={1}
-                  strokeDasharray={tick === 0 ? undefined : '3 5'}
-                />
-                <text
-                  x={MARGIN.left - 8}
-                  y={y + 4}
-                  textAnchor="end"
-                  className="fill-ink-faint font-mono text-xs"
-                >
-                  {formatNumber(tick)}
-                </text>
-              </g>
-            )
-          })}
-
-          {!isEmpty && (
-            <>
-              {confirmedArea && (
-                <polygon points={confirmedArea} className="fill-chart-confirmed/10" />
-              )}
-              <polyline
-                points={receivedPoints}
-                fill="none"
-                className="stroke-chart-received"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <polyline
-                points={confirmedPoints}
-                fill="none"
-                className="stroke-chart-confirmed"
-                strokeWidth={2.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-
-              {activeIndex !== null && (
-                <line
-                  x1={xFor(activeIndex)}
-                  x2={xFor(activeIndex)}
-                  y1={MARGIN.top}
-                  y2={baseY}
-                  className="stroke-line-strong"
-                  strokeWidth={1}
-                  strokeDasharray="3 4"
-                />
-              )}
-
-              {series.map((point, index) => {
-                const activePoint = activeIndex === index
-                return (
-                  <g key={point.date}>
-                    <circle
-                      cx={xFor(index)}
-                      cy={yFor(point.created)}
-                      r={activePoint ? 3.5 : 2}
-                      className="fill-chart-received"
-                    />
-                    <circle
-                      cx={xFor(index)}
-                      cy={yFor(point.confirmed)}
-                      r={activePoint ? 4 : 2.5}
-                      className="fill-chart-confirmed"
-                    />
-                    <rect
-                      x={MARGIN.left + index * slotWidth}
-                      y={MARGIN.top}
-                      width={slotWidth}
-                      height={PLOT_HEIGHT}
-                      fill="transparent"
-                      tabIndex={0}
-                      role="button"
-                      aria-label={`${formatDate(point.date)} — ${tooltip.created}: ${formatNumber(point.created)}, ${tooltip.confirmed}: ${formatNumber(point.confirmed)}, ${tooltip.pending}: ${formatNumber(point.pending)}, ${tooltip.cancelled}: ${formatNumber(point.cancelled)}`}
-                      className={cn('cursor-default outline-none', activePoint && 'fill-ink/5')}
-                      onMouseEnter={() => setActiveIndex(index)}
-                      onFocus={() => setActiveIndex(index)}
-                      onBlur={() => setActiveIndex(null)}
-                    />
-                    {(index % labelEvery === 0 || index === series.length - 1) && (
-                      <text
-                        x={xFor(index)}
-                        y={VIEW_HEIGHT - 10}
-                        textAnchor="middle"
-                        className="fill-ink-faint font-mono text-xs"
-                      >
-                        {formatDate(point.date)}
-                      </text>
-                    )}
-                  </g>
-                )
-              })}
-            </>
-          )}
-
-          {isEmpty && (
-            <>
-              <line
-                x1={MARGIN.left}
-                x2={VIEW_WIDTH - MARGIN.right}
-                y1={baseY}
-                y2={baseY}
-                className="stroke-line"
-                strokeWidth={1}
-              />
-              <text
-                x={VIEW_WIDTH / 2}
-                y={MARGIN.top + PLOT_HEIGHT / 2}
-                textAnchor="middle"
-                className="fill-ink-muted text-sm"
-              >
-                {emptyLabel}
-              </text>
-            </>
-          )}
-        </svg>
-
-        {active && (
-          <div
-            role="status"
-            className="pointer-events-none absolute top-2 z-10 min-w-36 rounded-card border border-line bg-surface p-2.5 text-xs text-ink shadow-pop"
-            style={{
-              left: `${Math.min(88, Math.max(12, ((MARGIN.left + ((activeIndex ?? 0) + 0.5) * slotWidth) / VIEW_WIDTH) * 100))}%`,
-              transform: 'translateX(-50%)',
-            }}
+    <figure className="m-0" aria-label={ariaLabel}>
+      <div className="relative h-[268px] w-full min-w-0">
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart
+            data={series}
+            margin={{ top: 10, right: 8, left: -10, bottom: 0 }}
+            accessibilityLayer
           >
-            <p className="mb-1.5 text-xs font-semibold text-ink">{formatDate(active.date)}</p>
-            <dl className="space-y-0.5">
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-ink-muted">{tooltip.created}</dt>
-                <dd className="font-mono font-semibold tabular-nums">{formatNumber(active.created)}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-1.5 text-ink-muted">
-                  <span className="size-2 rounded-full bg-chart-confirmed" aria-hidden />
-                  {tooltip.confirmed}
-                </dt>
-                <dd className="font-mono font-semibold tabular-nums">{formatNumber(active.confirmed)}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-1.5 text-ink-muted">
-                  <span className="size-2 rounded-full bg-chart-pending" aria-hidden />
-                  {tooltip.pending}
-                </dt>
-                <dd className="font-mono font-semibold tabular-nums">{formatNumber(active.pending)}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-1.5 text-ink-muted">
-                  <span className="size-2 rounded-full bg-chart-cancelled" aria-hidden />
-                  {tooltip.cancelled}
-                </dt>
-                <dd className="font-mono font-semibold tabular-nums">{formatNumber(active.cancelled)}</dd>
-              </div>
-            </dl>
-          </div>
+            <CartesianGrid strokeDasharray="3 5" vertical={false} stroke={GRID_COLOR} />
+            <XAxis
+              dataKey="date"
+              tickFormatter={(value) => formatDate(String(value))}
+              tickLine={false}
+              axisLine={false}
+              interval="preserveStartEnd"
+              minTickGap={26}
+              tickMargin={10}
+              tick={{ fill: AXIS_COLOR, fontSize: 12, fontFamily: 'IBM Plex Mono, monospace' }}
+            />
+            <YAxis
+              allowDecimals={false}
+              domain={[0, yMax]}
+              ticks={ticks}
+              tickLine={false}
+              axisLine={false}
+              width={36}
+              tick={{ fill: AXIS_COLOR, fontSize: 12, fontFamily: 'IBM Plex Mono, monospace' }}
+            />
+            <Tooltip
+              cursor={{ stroke: CURSOR_COLOR, strokeDasharray: '3 4', strokeWidth: 1 }}
+              content={(props) => (
+                <ActivityTooltip
+                  active={Boolean(props.active)}
+                  payload={props.payload as unknown as Array<{ payload?: SeriesPoint }> | undefined}
+                  tooltip={tooltip}
+                  formatDate={formatDate}
+                  formatNumber={formatNumber}
+                />
+              )}
+            />
+            <Area
+              type="monotone"
+              dataKey="created"
+              name={tooltip.created}
+              stroke={RECEIVED_COLOR}
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill={RECEIVED_COLOR}
+              fillOpacity={0.06}
+              dot={{ r: 2, strokeWidth: 0, fill: RECEIVED_COLOR }}
+              activeDot={{ r: 4, strokeWidth: 0, fill: RECEIVED_COLOR }}
+              isAnimationActive={false}
+            />
+            <Area
+              type="monotone"
+              dataKey="confirmed"
+              name={tooltip.confirmed}
+              stroke={CONFIRMED_COLOR}
+              strokeWidth={2.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill={CONFIRMED_COLOR}
+              fillOpacity={0.12}
+              dot={{ r: 2.4, strokeWidth: 0, fill: CONFIRMED_COLOR }}
+              activeDot={{ r: 4.5, strokeWidth: 0, fill: CONFIRMED_COLOR }}
+              isAnimationActive={false}
+            />
+          </AreaChart>
+        </ResponsiveContainer>
+        {isEmpty && (
+          <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-ink-muted">
+            {emptyLabel}
+          </p>
         )}
       </div>
 
@@ -249,11 +187,11 @@ export function OrderActivityChart({
         <span className="sr-only">{title}</span>
         <span className="flex flex-wrap items-center gap-4">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-3 rounded-full bg-chart-received" aria-hidden />
+            <span className="h-0.5 w-3 rounded-full" style={{ backgroundColor: RECEIVED_COLOR }} aria-hidden />
             {legend.received}
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-3 rounded-full bg-chart-confirmed" aria-hidden />
+            <span className="h-0.5 w-3 rounded-full" style={{ backgroundColor: CONFIRMED_COLOR }} aria-hidden />
             {legend.confirmed}
           </span>
         </span>
