@@ -73,7 +73,7 @@ export function OrderDrawer({
 
   const paused = order?.conversation?.takenOverByHuman ?? false
   const canConfirm =
-    order?.status === 'PENDING' || order?.status === 'PROCESSING'
+    order?.status === 'PENDING'
   const canCancel =
     order?.status !== 'CANCELLED' &&
     order?.status !== 'SHIPPED' &&

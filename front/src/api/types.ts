@@ -37,7 +37,6 @@ export type OrderStatus =
   | 'PENDING'
   | 'CONFIRMED'
   | 'CANCELLED'
-  | 'PROCESSING'
   | 'SHIPPED'
   | 'DELIVERED'
 

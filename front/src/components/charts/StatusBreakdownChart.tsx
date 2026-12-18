@@ -20,7 +20,6 @@ const CENTER = SIZE / 2
 const statusStyles: Record<OrderStatus, { stroke: string; dot: string }> = {
   PENDING: { stroke: 'stroke-signal', dot: 'bg-signal' },
   CONFIRMED: { stroke: 'stroke-brand-600', dot: 'bg-brand-600' },
-  PROCESSING: { stroke: 'stroke-info', dot: 'bg-info' },
   SHIPPED: { stroke: 'stroke-info', dot: 'bg-info' },
   DELIVERED: { stroke: 'stroke-success', dot: 'bg-success' },
   CANCELLED: { stroke: 'stroke-danger', dot: 'bg-danger' },

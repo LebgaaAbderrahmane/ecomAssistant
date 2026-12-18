@@ -17,4 +17,11 @@ describe('ordersWhere', () => {
     assert.deepEqual(both.status, { in: ['CONFIRMED'] });
     assert.deepEqual(ordersWhere({ merchantId: 'm1', noAnswer: false }), { merchantId: 'm1' });
   });
+
+  it('ignores unknown statuses instead of passing invalid enum values to Prisma', () => {
+    assert.deepEqual(ordersWhere({ merchantId: 'm1', status: 'PENDING,PROCESSING' }).status, {
+      in: ['PENDING'],
+    });
+    assert.equal(ordersWhere({ merchantId: 'm1', status: 'NOPE' }).status, undefined);
+  });
 });

@@ -68,7 +68,6 @@
       "PENDING": "Pending",
       "CONFIRMED": "Confirmed",
       "CANCELLED": "Cancelled",
-      "PROCESSING": "Processing",
       "SHIPPED": "Shipped",
       "DELIVERED": "Delivered"
     }

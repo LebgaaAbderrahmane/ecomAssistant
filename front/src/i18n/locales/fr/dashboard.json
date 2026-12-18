@@ -68,7 +68,6 @@
       "PENDING": "En attente",
       "CONFIRMED": "Confirmée",
       "CANCELLED": "Annulée",
-      "PROCESSING": "En traitement",
       "SHIPPED": "Expédiée",
       "DELIVERED": "Livrée"
     }

@@ -81,7 +81,6 @@ import {
 const STATUS_OPTIONS: OrderStatus[] = [
   'PENDING',
   'CONFIRMED',
-  'PROCESSING',
   'SHIPPED',
   'DELIVERED',
   'CANCELLED',
@@ -862,7 +861,7 @@ export function Orders() {
 
   const renderRowMenu = (order: Order) => {
     const paused = order.conversation?.takenOverByHuman ?? false
-    const canConfirm = order.status === 'PENDING' || order.status === 'PROCESSING'
+    const canConfirm = order.status === 'PENDING'
     const canCancel =
       order.status !== 'CANCELLED' &&
       order.status !== 'SHIPPED' &&
