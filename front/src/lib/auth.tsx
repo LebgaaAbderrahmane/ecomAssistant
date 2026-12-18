@@ -100,18 +100,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         persistUser(user);
         setUser(user);
         setIsAuthenticated(true);
-      } catch (err) {
-        if (isApiError(err)) throw err;
-        if (
-          err instanceof Error &&
-          (err.message.includes("Erreur 5") ||
-            err.message === "Failed to fetch")
-        ) {
-          console.warn("Backend unavailable, falling back to dev auth");
-          devLogin(email);
-          return;
-        }
-        throw err;
       } finally {
         setIsLoading(false);
       }
@@ -128,18 +116,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         await api.post("/auth/signup", { shopName, email, password });
-      } catch (err) {
-        if (isApiError(err)) throw err;
-        if (
-          err instanceof Error &&
-          (err.message.includes("Erreur 5") ||
-            err.message === "Failed to fetch")
-        ) {
-          console.warn("Backend unavailable, falling back to dev auth");
-          devLogin(email, shopName);
-          return;
-        }
-        throw err;
       } finally {
         setIsLoading(false);
       }

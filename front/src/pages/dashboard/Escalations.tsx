@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Badge } from '../../components/ui/Badge.js'
 import { Button } from '../../components/ui/Button.js'
 import { api } from '../../lib/api.js'
+import { Page } from '../../components/layout/Page.js'
 import { useTranslation } from 'react-i18next'
 
 interface Escalation {
@@ -104,14 +105,8 @@ export function Escalations() {
   }
 
   return (
-    <div>
+    <Page title={t('title')} description={t('openCount', { count: escalations.length })}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-on">{t('title')}</h1>
-          <p className="mt-1 text-sm text-on-muted">
-            {t('openCount', { count: escalations.length })}
-          </p>
-        </div>
         {escalations.length > 0 && (
           <Button variant="secondary" onClick={handleResolveAll} loading={resolvingAll}>
             {t('resolveAll')}
@@ -257,6 +252,6 @@ export function Escalations() {
           </div>
         )}
       </div>
-    </div>
+    </Page>
   )
 }

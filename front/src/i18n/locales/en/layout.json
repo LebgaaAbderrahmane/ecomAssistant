@@ -35,5 +35,26 @@
     "billing": "Billing",
     "logout": "Logout",
     "mySpace": "My Space"
+  },
+  "nav": {
+    "main": "Main menu",
+    "secondary": "Shortcuts",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu",
+    "skipToContent": "Skip to content",
+    "overview": "Overview",
+    "account": "Account",
+    "logout": "Log out"
+  },
+  "search": {
+    "placeholder": "Search orders, customers, products…",
+    "title": "Global search",
+    "empty": "No results",
+    "orders": "Orders",
+    "customers": "Customers",
+    "products": "Products",
+    "hint": "Enter to open · Esc to close"
   }
 }

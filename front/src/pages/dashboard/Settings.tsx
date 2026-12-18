@@ -25,6 +25,7 @@ import { useAuth } from "../../lib/auth.js";
 import { useNotifications } from "../../lib/notifications.js";
 import { useTranslation } from 'react-i18next';
 import { DELIVERY_PROVIDERS, getProviderMeta, DeliveryProviderKey } from '@ecomassistant/shared';
+import { Page } from '../../components/layout/Page.js';
 
 interface ShopInfo {
   name: string;
@@ -1418,8 +1419,8 @@ export function Settings() {
   };
 
   return (
-    <div>
+    <Page title={t(`tabs.${activeTab}`)}>
       {content[activeTab]}
-    </div>
+    </Page>
   );
 }

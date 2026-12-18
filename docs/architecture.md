@@ -649,7 +649,7 @@ Three of the four drivers do not verify the webhook signature.
 ### 9.1 Stack
 
 React 18, Vite 5, TypeScript, Tailwind 3, `react-router-dom` 6, `i18next` (French, English, Arabic), `sonner` for toasts, `lucide-react` icons.
-There is no UI library and no state library. State is React context.
+Server state uses TanStack Query (`front/src/api/queries.ts`); accessible primitives use Radix (`front/src/components/primitives/`); tokens and fonts are in `front/src/styles/tokens.css` and `@fontsource` (IBM Plex Sans / Arabic / Mono). The shell is in `front/src/components/layout/` and every dashboard screen renders through `Page`. `/design` lists the primitives and states.
 
 ### 9.2 Routes (`front/src/App.tsx`)
 
@@ -666,7 +666,8 @@ There is no UI library and no state library. State is React context.
 | `/dashboard/catalog` | products | Toggle agent per product |
 | `/dashboard/escalations` | escalations | Links to `wa.me` to reply from a phone |
 | `/dashboard/settings` | settings | Tabs: agent, store, WhatsApp, wilaya prices (placeholder), delivery |
-| `/dashboard/billing` | billing | Empty page |
+| `/dashboard/billing` | — | Redirects to `/dashboard` until billing is built |
+| `/design` | design system | Primitives and token reference |
 | `/dashboard/notifications`, `/dashboard/profile` | | |
 
 There is no conversation inbox. A route to `/forgot-password` is linked but does not exist.

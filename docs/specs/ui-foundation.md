@@ -1,6 +1,6 @@
 # Spec: UI foundation
 
-- **Status:** proposed
+- **Status:** in progress — foundation shell, tokens, primitives and data hooks are in `feat/ui-foundation`. The shell geometry follows the usthb platform layout (220px/80px sidebar, sticky page header, rounded content panel, mobile drawer), adapted to FR/EN/AR with RTL and the EcomAssistant brand tokens. Screen reworks are still next.
 - **Related:** [ui-screens.md](ui-screens.md), issue #50
 - **Audience:** `front/` contributors
 

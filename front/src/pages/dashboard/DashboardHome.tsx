@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../lib/api.js'
 import { Badge } from '../../components/ui/Badge.js'
+import { Page } from '../../components/layout/Page.js'
 import { useTranslation } from 'react-i18next'
 
 const recentOrders = [
@@ -49,11 +50,8 @@ export function DashboardHome() {
   ]
 
   return (
-    <div>
-      <h1 className="text-2xl font-bold text-on">{t('title')}</h1>
-      <p className="mt-1 text-sm text-on-muted">{t('subtitle')}</p>
-
-      <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+    <Page title={t('title')} description={t('subtitle')}>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {kpis.map((kpi) => {
           const cardClass = 'relative rounded-lg border border-on bg-surface p-4 sm:p-5'
           const card = (
@@ -177,6 +175,6 @@ export function DashboardHome() {
           ))}
         </div>
       </div>
-    </div>
+    </Page>
   )
 }

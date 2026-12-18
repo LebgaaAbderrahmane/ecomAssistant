@@ -108,4 +108,16 @@ i18n
     },
   })
 
+export function applyDocumentLanguage(language: string) {
+  const base = (language || 'fr').split('-')[0]
+  const lang = base === 'ar' ? 'ar' : base === 'en' ? 'en' : 'fr'
+  document.documentElement.lang = lang
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
+}
+
+if (typeof document !== 'undefined') {
+  applyDocumentLanguage(i18n.language)
+  i18n.on('languageChanged', applyDocumentLanguage)
+}
+
 export default i18n

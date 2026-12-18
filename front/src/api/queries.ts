@@ -1,0 +1,212 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from '../lib/api.js'
+import type {
+  AgentConfig,
+  Customer,
+  DeliveryStatus,
+  Escalation,
+  ListResponse,
+  NotificationItem,
+  Order,
+  Product,
+  StoreStatus,
+  WhatsAppSessionStatus,
+} from './types.js'
+
+export type QueryParams = Record<string, string | number | boolean | undefined | null>
+
+export function buildQuery(params: QueryParams = {}): string {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '' || value === false) continue
+    search.set(key, String(value))
+  }
+  const query = search.toString()
+  return query ? `?${query}` : ''
+}
+
+export const queryKeys = {
+  orders: (params?: QueryParams) => ['orders', params ?? {}] as const,
+  order: (id: string) => ['order', id] as const,
+  customers: (params?: QueryParams) => ['customers', params ?? {}] as const,
+  products: (params?: QueryParams) => ['products', params ?? {}] as const,
+  escalations: (params?: QueryParams) => ['escalations', params ?? {}] as const,
+  notifications: (unreadOnly?: boolean) => ['notifications', { unreadOnly: Boolean(unreadOnly) }] as const,
+  agentConfig: () => ['agent-config'] as const,
+  storeStatus: () => ['store-connection', 'status'] as const,
+  whatsappStatus: () => ['whatsapp', 'status'] as const,
+  deliveryStatus: () => ['delivery', 'status'] as const,
+  dashboardSummary: () => ['dashboard', 'summary'] as const,
+}
+
+export function useOrders(params: QueryParams = {}, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.orders(params),
+    enabled,
+    queryFn: () => api.get<ListResponse<Order>>(`/orders${buildQuery(params)}`),
+  })
+}
+
+export function useOrdersIds(params: QueryParams = {}, enabled = false) {
+  return useQuery({
+    queryKey: [...queryKeys.orders(params), 'ids'],
+    enabled,
+    queryFn: () => api.get<{ ids: string[] }>(`/orders/ids${buildQuery(params)}`),
+  })
+}
+
+export function useOrder(id: string | null) {
+  return useQuery({
+    queryKey: queryKeys.order(id ?? ''),
+    enabled: Boolean(id),
+    queryFn: () => api.get<Order>(`/orders/${id}`),
+  })
+}
+
+export function useCustomers(params: QueryParams = {}, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.customers(params),
+    enabled,
+    queryFn: () => api.get<ListResponse<Customer>>(`/customers${buildQuery(params)}`),
+  })
+}
+
+export function useProducts(params: QueryParams = {}, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.products(params),
+    enabled,
+    queryFn: () => api.get<ListResponse<Product>>(`/products${buildQuery(params)}`),
+  })
+}
+
+export function useEscalations(params: QueryParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.escalations(params),
+    queryFn: () => api.get<ListResponse<Escalation>>(`/escalations${buildQuery(params)}`),
+  })
+}
+
+export function useNotificationsList(unreadOnly = false) {
+  return useQuery({
+    queryKey: queryKeys.notifications(unreadOnly),
+    queryFn: () =>
+      api.get<{ data: NotificationItem[]; unreadCount: number; pagination?: { hasMore: boolean; nextOffset: number | null } }>(
+        `/whatsapp/notifications${buildQuery({ unread: unreadOnly, limit: 20 })}`,
+      ),
+  })
+}
+
+export function useAgentConfig() {
+  return useQuery({
+    queryKey: queryKeys.agentConfig(),
+    queryFn: () => api.get<AgentConfig>('/agent-config'),
+  })
+}
+
+export function useStoreStatus() {
+  return useQuery({
+    queryKey: queryKeys.storeStatus(),
+    queryFn: () => api.get<StoreStatus>('/store-connection/status'),
+  })
+}
+
+export function useWhatsAppStatus() {
+  return useQuery({
+    queryKey: queryKeys.whatsappStatus(),
+    queryFn: () => api.get<WhatsAppSessionStatus>('/whatsapp/session/status'),
+  })
+}
+
+export function useDeliveryStatus() {
+  return useQuery({
+    queryKey: queryKeys.deliveryStatus(),
+    queryFn: () => api.get<DeliveryStatus>('/delivery/status'),
+  })
+}
+
+export function useBulkOrderStatus() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { orderIds: string[]; status: string }) =>
+      api.patch<{ count: number }>('/orders/bulk-status', body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['orders'] })
+      void client.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+  })
+}
+
+export function useBulkOrderHold() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { orderIds: string[]; hold: boolean }) =>
+      api.patch<{ count: number }>('/orders/bulk-hold', body),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['orders'] }),
+  })
+}
+
+export function useBulkProductAgent() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { productIds: string[]; agentEnabled: boolean }) =>
+      api.patch<{ count: number }>('/products/bulk-agent', body),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['products'] }),
+  })
+}
+
+export function useBulkCustomerBlock() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { customerIds: string[]; blocked: boolean }) =>
+      api.patch<{ count: number }>('/customers/bulk-block', body),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['customers'] }),
+  })
+}
+
+export function useResolveEscalation() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.post(`/escalations/${id}/resolve`, {}),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['escalations'] })
+      void client.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+  })
+}
+
+export function useResolveAllEscalations() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post('/escalations/resolve-all', {}),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['escalations'] })
+      void client.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+  })
+}
+
+export function useSaveAgentConfig() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: AgentConfig) => api.put<AgentConfig>('/agent-config', body),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['agent-config'] }),
+  })
+}
+
+export function useMarkNotificationRead() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.post(`/whatsapp/notifications/${id}/read`, {}),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['notifications'] })
+    },
+  })
+}
+
+export function useMarkAllNotificationsRead() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post('/whatsapp/notifications/read-all', {}),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['notifications'] }),
+  })
+}

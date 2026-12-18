@@ -35,5 +35,26 @@
     "billing": "Facturation",
     "logout": "Déconnexion",
     "mySpace": "Mon Espace"
+  },
+  "nav": {
+    "main": "Menu principal",
+    "secondary": "Raccourcis",
+    "collapse": "Réduire le menu",
+    "expand": "Déployer le menu",
+    "openMenu": "Ouvrir le menu",
+    "closeMenu": "Fermer le menu",
+    "skipToContent": "Aller au contenu",
+    "overview": "Vue d’ensemble",
+    "account": "Compte",
+    "logout": "Déconnexion"
+  },
+  "search": {
+    "placeholder": "Rechercher commandes, clients, produits…",
+    "title": "Recherche globale",
+    "empty": "Aucun résultat",
+    "orders": "Commandes",
+    "customers": "Clients",
+    "products": "Produits",
+    "hint": "Entrée pour ouvrir · Échap pour fermer"
   }
 }
