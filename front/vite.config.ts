@@ -18,6 +18,7 @@ export default defineConfig(({ mode }) => {
     "/delivery",
     "/messages",
     "/billing",
+    "/dashboard/summary",
   ];
 
   return {
