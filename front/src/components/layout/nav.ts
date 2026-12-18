@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Bell,
   LayoutDashboard,
+  MessageSquare,
   Package,
   Settings,
   ShoppingCart,
@@ -23,6 +24,7 @@ export interface NavGroup {
 
 export const mainNav: NavItem[] = [
   { labelKey: 'sidebar.home', to: '/dashboard', icon: LayoutDashboard, end: true },
+  { labelKey: 'sidebar.inbox', to: '/dashboard/inbox', icon: MessageSquare },
   { labelKey: 'sidebar.orders', to: '/dashboard/orders', icon: ShoppingCart },
   { labelKey: 'sidebar.customers', to: '/dashboard/customers', icon: Users },
   { labelKey: 'sidebar.catalog', to: '/dashboard/catalog', icon: Package },
@@ -35,6 +37,7 @@ export const secondaryNav: NavItem[] = [
 ]
 
 export const routeTitles: Array<{ prefix: string; labelKey: string }> = [
+  { prefix: '/dashboard/inbox', labelKey: 'sidebar.inbox' },
   { prefix: '/dashboard/orders', labelKey: 'sidebar.orders' },
   { prefix: '/dashboard/customers', labelKey: 'sidebar.customers' },
   { prefix: '/dashboard/catalog', labelKey: 'sidebar.catalog' },

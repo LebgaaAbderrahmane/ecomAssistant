@@ -162,3 +162,86 @@ export interface DeliveryProviderInfo {
   connected: boolean
   available: boolean
 }
+
+export interface InboxCustomer {
+  id: string
+  name: string | null
+  phone: string
+  blocked: boolean
+  wilaya: string | null
+  commune: string | null
+  language: string | null
+  createdAt: string
+}
+
+export interface InboxMessage {
+  id: string
+  conversationId: string
+  content: string
+  text: string
+  contentType: string
+  messageType: string
+  mediaUrl: string | null
+  mimeType: string | null
+  direction: 'IN' | 'OUT'
+  sender: 'CUSTOMER' | 'AI' | 'MERCHANT'
+  role: string
+  deliveryStatus: 'queued' | 'sent' | 'failed' | null
+  deliveryError: string | null
+  whatsappMessageId: string | null
+  createdAt: string
+}
+
+export interface InboxOrderContext {
+  id: string
+  platformOrderId: string
+  productName: string
+  quantity: number
+  totalAmount: number
+  deliveryCost: number
+  status: OrderStatus
+  wilaya: string
+  commune: string
+  address: string | null
+  trackingNumber: string | null
+  createdAt: string
+}
+
+export interface ConversationSummary {
+  id: string
+  status: 'ACTIVE' | 'RESOLVED'
+  owner: 'AI' | 'HUMAN'
+  takenOverByHuman: boolean
+  escalatedAt: string | null
+  escalationReason: string | null
+  lastMessageAt: string | null
+  lastReadMessageAt: string | null
+  currentOrderId: string | null
+  createdAt: string
+  customer: InboxCustomer
+  currentOrder?: { id: string; platformOrderId: string; status: OrderStatus } | null
+  lastMessage: InboxMessage | null
+  unreadCount: number
+}
+
+export interface ConversationContext {
+  currentOrder: InboxOrderContext | null
+  recentOrders: InboxOrderContext[]
+  productsDiscussed: string[]
+  escalationReason: string | null
+  escalatedAt: string | null
+  currentProduct: {
+    id: string
+    name: string
+    price: number
+    currency: string
+    stockStatus: string
+  } | null
+}
+
+export interface ConversationDetail {
+  conversation: ConversationSummary
+  customer: InboxCustomer
+  context: ConversationContext
+  messages: InboxMessage[]
+}

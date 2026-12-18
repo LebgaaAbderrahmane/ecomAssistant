@@ -139,6 +139,17 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           window.dispatchEvent(new CustomEvent("products:synced", { detail: data }));
         }
 
+        if (data.type === "message.created" || data.type === "conversation.updated") {
+          void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+          if (data.conversationId) {
+            void queryClient.invalidateQueries({
+              queryKey: ["conversation-messages", data.conversationId],
+            });
+          }
+          void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+          window.dispatchEvent(new CustomEvent("inbox:updated", { detail: data }));
+        }
+
         if (data.type === "notification") {
           void queryClient.invalidateQueries({ queryKey: ["notifications"] });
           void queryClient.invalidateQueries({ queryKey: ["dashboard"] });

@@ -55,3 +55,9 @@ export function formatPhone(phone: string): string {
   if (clean.startsWith('+')) return clean.replace(/(\+\d{3})(\d{2,3})(\d{2,3})(\d{2,3})/, '$1 $2 $3 $4')
   return clean
 }
+
+export function formatTime(value: string | Date, language?: string): string {
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat(localeFor(language), { timeStyle: 'short' }).format(date)
+}

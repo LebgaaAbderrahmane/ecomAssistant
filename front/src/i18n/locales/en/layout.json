@@ -18,7 +18,8 @@
     "billing": "Billing",
     "planGrowth": "Growth Plan",
     "expiresAt": "Expires on Jul 11, 2026",
-    "manageSubscription": "Manage subscription"
+    "manageSubscription": "Manage subscription",
+    "inbox": "Inbox"
   },
   "topbar": {
     "theme": "Theme",

@@ -8,6 +8,7 @@ import { config } from "../../config";
 import { openwaService } from "./whatsapp.service";
 import { conversationService } from "./conversation.service";
 import { persistMerchantMessage } from "./merchantMessage.service";
+import { inboxEvents } from "../inbox/inboxEvents";
 import { notificationService } from "./notification.service";
 import { AuthenticatedRequest } from "../../middlwares/auth.middlware";
 import { enqueueMessageJob, enqueueOrderCreatedEvent } from "../../queues/message.queue";
@@ -314,6 +315,12 @@ export async function handleWebhook(
             content = fallback;
           }
         }
+
+        inboxEvents.emitMessage({
+          merchantId: waSession.merchantId,
+          conversationId: conversation.id,
+          messageId: savedMessage.id,
+        });
 
         enqueueMessageJob(savedMessage.id).catch((err) => {
           console.error(`[WhatsApp] Failed to enqueue message ${savedMessage.id} for agent:`, err);

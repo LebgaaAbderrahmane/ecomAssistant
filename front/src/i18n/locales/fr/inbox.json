@@ -1,0 +1,104 @@
+{
+  "title": "Boîte de réception",
+  "subtitle": "Lisez, prenez le contrôle et répondez aux conversations clients.",
+  "list": {
+    "searchLabel": "Rechercher une conversation",
+    "searchPlaceholder": "Nom, téléphone ou message...",
+    "filter": "Filtrer",
+    "filterAll": "Toutes",
+    "filterNeedsHuman": "Besoin humain",
+    "filterEscalated": "Escaladées",
+    "filterMine": "Prise en charge",
+    "countTotal": "Total : {{count}}",
+    "empty": "Aucune conversation",
+    "emptyFiltered": "Aucune conversation ne correspond à ces filtres",
+    "loadError": "Impossible de charger les conversations",
+    "unknownCustomer": "Client inconnu",
+    "noMessage": "Aucun message",
+    "escalated": "Escaladée",
+    "end": "Fin de la liste"
+  },
+  "owner": {
+    "human": "Humain",
+    "ai": "IA"
+  },
+  "status": {
+    "active": "Active",
+    "resolved": "Résolue"
+  },
+  "thread": {
+    "placeholderTitle": "Sélectionnez une conversation",
+    "placeholderDescription": "Choisissez une conversation dans la liste pour lire l'historique et répondre.",
+    "back": "Retour aux conversations",
+    "context": "Contexte",
+    "takeOver": "Prendre le contrôle",
+    "handBack": "Rendre à IA",
+    "markUnread": "Marquer non lue",
+    "loadError": "Impossible de charger la conversation",
+    "noMessages": "Aucun message dans cette conversation.",
+    "escalatedBanner": "Conversation escaladée",
+    "escalatedFallback": "Un humain doit intervenir sur cette conversation."
+  },
+  "sender": {
+    "customer": "Client",
+    "ai": "Agent IA",
+    "merchant": "Vous",
+    "system": "Système"
+  },
+  "delivery": {
+    "queued": "En file",
+    "sent": "Envoyé",
+    "failed": "Échec"
+  },
+  "message": {
+    "imageAlt": "Image envoyée",
+    "audioLabel": "Message vocal",
+    "transcript": "Transcription",
+    "download": "Télécharger le fichier",
+    "retry": "Réessayer",
+    "failedHint": "Le message n'a pas pu être envoyé."
+  },
+  "composer": {
+    "placeholder": "Écrire un message...",
+    "send": "Envoyer",
+    "sendHint": "Ctrl/⌘ + Entrée pour envoyer",
+    "disconnected": "WhatsApp est déconnecté. Reconnectez-le dans les paramètres pour répondre.",
+    "takeOverFirst": "Prenez le contrôle de la conversation pour répondre.",
+    "quickRepliesLabel": "Réponses rapides",
+    "quickThanks": "Merci pour votre message !",
+    "quickChecking": "Je vérifie cela et je reviens vers vous.",
+    "quickOrder": "Je vous envoie les détails de votre commande."
+  },
+  "context": {
+    "title": "Contexte",
+    "customer": "Client",
+    "phone": "Téléphone",
+    "location": "Localisation",
+    "language": "Langue",
+    "blocked": "Client bloqué",
+    "currentOrder": "Commande en cours",
+    "noCurrentOrder": "Aucune commande en cours",
+    "viewOrder": "Voir la commande",
+    "recentOrders": "Commandes récentes",
+    "noOrders": "Aucune commande",
+    "products": "Produits discutés",
+    "noProducts": "Aucun produit",
+    "escalation": "Escalade",
+    "escalationFallback": "Un humain doit intervenir sur cette conversation."
+  },
+  "dialogs": {
+    "takeOverTitle": "Prendre le contrôle de la conversation ?",
+    "takeOverDesc": "L'agent IA arrêtera immédiatement de répondre. Vous pourrez répondre aux clients manuellement.",
+    "handBackTitle": "Rendre la conversation à l'agent IA ?",
+    "handBackDesc": "L'agent IA reprendra la conversation au prochain message du client."
+  },
+  "toasts": {
+    "takenOver": "Conversation prise en charge",
+    "handedBack": "Conversation rendue à l'agent IA",
+    "actionError": "L'action n'a pas pu être effectuée",
+    "sendFailed": "Le message n'a pas pu être envoyé. Vous pouvez réessayer.",
+    "sendError": "Impossible d'envoyer le message",
+    "retryError": "Impossible de réessayer le message",
+    "markedUnread": "Conversation marquée comme non lue"
+  }
+}

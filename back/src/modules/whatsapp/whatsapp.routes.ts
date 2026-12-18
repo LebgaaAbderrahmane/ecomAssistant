@@ -6,6 +6,7 @@ import { authenticate, AuthenticatedRequest } from "../../middlwares/auth.middlw
 import { notificationService } from "./notification.service";
 import * as ordersService from "../orders/orders.service";
 import * as productsService from "../products/products.service";
+import { inboxEvents } from "../inbox/inboxEvents";
 
 const router:Router = express.Router();
 
@@ -57,6 +58,20 @@ router.get("/events", authenticate, (req: AuthenticatedRequest, res: Response) =
   };
   productsService.onProductsSynced(productHandler);
 
+  const inboxMessageHandler = (data: { merchantId: string; conversationId: string; messageId?: string }) => {
+    if (data.merchantId === merchantId) {
+      res.write(`data: ${JSON.stringify({ type: "message.created", ...data })}\n\n`);
+    }
+  };
+  inboxEvents.onMessage(inboxMessageHandler);
+
+  const inboxConversationHandler = (data: { merchantId: string; conversationId: string }) => {
+    if (data.merchantId === merchantId) {
+      res.write(`data: ${JSON.stringify({ type: "conversation.updated", ...data })}\n\n`);
+    }
+  };
+  inboxEvents.onConversation(inboxConversationHandler);
+
   prisma.whatsAppSession.findUnique({ where: { merchantId } }).then((waSession) => {
     res.write(`data: ${JSON.stringify({ type: "session.status", status: waSession?.status === "ready" ? "connected" : (waSession?.status ?? "disconnected"), phoneNumber: waSession?.phoneNumber ?? null })}\n\n`);
   }).catch(() => {
@@ -68,6 +83,8 @@ router.get("/events", authenticate, (req: AuthenticatedRequest, res: Response) =
     notificationService.offNotificationCreated(notifHandler);
     ordersService.offOrderCreated(orderHandler);
     productsService.offProductsSynced(productHandler);
+    inboxEvents.offMessage(inboxMessageHandler);
+    inboxEvents.offConversation(inboxConversationHandler);
   });
 });
 

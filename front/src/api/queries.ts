@@ -3,10 +3,13 @@ import { api } from '../lib/api.js'
 import type {
   AgentConfig,
   BulkMutationResult,
+  ConversationDetail,
+  ConversationSummary,
   Customer,
   DeliveryProviderInfo,
   DeliveryStatus,
   Escalation,
+  InboxMessage,
   ListResponse,
   NotificationItem,
   Order,
@@ -40,6 +43,8 @@ export const queryKeys = {
   deliveryStatus: () => ['delivery', 'status'] as const,
   deliveryProviders: () => ['delivery', 'providers'] as const,
   dashboardSummary: () => ['dashboard', 'summary'] as const,
+  conversations: (params?: QueryParams) => ['conversations', params ?? {}] as const,
+  conversationMessages: (id: string) => ['conversation-messages', id] as const,
 }
 
 export function useOrders(params: QueryParams = {}, enabled = true) {
@@ -162,6 +167,108 @@ export function useNotificationsInfinite(unreadOnly = false) {
       ),
     getNextPageParam: (lastPage) =>
       lastPage.pagination?.hasMore ? (lastPage.pagination.nextOffset ?? undefined) : undefined,
+  })
+}
+
+export function useConversationsInfinite(params: QueryParams = {}) {
+  return useInfiniteQuery({
+    queryKey: [...queryKeys.conversations(params), 'infinite'],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      api.get<ListResponse<ConversationSummary>>(
+        `/conversations${buildQuery({ ...params, cursor: pageParam })}`,
+      ),
+    getNextPageParam: (lastPage) =>
+      lastPage.pagination.hasNextPage ? (lastPage.pagination.nextCursor ?? undefined) : undefined,
+    refetchInterval: 5000,
+  })
+}
+
+export function useConversationMessages(id: string | null) {
+  return useQuery({
+    queryKey: queryKeys.conversationMessages(id ?? ''),
+    enabled: Boolean(id),
+    queryFn: () => api.get<ConversationDetail>(`/conversations/${id}/messages`),
+    refetchInterval: 5000,
+  })
+}
+
+export function useTakeOverConversation() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.post(`/conversations/${id}/takeover`, {}),
+    onSuccess: (_data, id) => {
+      void client.invalidateQueries({ queryKey: ['conversations'] })
+      void client.invalidateQueries({ queryKey: queryKeys.conversationMessages(id) })
+    },
+  })
+}
+
+export function useHandBackConversation() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.post(`/conversations/${id}/handback`, {}),
+    onSuccess: (_data, id) => {
+      void client.invalidateQueries({ queryKey: ['conversations'] })
+      void client.invalidateQueries({ queryKey: queryKeys.conversationMessages(id) })
+      void client.invalidateQueries({ queryKey: ['escalations'] })
+      void client.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+  })
+}
+
+export function useSendConversationMessage() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ conversationId, text }: { conversationId: string; text: string }) =>
+      api.post<{ message: InboxMessage }>(`/conversations/${conversationId}/messages`, { text }),
+    onSuccess: (_data, variables) => {
+      void client.invalidateQueries({ queryKey: ['conversations'] })
+      void client.invalidateQueries({
+        queryKey: queryKeys.conversationMessages(variables.conversationId),
+      })
+    },
+  })
+}
+
+export function useRetryConversationMessage() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      conversationId,
+      messageId,
+    }: {
+      conversationId: string
+      messageId: string
+    }) => api.post<{ message: InboxMessage }>(`/conversations/${conversationId}/messages/${messageId}/retry`, {}),
+    onSuccess: (_data, variables) => {
+      void client.invalidateQueries({ queryKey: ['conversations'] })
+      void client.invalidateQueries({
+        queryKey: queryKeys.conversationMessages(variables.conversationId),
+      })
+    },
+  })
+}
+
+export function useMarkConversationRead() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.post(`/conversations/${id}/read`, {}),
+    onSuccess: (_data, id) => {
+      void client.invalidateQueries({ queryKey: ['conversations'] })
+      void client.invalidateQueries({ queryKey: queryKeys.conversationMessages(id) })
+    },
+  })
+}
+
+export function useMarkConversationUnread() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.post(`/conversations/${id}/unread`, {}),
+    onSuccess: (_data, id) => {
+      void client.invalidateQueries({ queryKey: ['conversations'] })
+      void client.invalidateQueries({ queryKey: queryKeys.conversationMessages(id) })
+    },
   })
 }
 

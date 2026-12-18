@@ -44,6 +44,7 @@ const Catalog = lazy(() =>
   import("./pages/dashboard/Catalog.js").then((m) => ({ default: m.Catalog })),
 );
 const Orders = lazy(() => import("./pages/dashboard/Orders.js").then((m) => ({ default: m.Orders })));
+const Inbox = lazy(() => import("./pages/dashboard/inbox/Inbox.js").then((m) => ({ default: m.Inbox })));
 const Escalations = lazy(() =>
   import("./pages/dashboard/Escalations.js").then((m) => ({ default: m.Escalations })),
 );
@@ -107,6 +108,7 @@ export function App() {
                         </Route>
                         <Route path="/dashboard" element={<AppLayout />}>
                           <Route index element={<DashboardHome />} />
+                          <Route path="inbox" element={<Inbox />} />
                           <Route path="orders" element={<Orders />} />
                           <Route path="customers" element={<Customers />} />
                           <Route path="catalog" element={<Catalog />} />

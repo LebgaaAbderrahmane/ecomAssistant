@@ -1,0 +1,104 @@
+{
+  "title": "Inbox",
+  "subtitle": "Read, take over and reply to customer conversations.",
+  "list": {
+    "searchLabel": "Search conversations",
+    "searchPlaceholder": "Name, phone or message...",
+    "filter": "Filter",
+    "filterAll": "All",
+    "filterNeedsHuman": "Needs human",
+    "filterEscalated": "Escalated",
+    "filterMine": "Takeover",
+    "countTotal": "Total: {{count}}",
+    "empty": "No conversations",
+    "emptyFiltered": "No conversations match these filters",
+    "loadError": "Could not load conversations",
+    "unknownCustomer": "Unknown customer",
+    "noMessage": "No message yet",
+    "escalated": "Escalated",
+    "end": "End of list"
+  },
+  "owner": {
+    "human": "Human",
+    "ai": "AI"
+  },
+  "status": {
+    "active": "Active",
+    "resolved": "Resolved"
+  },
+  "thread": {
+    "placeholderTitle": "Select a conversation",
+    "placeholderDescription": "Choose a conversation from the list to read the history and reply.",
+    "back": "Back to conversations",
+    "context": "Context",
+    "takeOver": "Take over",
+    "handBack": "Hand back to AI",
+    "markUnread": "Mark unread",
+    "loadError": "Could not load the conversation",
+    "noMessages": "No messages in this conversation yet.",
+    "escalatedBanner": "Conversation escalated",
+    "escalatedFallback": "A human needs to handle this conversation."
+  },
+  "sender": {
+    "customer": "Customer",
+    "ai": "AI agent",
+    "merchant": "You",
+    "system": "System"
+  },
+  "delivery": {
+    "queued": "Queued",
+    "sent": "Sent",
+    "failed": "Failed"
+  },
+  "message": {
+    "imageAlt": "Shared image",
+    "audioLabel": "Voice message",
+    "transcript": "Transcript",
+    "download": "Download file",
+    "retry": "Retry",
+    "failedHint": "This message could not be sent."
+  },
+  "composer": {
+    "placeholder": "Write a message...",
+    "send": "Send",
+    "sendHint": "Ctrl/⌘ + Enter to send",
+    "disconnected": "WhatsApp is disconnected. Reconnect it in settings to reply.",
+    "takeOverFirst": "Take over the conversation to reply.",
+    "quickRepliesLabel": "Quick replies",
+    "quickThanks": "Thank you for your message!",
+    "quickChecking": "Let me check that and get back to you.",
+    "quickOrder": "I'll send you your order details."
+  },
+  "context": {
+    "title": "Context",
+    "customer": "Customer",
+    "phone": "Phone",
+    "location": "Location",
+    "language": "Language",
+    "blocked": "Blocked customer",
+    "currentOrder": "Current order",
+    "noCurrentOrder": "No current order",
+    "viewOrder": "View order",
+    "recentOrders": "Recent orders",
+    "noOrders": "No orders",
+    "products": "Products discussed",
+    "noProducts": "No product",
+    "escalation": "Escalation",
+    "escalationFallback": "A human needs to handle this conversation."
+  },
+  "dialogs": {
+    "takeOverTitle": "Take over this conversation?",
+    "takeOverDesc": "The AI agent will stop replying immediately. You can reply to the customer manually.",
+    "handBackTitle": "Hand this conversation back to the AI agent?",
+    "handBackDesc": "The AI agent will resume the conversation on the customer's next message."
+  },
+  "toasts": {
+    "takenOver": "Conversation taken over",
+    "handedBack": "Conversation handed back to the AI agent",
+    "actionError": "The action could not be completed",
+    "sendFailed": "The message could not be sent. You can retry.",
+    "sendError": "Could not send the message",
+    "retryError": "Could not retry the message",
+    "markedUnread": "Conversation marked as unread"
+  }
+}

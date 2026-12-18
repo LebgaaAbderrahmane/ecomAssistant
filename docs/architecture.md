@@ -41,7 +41,7 @@ File paths are relative to the repo root. Facts were checked against the code on
 
 **Multi-tenant.** One deployment serves many merchants. Every row in the database belongs to a `merchantId`.
 
-**What is built and what is not.** The message loop works end to end. Confirmation messages are sent. Human takeover works as an on/off switch. The Overview uses real summary data (KPIs, charts, needs-attention queue, recent orders). The conversation inbox and real billing are not built. See [section 13](#13-known-gaps).
+**What is built and what is not.** The message loop works end to end. Confirmation messages are sent. Human takeover works as an on/off switch. The Overview uses real summary data (KPIs, charts, needs-attention queue, recent orders). The Inbox covers conversation history, takeover/handback and merchant replies; real billing is not built. See [section 13](#13-known-gaps).
 
 ---
 
@@ -160,6 +160,7 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 | `/escalations` | `modules/escalations` | `GET /`, `POST /:id/resolve`, `POST /resolve-all` | yes |
 | `/messages` | `modules/fakeMessages` | `POST /fake-messages` | none |
 | `/billing` | `modules/billing` | `POST /checkout`, `GET /webhook`, `GET /payment/success`, `GET /payment/failure` | `checkout` only |
+| `/conversations` | `modules/inbox` | `GET /` (filters: `filter`: `all`, `needs_human`, `escalated`, `mine`; `search`; cursor), `GET /:id/messages`, `POST /:id/messages`, `POST /:id/messages/:messageId/retry`, `POST /:id/takeover`, `POST /:id/handback`, `POST /:id/read`, `POST /:id/unread` | yes |
 | `/delivery` | `modules/delivery` | `status`, `providers`, `config`, `connect`, `disconnect`, `GET/PUT /wilaya-costs`, `ship-order/:orderId`, `parcels`, `tracking/:number`, `POST /webhook/:provider` | all except `webhook` |
 | `/dashboard` | `modules/dashboard` | `GET /summary` | yes |
 
@@ -234,8 +235,8 @@ erDiagram
 | `Product` | Synced catalog item. Price, currency, stock status, category, variants, and an `agentEnabled` flag. |
 | `Customer` | A buyer. Unique on `(merchantId, phone)`. Has `waJid`, `language`, `blocked`, wilaya, commune. |
 | `Order` | A COD order. Product snapshot, quantity, totals, delivery cost, wilaya, commune, street address, status, tracking number, `noAnswerAt` (the "No answer" mark, see section 8.6). |
-| `Conversation` | One per `(merchantId, customerId)`. Holds `state`, `currentOrderId`, `currentProductId`, `takenOverByHuman`, `escalatedAt`, `memory`. |
-| `Message` | One WhatsApp message. Direction `IN` or `OUT`, sender `CUSTOMER`, `AI` or `MERCHANT`, text, media fields, `whatsappMessageId`. |
+| `Conversation` | One per `(merchantId, customerId)`. Holds `state`, `currentOrderId`, `currentProductId`, `takenOverByHuman`, `escalatedAt`, `escalationReason`, `lastReadMessageAt`, `memory`. |
+| `Message` | One WhatsApp message. Direction `IN` or `OUT`, sender `CUSTOMER`, `AI` or `MERCHANT`, text, media fields, `whatsappMessageId`, `deliveryStatus` (`queued`, `sent`, `failed`) and `deliveryError` for merchant replies. |
 | `WilayaDeliveryCost` | Delivery price per wilaya per merchant. |
 | `WhatsAppSession` | One OpenWA session per merchant: session id, status, phone number. |
 | `DeliveryProviderConfig` | The merchant's carrier and credentials. One per merchant. |
@@ -307,6 +308,14 @@ Rules the layer enforces:
 - `GET/PATCH /store-connection/shopify/store-settings` reads and saves the connection's `currency` and `defaultOrderStatus` (`PENDING` or `CONFIRMED`). The dashboard edits the default order status; it decides the status of imported Shopify orders whose financial status is neither `paid` (always `CONFIRMED`) nor `refunded`/`voided` (always `CANCELLED`).
 - On a new order, `ShopifyConnection.upsertOrders` saves the order. The controller then calls `sendOrderNotification`, which creates or updates the conversation and sends a confirmation message. It also emits `order.created`.
 - Catalog sync: `sync-all` and `sync-orders`.
+
+### 4.10.1 Inbox
+
+- `GET /conversations` returns the merchant's conversations, newest activity first, with customer, last message and unread count. Cursor pagination (`cursor`, `limit`) and filters `all`, `needs_human`, `escalated`, `mine`; `search` matches customer name/phone or message text.
+- `GET /conversations/:id/messages` returns the conversation, full message history and context: customer, current order (or latest order), recent orders, products discussed and escalation reason. Every query is scoped by `merchantId`.
+- `POST /conversations/:id/messages` accepts `{ text }` only when a human owns the chat (`takenOverByHuman`) and WhatsApp is connected. It saves the message as `OUT`/`MERCHANT` with `deliveryStatus: queued`, sends through OpenWA and updates it to `sent` or `failed` with `deliveryError`. A failed send is returned as a 201 message row so the UI can show Retry; `POST /conversations/:id/messages/:messageId/retry` re-sends it.
+- `POST /conversations/:id/takeover` sets `takenOverByHuman: true`; `handback` releases it, clears escalation state and queues `TRIGGER_HANDBACK`. `read`/`unread` update `lastReadMessageAt`.
+- Real-time: the `inboxEvents` emitter feeds `message.created` and `conversation.updated` SSE frames through `/whatsapp/events` (the dashboard invalidates Inbox queries); the Inbox also polls every 5 seconds as a fallback.
 
 ### 4.11 Delivery
 
@@ -390,7 +399,7 @@ Order confirmations and delivery notices follow the same rule: the row is create
 1. If `data.id` is already in `Message.whatsappMessageId`, it is our own send: stop, answered with `duplicate`.
 2. Find the conversation by phone, then by LID jid.
 3. Unknown recipient: upsert the customer on `(merchantId, phone)` (keeping the LID jid and push name) and create the conversation.
-4. If the id is unknown, look for an own outgoing row (`direction OUT`, `sender != MERCHANT`) with the same content in that conversation, created in the last 2 minutes. A hit is still our own send (the id the send API returned and the id on the webhook can disagree) and is answered with `duplicate`. The window is measured against our clock, not the webhook timestamp, and MERCHANT rows are excluded so a merchant repeating their own text is stored.
+4. If the id is unknown, look for an own outgoing row (`direction OUT`, either `sender != MERCHANT` or a dashboard send with a `deliveryStatus`) with the same content in that conversation, created in the last 2 minutes. A hit is still our own send (the id the send API returned and the id on the webhook can disagree) and is answered with `duplicate`. The window is measured against our clock, not the webhook timestamp, and MERCHANT rows are excluded so a merchant repeating their own text is stored.
 5. Store the message as `OUT`, `MERCHANT` with the WhatsApp id, and update `lastMessageAt`.
 
 A logged out session produces no `message.sent` at all: with no live Baileys connection nothing the merchant types on the phone is observed, and no row is created. Re-pairing the session is the only fix for that case.

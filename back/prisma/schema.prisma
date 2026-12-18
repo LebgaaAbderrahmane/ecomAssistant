@@ -189,6 +189,7 @@ model Conversation {
   lastMessageAt    DateTime?
   lastReadMessageAt DateTime?
   escalatedAt      DateTime?
+  escalationReason String?
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
 
@@ -241,7 +242,10 @@ model Message {
   parsedIntents Json?
 
   toolResults Json?
-  
+
+  deliveryStatus String?
+  deliveryError  String?
+
   createdAt DateTime @default(now())
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)

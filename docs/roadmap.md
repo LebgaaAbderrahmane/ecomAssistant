@@ -80,13 +80,13 @@ How the system works is in [architecture.md](architecture.md).
 
 ### Next
 
-- [ ] **Conversations page.** See all chats with the full message history.
-- [ ] **Take over from the dashboard.** The merchant writes a reply that goes to WhatsApp, then hands the chat back to the agent.
-- [ ] **Save messages the merchant sends from the phone.** Store them in `Message` with `sender: MERCHANT`, so the agent and the dashboard see them.
+- [x] **Conversations page.** See all chats with the full message history.
+- [x] **Take over from the dashboard.** The merchant writes a reply that goes to WhatsApp, then hands the chat back to the agent.
+- [x] **Save messages the merchant sends from the phone.** Store them in `Message` with `sender: MERCHANT`, so the agent and the dashboard see them.
 - [x] **Follow-up scheduler.** Send the reminders at the times the merchant chose. Stop when the customer answers.
 - [x] **Mark the order "No answer" after the last Follow-up.** A mark on the order, with a filter on the Orders page and a count on the home page.
 - [ ] **Ship when the order is confirmed.** Create the parcel at the carrier and send the tracking number to the customer.
-- [ ] **Delivery price table.** The merchant edits the price for each of the 58 wilayas. A default table comes with a new account.
+- [x] **Delivery price table.** The merchant edits the price for each of the 58 wilayas. A default table comes with a new account.
 - [ ] **Real numbers on the home page.** Confirmation rate, average time to confirm, pending follow-ups, failed orders, and the latest escalations.
 - [ ] **Subscriptions.** Plans, a 14-day free trial, limits, upgrade and downgrade, and the billing page.
 - [ ] **Forgot and reset password pages.**
