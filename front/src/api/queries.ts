@@ -274,6 +274,23 @@ export function useResolveAllEscalations() {
   })
 }
 
+export function useResolveSelectedEscalations() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: async (ids: string[]) => {
+      const results = await Promise.allSettled(
+        ids.map((id) => api.post(`/escalations/${id}/resolve`, {})),
+      )
+      const resolved = results.filter((result) => result.status === 'fulfilled').length
+      return { resolved, failed: ids.length - resolved }
+    },
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['escalations'] })
+      void client.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+  })
+}
+
 export function useSaveAgentConfig() {
   const client = useQueryClient()
   return useMutation({

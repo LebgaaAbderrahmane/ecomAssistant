@@ -1,11 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CheckCircle2, MessageCircle, RefreshCw } from 'lucide-react'
+import { CheckCircle2, MessageCircle, RefreshCw, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { api } from '../../lib/api.js'
 import {
+  buildQuery,
   useEscalationsInfinite,
   useResolveAllEscalations,
   useResolveEscalation,
+  useResolveSelectedEscalations,
 } from '../../api/queries.js'
 import type { Escalation } from '../../api/types.js'
 import { formatDateTime, formatPhone, formatRelativeTime } from '../../lib/format.js'
@@ -16,11 +19,21 @@ import {
   Badge,
   Button,
   buttonVariants,
+  Checkbox,
   EmptyState,
   ErrorState,
+  IconButton,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Skeleton,
   Spinner,
 } from '../../components/primitives/index.js'
+
+type EscalationFilter = 'all' | 'pending' | 'taken_over'
 
 function formatWhatsAppUrl(phone: string): string {
   return `https://wa.me/${phone.replace(/[^0-9]/g, '')}`
@@ -30,10 +43,30 @@ export function Escalations() {
   const { t, i18n } = useTranslation('escalations')
   const { t: tc } = useTranslation('common')
 
-  const escalationsQuery = useEscalationsInfinite({ limit: 20 })
-  const resolveMutation = useResolveEscalation()
-  const resolveAllMutation = useResolveAllEscalations()
+  const [searchInput, setSearchInput] = useState('')
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState<EscalationFilter>('all')
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [resolvingId, setResolvingId] = useState<string | null>(null)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
+
+  const queryParams = useMemo(
+    () => ({
+      search: search || undefined,
+      filter: filter === 'all' ? undefined : filter,
+      limit: 20,
+    }),
+    [search, filter],
+  )
+
+  const escalationsQuery = useEscalationsInfinite(queryParams)
+  const resolveMutation = useResolveEscalation()
+  const resolveSelectedMutation = useResolveSelectedEscalations()
+  const resolveAllMutation = useResolveAllEscalations()
 
   const escalations = useMemo(
     () => escalationsQuery.data?.pages.flatMap((page) => page.data) ?? [],
@@ -47,6 +80,44 @@ export function Escalations() {
     fetchNextPage: escalationsQuery.fetchNextPage,
   })
 
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [search, filter])
+
+  const selectedList = useMemo(() => Array.from(selectedIds), [selectedIds])
+  const allSelected = total > 0 && selectedIds.size >= total
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const handleSelectAll = async (checked: boolean) => {
+    if (!checked) {
+      setSelectedIds(new Set())
+      return
+    }
+    if (total > 0 && escalations.length >= total) {
+      setSelectedIds(new Set(escalations.map((escalation) => escalation.id)))
+      return
+    }
+    try {
+      const response = await api.get<{ ids: string[] }>(
+        `/escalations/ids${buildQuery({
+          search: search || undefined,
+          filter: filter === 'all' ? undefined : filter,
+        })}`,
+      )
+      setSelectedIds(new Set(response.ids))
+    } catch {
+      setSelectedIds(new Set(escalations.map((escalation) => escalation.id)))
+    }
+  }
+
   const handleResolve = async (id: string) => {
     setResolvingId(id)
     try {
@@ -56,6 +127,18 @@ export function Escalations() {
       toast.error(t('resolveError'))
     } finally {
       setResolvingId(null)
+    }
+  }
+
+  const handleResolveSelected = async () => {
+    if (selectedList.length === 0) return
+    try {
+      const result = await resolveSelectedMutation.mutateAsync(selectedList)
+      if (result.resolved > 0) toast.success(t('bulkResolved', { count: result.resolved }))
+      if (result.failed > 0) toast.error(t('bulkError'))
+      setSelectedIds(new Set())
+    } catch {
+      toast.error(t('resolveError'))
     }
   }
 
@@ -69,6 +152,7 @@ export function Escalations() {
   }
 
   const lastMessage = (escalation: Escalation) => escalation.messages[0]?.content || '—'
+  const hasActiveFilters = Boolean(search || filter !== 'all')
 
   const columns: DataTableColumn<Escalation>[] = [
     {
@@ -89,7 +173,7 @@ export function Escalations() {
     {
       key: 'lastMessage',
       header: t('columns.lastMessage'),
-      width: 'w-[38%]',
+      width: 'w-[35%]',
       render: (escalation) => (
         <p className="line-clamp-2 text-sm text-ink-secondary">{lastMessage(escalation)}</p>
       ),
@@ -97,7 +181,7 @@ export function Escalations() {
     {
       key: 'status',
       header: t('columns.status'),
-      width: 'w-[14%]',
+      width: 'w-[13%]',
       render: (escalation) => (
         <Badge variant={escalation.takenOverByHuman ? 'info' : 'warning'}>
           {escalation.takenOverByHuman ? t('status.takenOver') : t('status.pending')}
@@ -107,7 +191,7 @@ export function Escalations() {
     {
       key: 'since',
       header: t('columns.since'),
-      width: 'w-[14%]',
+      width: 'w-[13%]',
       render: (escalation) =>
         escalation.escalatedAt ? (
           <time
@@ -124,7 +208,7 @@ export function Escalations() {
     {
       key: 'actions',
       header: t('columns.actions'),
-      width: 'w-[12%]',
+      width: 'w-[13%]',
       align: 'end',
       render: (escalation) => (
         <div className="flex items-center justify-end gap-1.5">
@@ -152,6 +236,17 @@ export function Escalations() {
     },
   ]
 
+  const mobileHeader = (
+    <div className="flex items-center justify-between gap-2">
+      <Checkbox
+        checked={allSelected}
+        onCheckedChange={(checked) => void handleSelectAll(Boolean(checked))}
+        label={tc('selectAll')}
+      />
+      <span className="text-xs text-ink-muted">{t('openCount', { count: total })}</span>
+    </div>
+  )
+
   return (
     <Page
       title={t('title')}
@@ -166,7 +261,7 @@ export function Escalations() {
               onClick={() => void handleResolveAll()}
             >
               <CheckCircle2 className="size-4" aria-hidden />
-              {t('resolveAll')}
+              <span className="hidden sm:inline">{t('resolveAll')}</span>
             </Button>
           )}
           <Button
@@ -184,10 +279,42 @@ export function Escalations() {
         </>
       }
     >
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="relative w-full sm:max-w-xs">
+          <Search
+            className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-ink-faint"
+            aria-hidden
+          />
+          <Input
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder={t('filters.searchPlaceholder')}
+            aria-label={t('filters.searchLabel')}
+            className="ps-9"
+          />
+        </div>
+        <div className="w-full sm:w-48">
+          <Select
+            value={filter}
+            onValueChange={(value) => setFilter(value as EscalationFilter)}
+          >
+            <SelectTrigger aria-label={t('filters.status')}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t('filters.all')}</SelectItem>
+              <SelectItem value="pending">{t('filters.pending')}</SelectItem>
+              <SelectItem value="taken_over">{t('filters.takenOver')}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
       {escalationsQuery.isPending ? (
         <div className="space-y-3 rounded-card border border-line bg-surface p-4">
           {Array.from({ length: 4 }).map((_, index) => (
             <div key={index} className="flex items-center gap-4">
+              <Skeleton className="h-4 w-4" />
               <Skeleton className="h-4 flex-1" />
               <Skeleton className="h-4 flex-1" />
               <Skeleton className="h-5 w-24 rounded-full" />
@@ -204,8 +331,23 @@ export function Escalations() {
       ) : escalations.length === 0 ? (
         <EmptyState
           icon={<CheckCircle2 className="size-5" />}
-          title={t('empty')}
-          description={t('emptyDescription')}
+          title={hasActiveFilters ? tc('noResults') : t('empty')}
+          description={hasActiveFilters ? undefined : t('emptyDescription')}
+          action={
+            hasActiveFilters ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setSearchInput('')
+                  setSearch('')
+                  setFilter('all')
+                }}
+              >
+                {tc('clear')}
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
         <>
@@ -213,10 +355,32 @@ export function Escalations() {
             columns={columns}
             rows={escalations}
             getRowId={(escalation) => escalation.id}
+            selectedIds={selectedIds}
+            allSelected={allSelected}
+            onToggleSelect={toggleSelect}
+            onToggleSelectAll={(checked) => void handleSelectAll(checked)}
+            selectAllLabel={tc('selectAll')}
+            selectRowLabel={(escalation) =>
+              t('actions.selectEscalation', {
+                name: escalation.customer.name || escalation.customer.phone,
+              })
+            }
+            mobileHeader={mobileHeader}
             renderMobileCard={(escalation) => (
               <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    checked={selectedIds.has(escalation.id)}
+                    onCheckedChange={() => toggleSelect(escalation.id)}
+                    label={
+                      <span className="sr-only">
+                        {t('actions.selectEscalation', {
+                          name: escalation.customer.name || escalation.customer.phone,
+                        })}
+                      </span>
+                    }
+                  />
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-ink">
                       {escalation.customer.name || '—'}
                     </p>
@@ -229,11 +393,11 @@ export function Escalations() {
                   </Badge>
                 </div>
                 {lastMessage(escalation) !== '—' && (
-                  <p className="line-clamp-3 text-sm text-ink-secondary">
+                  <p className="ps-7 line-clamp-3 text-sm text-ink-secondary">
                     {lastMessage(escalation)}
                   </p>
                 )}
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 ps-7">
                   {escalation.escalatedAt ? (
                     <time
                       dateTime={escalation.escalatedAt}
@@ -286,6 +450,37 @@ export function Escalations() {
             ) : null}
           </div>
         </>
+      )}
+
+      {selectedList.length > 0 && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-3">
+          <div
+            role="region"
+            aria-label={t('actions.selectEscalation', { name: `${selectedList.length}` })}
+            className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-card border border-line bg-surface p-2 shadow-pop"
+          >
+            <span className="px-2 text-sm font-semibold text-ink">
+              {t('openCount', { count: selectedList.length })}
+            </span>
+            <Button
+              size="sm"
+              variant="primary"
+              loading={resolveSelectedMutation.isPending}
+              onClick={() => void handleResolveSelected()}
+            >
+              <CheckCircle2 className="size-4" aria-hidden />
+              {t('actions.resolveSelected')}
+            </Button>
+            <IconButton
+              aria-label={tc('deselect')}
+              title={tc('deselect')}
+              size="icon-sm"
+              onClick={() => setSelectedIds(new Set())}
+            >
+              <X aria-hidden />
+            </IconButton>
+          </div>
+        </div>
       )}
     </Page>
   )

@@ -19,5 +19,20 @@
   "empty": "Aucune escalade",
   "emptyDescription": "Les conversations nécessitant votre attention apparaîtront ici",
   "paginationEnd": "Toutes les escalades sont chargées ({{total}}).",
-  "columns.actions": "Actions"
+  "columns.actions": "Actions",
+  "filters": {
+    "label": "Filtres",
+    "searchLabel": "Rechercher une escalade",
+    "searchPlaceholder": "Client, téléphone, message...",
+    "status": "Statut",
+    "all": "Toutes",
+    "pending": "En attente",
+    "takenOver": "Prises en main"
+  },
+  "actions": {
+    "resolveSelected": "Résoudre la sélection",
+    "selectEscalation": "Sélectionner {{name}}"
+  },
+  "bulkResolved": "{{count}} escalade(s) résolue(s)",
+  "bulkError": "Certaines escalades n'ont pas pu être résolues"
 }
