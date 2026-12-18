@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useAuth } from "./auth.js";
 import { api } from "./api.js";
+import { queryClient } from "./queryClient.js";
 
 export interface Notification {
   id: string;
@@ -124,11 +125,18 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         }
 
         if (data.type === "order.created") {
+          void queryClient.invalidateQueries({ queryKey: ["orders"] });
+          void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
           window.dispatchEvent(new CustomEvent("order:created", { detail: data }));
         }
 
         if (data.type === "product.synced") {
+          void queryClient.invalidateQueries({ queryKey: ["products"] });
           window.dispatchEvent(new CustomEvent("products:synced", { detail: data }));
+        }
+
+        if (data.type === "notification") {
+          void queryClient.invalidateQueries({ queryKey: ["notifications"] });
         }
 
         reconnectDelay.current = 1000;

@@ -1,5 +1,6 @@
 import { useAuth } from "../../lib/auth.js";
 import { Badge } from "../../components/ui/Badge.js";
+import { Page } from "../../components/layout/Page.js";
 import { useTranslation } from 'react-i18next';
 
 export function Profile() {
@@ -7,13 +8,8 @@ export function Profile() {
   const { t } = useTranslation('profile');
 
   return (
-    <div>
-      <h1 className="text-2xl font-bold text-on">{t('title')}</h1>
-      <p className="mt-1 text-sm text-on-muted">
-        {t('subtitle')}
-      </p>
-
-      <div className="mt-6 max-w-lg space-y-6">
+    <Page title={t('title')} description={t('subtitle')}>
+      <div className="max-w-lg space-y-6">
         <div className="rounded-lg border border-on bg-surface p-6">
           <div className="flex items-center gap-4">
             <div className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-600 text-2xl font-bold text-white">
@@ -60,6 +56,6 @@ export function Profile() {
           </div>
         </div>
       </div>
-    </div>
+    </Page>
   );
 }

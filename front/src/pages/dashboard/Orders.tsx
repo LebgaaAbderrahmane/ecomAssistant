@@ -8,6 +8,7 @@ import { FilterDropdown } from '../../components/ui/FilterDropdown.js'
 import { DateRangeFilter } from '../../components/ui/DateRangeFilter.js'
 import { DropdownMenu, DropdownMenuItem } from '../../components/ui/DropdownMenu.js'
 import { api } from '../../lib/api.js'
+import { Page } from '../../components/layout/Page.js'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useSearchParams } from 'react-router-dom'
@@ -287,14 +288,8 @@ export function Orders() {
   }, [hasMore, loading, loadingMore, nextCursor])
 
   return (
-    <div>
+    <Page title={t('title')} description={t('subtitle', { count: total })}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-        <div className="shrink-0 flex items-center gap-2">
-          <div>
-            <h1 className="text-2xl font-bold text-on">{t('title')}</h1>
-            <p className="mt-1 text-sm text-on-muted">{t('subtitle', { count: total })}</p>
-          </div>
-        </div>
         <div className="flex items-center gap-2">
           <div className="relative flex-1 sm:max-w-xs">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-faint" />
@@ -562,6 +557,6 @@ export function Orders() {
         orderIds={shipProviderIds}
         onComplete={() => { setSelectedOrders(new Set()); fetchOrders() }}
       />
-    </div>
+    </Page>
   )
 }

@@ -1,18 +1,26 @@
-import { Outlet } from "react-router-dom";
-import { Sidebar } from "./Sidebar.js";
-import { Topbar } from "./Topbar.js";
-import { MobileMenuProvider } from "../../lib/mobileMenu.js";
+import { Outlet } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import { SidebarProvider } from '../../lib/sidebar.js'
+import { Sidebar } from './Sidebar.js'
 
 export function AppLayout() {
+  const { t } = useTranslation('layout')
   return (
-    <MobileMenuProvider>
-      <div className="min-h-screen bg-surface-secondary">
+    <SidebarProvider>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-[60] focus:rounded-btn focus:bg-surface focus:px-3 focus:py-2 focus:text-sm focus:text-ink focus:shadow-pop"
+      >
+        {t('nav.skipToContent')}
+      </a>
+      <div className="flex h-dvh overflow-hidden bg-canvas text-ink">
         <Sidebar />
-        <Topbar />
-        <main className="lg:ml-[250px] pt-6 px-4 sm:px-6 py-6">
-          <Outlet />
-        </main>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <main id="main-content" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <Outlet />
+          </main>
+        </div>
       </div>
-    </MobileMenuProvider>
-  );
+    </SidebarProvider>
+  )
 }

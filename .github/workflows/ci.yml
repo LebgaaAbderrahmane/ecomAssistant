@@ -61,6 +61,8 @@ jobs:
       - run: pnpm --filter ./back db:generate
       - name: Type check and build (back, front)
         run: pnpm run build
+      - name: Front tests
+        run: pnpm --filter @ecomassistant/front test
       - name: Back tests
         run: pnpm --filter ./back test
 

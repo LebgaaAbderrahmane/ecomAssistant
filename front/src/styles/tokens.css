@@ -1,0 +1,122 @@
+:root {
+  color-scheme: light;
+
+  --canvas: 242 248 252;
+  --surface: 255 255 255;
+  --surface-sunken: 232 242 248;
+  --ink: 36 50 69;
+  --ink-muted: 85 98 114;
+  --ink-faint: 100 115 133;
+  --line: 214 236 250;
+  --line-light: 232 242 248;
+  --line-strong: 185 211 231;
+
+  --tabs-active: 214 236 250;
+
+  --brand: 15 110 86;
+  --brand-strong: 11 84 67;
+  --brand-soft: 228 241 235;
+  --brand-soft-strong: 208 236 222;
+
+  --signal: 181 71 8;
+  --signal-soft: 253 240 228;
+  --danger: 180 35 24;
+  --danger-soft: 253 236 234;
+  --success: 6 118 71;
+  --success-soft: 231 244 236;
+  --info: 23 92 211;
+  --info-soft: 234 241 253;
+
+  --sidebar: 242 248 252;
+  --sidebar-foreground: 36 50 69;
+  --sidebar-accent: 228 241 235;
+
+  --shadow-pop: 0 4px 12px rgb(16 32 27 / 0.08);
+  --shadow-drawer: 0 12px 40px rgb(16 32 27 / 0.16);
+
+  --radius-input: 4px;
+  --radius-button: 6px;
+  --radius-card: 10px;
+  --radius-panel: 16px;
+  --radius-drawer: 14px;
+
+  /* Legacy aliases used by screens still being migrated. */
+  --bg: var(--surface);
+  --bg-secondary: var(--canvas);
+  --bg-tertiary: var(--surface-sunken);
+  --text: var(--ink);
+  --text-secondary: 52 67 84;
+  --text-muted: var(--ink-muted);
+  --text-faint: var(--ink-faint);
+  --border: var(--line);
+  --border-light: var(--line-light);
+
+  --brand-50: 225 245 238;
+  --brand-100: 208 236 222;
+  --brand-200: 168 217 189;
+  --brand-300: 128 198 156;
+  --brand-400: 69 168 124;
+  --brand-500: 32 138 98;
+  --brand-600: 15 110 86;
+  --brand-700: 11 84 67;
+  --brand-800: 8 66 52;
+  --brand-900: 5 46 36;
+}
+
+html.dark {
+  color-scheme: dark;
+
+  --canvas: 22 35 48;
+  --surface: 36 50 69;
+  --surface-sunken: 45 61 80;
+  --ink: 242 248 252;
+  --ink-muted: 203 209 216;
+  --ink-faint: 182 192 202;
+  --line: 47 66 88;
+  --line-light: 38 57 77;
+  --line-strong: 61 85 111;
+
+  --tabs-active: 47 66 88;
+
+  --brand: 63 181 138;
+  --brand-strong: 51 156 118;
+  --brand-soft: 27 58 49;
+  --brand-soft-strong: 33 72 60;
+
+  --signal: 253 186 116;
+  --signal-soft: 58 42 27;
+  --danger: 255 194 178;
+  --danger-soft: 61 37 35;
+  --success: 134 239 172;
+  --success-soft: 23 52 42;
+  --info: 147 197 253;
+  --info-soft: 29 48 74;
+
+  --sidebar: 26 42 58;
+  --sidebar-foreground: 242 248 252;
+  --sidebar-accent: 36 54 69;
+
+  --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.35);
+  --shadow-drawer: 0 16px 48px rgb(0 0 0 / 0.5);
+
+  --bg: var(--surface);
+  --bg-secondary: var(--canvas);
+  --bg-tertiary: var(--surface-sunken);
+  --text: var(--ink);
+  --text-secondary: 225 232 239;
+  --text-muted: var(--ink-muted);
+  --text-faint: var(--ink-faint);
+  --border: var(--line);
+  --border-light: var(--line-light);
+
+  --brand-50: 18 53 43;
+  --brand-100: 22 70 54;
+  --brand-200: 28 93 71;
+  --brand-300: 122 216 179;
+  --brand-400: 90 198 156;
+  --brand-500: 53 166 124;
+  --brand-600: 32 138 98;
+  --brand-700: 26 115 82;
+  --brand-800: 21 92 67;
+  --brand-900: 14 61 45;
+}

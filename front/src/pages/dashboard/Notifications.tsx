@@ -10,6 +10,7 @@ import {
 import { Badge } from "../../components/ui/Badge.js";
 import { Button } from "../../components/ui/Button.js";
 import { api } from "../../lib/api.js";
+import { Page } from "../../components/layout/Page.js";
 import { useTranslation } from 'react-i18next';
 
 interface Notification {
@@ -110,20 +111,16 @@ export function Notifications() {
   };
 
   return (
-    <div>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-on">{t('title')}</h1>
-          <p className="mt-1 text-sm text-on-muted">
-            {t('subtitle')}
-          </p>
-        </div>
+    <Page
+      title={t('title')}
+      description={t('subtitle')}
+      actions={
         <Button variant="secondary" size="sm" onClick={markAllAsRead}>
           {t('markAllRead')}
         </Button>
-      </div>
-
-      <div className="mt-6 flex gap-2">
+      }
+    >
+      <div className="flex gap-2">
         <button
           onClick={() => setUnreadOnly(false)}
           className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
@@ -212,6 +209,6 @@ export function Notifications() {
           </>
         )}
       </div>
-    </div>
+    </Page>
   );
 }
