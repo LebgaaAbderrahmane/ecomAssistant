@@ -107,7 +107,7 @@ export function OrderActivityChart({
 
   return (
     <figure className="m-0" aria-label={ariaLabel}>
-      <div className="relative h-[268px] w-full min-w-0">
+      <div className="relative h-[232px] w-full min-w-0">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             data={series}

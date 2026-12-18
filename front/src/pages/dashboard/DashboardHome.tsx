@@ -34,7 +34,7 @@ import {
   useWhatsAppStatus,
 } from '../../api/queries.js'
 import type { DashboardAttentionItem, DashboardSummary, Order } from '../../api/types.js'
-import { OrderActivityChart, StatusBreakdownChart } from '../../components/charts/index.js'
+import { OrderActivityChart } from '../../components/charts/index.js'
 import { Page } from '../../components/layout/Page.js'
 import {
   Badge,
@@ -106,7 +106,7 @@ function OverviewSkeleton({ label }: { label: string }) {
   return (
     <div role="status" aria-live="polite" className="space-y-6">
       <span className="sr-only">{label}</span>
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[0, 1, 2, 3].map((card) => (
           <Card key={card} className="space-y-3 p-4 sm:p-5">
             <Skeleton className="h-4 w-28" />
@@ -201,13 +201,13 @@ function AttentionCard({
 
   return (
     <Card className="p-0">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
-        <div>
-          <h2 className="text-base font-semibold text-ink">{t('attention.title')}</h2>
-          <p className="mt-0.5 text-[13px] text-ink-muted">{t('attention.description')}</p>
+      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-ink">{t('attention.title')}</h2>
+          <p className="mt-0.5 truncate text-xs text-ink-muted">{t('attention.description')}</p>
         </div>
         {items.length > 0 && (
-          <Badge variant={hasDanger ? 'danger' : 'warning'}>
+          <Badge variant={hasDanger ? 'danger' : 'warning'} className="shrink-0">
             {t('attention.count', { count: items.length })}
           </Badge>
         )}
@@ -232,25 +232,29 @@ function AttentionCard({
               return (
                 <li
                   key={item.id}
-                  className="flex flex-wrap items-start gap-3 border-b border-line-light px-4 py-3 last:border-0 sm:flex-nowrap sm:px-5"
+                  className="border-b border-line-light px-4 py-3 last:border-0"
                 >
-                  <span
-                    className={cn(
-                      'mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full',
-                      severityTone(item.severity),
-                    )}
-                  >
-                    <Icon className="size-4" aria-hidden />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-medium text-ink">{item.title}</p>
-                      <span className="sr-only">{t(`attention.severity.${item.severity}`)}</span>
+                  <div className="flex items-start gap-2.5">
+                    <span
+                      className={cn(
+                        'mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full',
+                        severityTone(item.severity),
+                      )}
+                    >
+                      <Icon className="size-4" aria-hidden />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="truncate text-sm font-medium text-ink">{item.title}</p>
+                        <span className="sr-only">{t(`attention.severity.${item.severity}`)}</span>
+                      </div>
+                      {item.context && (
+                        <p className="mt-0.5 line-clamp-2 text-xs text-ink-muted">{item.context}</p>
+                      )}
                     </div>
-                    {item.context && <p className="mt-0.5 text-[13px] text-ink-muted">{item.context}</p>}
                   </div>
-                  <div className="flex w-full shrink-0 items-center justify-between gap-3 sm:w-auto sm:justify-end">
-                    {ageIso && (
+                  <div className="mt-2 flex items-center justify-between gap-2 ps-[38px]">
+                    {ageIso ? (
                       <time
                         dateTime={ageIso}
                         title={formatDateTime(ageIso, language)}
@@ -258,8 +262,10 @@ function AttentionCard({
                       >
                         {formatRelativeTime(ageIso, language)}
                       </time>
+                    ) : (
+                      <span />
                     )}
-                    <Button asChild variant="secondary" size="sm">
+                    <Button asChild variant="secondary" size="sm" className="h-8">
                       <Link to={item.href || '/dashboard'}>
                         {t(`attention.actions.${attentionActionKey(item.kind)}`)}
                         <ChevronRight className="rtl:rotate-180" aria-hidden />
@@ -306,7 +312,7 @@ function KpiCard({
   } as const
 
   return (
-    <Card className="flex flex-col justify-between gap-3 p-4 sm:p-5">
+    <Card className="flex flex-col justify-between gap-2 p-3.5 sm:p-4">
       <div className="flex items-start justify-between gap-2">
         <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink-muted">
           {label}
@@ -325,15 +331,15 @@ function KpiCard({
         </p>
         <span
           className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-card',
+            'flex size-8 shrink-0 items-center justify-center rounded-card',
             toneClasses[tone],
           )}
           aria-hidden
         >
-          <Icon className="size-[18px]" />
+          <Icon className="size-4" />
         </span>
       </div>
-      <p className="font-mono text-2xl font-semibold tabular-nums text-ink sm:text-[28px]">
+      <p className="font-mono text-2xl font-semibold leading-none tabular-nums text-ink">
         {value}
       </p>
     </Card>
@@ -358,7 +364,7 @@ function KpiGrid({
       : empty
 
   return (
-    <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
       <KpiCard
         icon={CheckCircle2}
         tone="brand"
@@ -387,69 +393,6 @@ function KpiGrid({
         hint={t('pulse.hints.medianResponse')}
         value={duration}
       />
-    </div>
-  )
-}
-
-function ChartsGrid({
-  charts,
-  language,
-  t,
-}: {
-  charts: DashboardSummary['charts'] | undefined
-  language: string | undefined
-  t: TFunction
-}) {
-  const orderTrend = charts?.orderTrend ?? []
-  const statusBreakdown = charts?.statusBreakdown ?? []
-  const formatShortDate = (date: string) =>
-    new Intl.DateTimeFormat(language || 'fr', { day: '2-digit', month: '2-digit' }).format(
-      new Date(`${date}T12:00:00`),
-    )
-  const formatChartNumber = (value: number) =>
-    new Intl.NumberFormat(language || 'fr', { maximumFractionDigits: 0 }).format(value)
-
-  return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-      <Card className="min-w-0">
-        <CardHeader
-          title={t('charts.activity.title')}
-          description={t('charts.activity.description')}
-        />
-        <OrderActivityChart
-          data={orderTrend}
-          title={t('charts.activity.title')}
-          emptyLabel={t('charts.activity.empty')}
-          ariaLabel={t('charts.activity.aria')}
-          legend={{
-            received: t('charts.activity.legend.received'),
-            confirmed: t('charts.activity.legend.confirmed'),
-          }}
-          tooltip={{
-            created: t('charts.activity.tooltip.created'),
-            confirmed: t('charts.activity.tooltip.confirmed'),
-            pending: t('charts.activity.tooltip.pending'),
-            cancelled: t('charts.activity.tooltip.cancelled'),
-          }}
-          formatDate={formatShortDate}
-          formatNumber={formatChartNumber}
-        />
-      </Card>
-
-      <Card className="min-w-0">
-        <CardHeader
-          title={t('charts.status.title')}
-          description={t('charts.status.description')}
-        />
-        <StatusBreakdownChart
-          data={statusBreakdown}
-          ariaLabel={t('charts.status.aria')}
-          emptyLabel={t('charts.status.empty')}
-          totalLabel={t('charts.status.total')}
-          statusLabel={(status) => t(`recentOrders.status.${status}`, { defaultValue: status })}
-          formatNumber={formatChartNumber}
-        />
-      </Card>
     </div>
   )
 }
@@ -681,7 +624,6 @@ export function DashboardHome() {
   const displayName = user?.name?.trim() || user?.email?.split('@')[0]
   const title = displayName ? t('greeting', { name: displayName }) : t('greetingFallback')
   const dateLabel = formatDate(new Date(), language, {
-    weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
@@ -739,14 +681,48 @@ export function DashboardHome() {
       {summaryQuery.isSuccess && summary && !isNewAccount && (
         <>
           <KpiGrid pulse={summary.pulse} language={language} t={t} />
-          <ChartsGrid charts={summary.charts} language={language} t={t} />
-          <AttentionCard
-            items={attention}
-            showAll={showAllAttention}
-            onToggle={() => setShowAllAttention((value) => !value)}
-            language={language}
-            t={t}
-          />
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+            <Card className="min-w-0">
+              <CardHeader
+                title={t('charts.activity.title')}
+                description={t('charts.activity.description')}
+              />
+              <OrderActivityChart
+                data={summary.charts?.orderTrend ?? []}
+                title={t('charts.activity.title')}
+                emptyLabel={t('charts.activity.empty')}
+                ariaLabel={t('charts.activity.aria')}
+                legend={{
+                  received: t('charts.activity.legend.received'),
+                  confirmed: t('charts.activity.legend.confirmed'),
+                }}
+                tooltip={{
+                  created: t('charts.activity.tooltip.created'),
+                  confirmed: t('charts.activity.tooltip.confirmed'),
+                  pending: t('charts.activity.tooltip.pending'),
+                  cancelled: t('charts.activity.tooltip.cancelled'),
+                }}
+                formatDate={(date) =>
+                  new Intl.DateTimeFormat(language || 'fr', {
+                    day: '2-digit',
+                    month: '2-digit',
+                  }).format(new Date(`${date}T12:00:00`))
+                }
+                formatNumber={(value) =>
+                  new Intl.NumberFormat(language || 'fr', {
+                    maximumFractionDigits: 0,
+                  }).format(value)
+                }
+              />
+            </Card>
+            <AttentionCard
+              items={attention}
+              showAll={showAllAttention}
+              onToggle={() => setShowAllAttention((value) => !value)}
+              language={language}
+              t={t}
+            />
+          </div>
           <RecentOrdersCard orders={summary.recentOrders} language={language} t={t} />
         </>
       )}

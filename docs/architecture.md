@@ -671,7 +671,7 @@ Server state uses TanStack Query (`front/src/api/queries.ts`); accessible primit
 | `/onboarding/whatsapp` | QR pairing | 20 s QR refresh, polling timeout, pairing-code tab |
 | `/onboarding/agent` | agent settings | |
 | `/onboarding/activate` | activation | |
-| `/dashboard` | Overview | Real KPIs, order activity + status charts, needs-attention queue, recent orders |
+| `/dashboard` | Overview | Real KPIs, order activity chart, needs-attention queue beside it, recent orders |
 | `/dashboard/orders` | orders ledger | URL state (views, filters, sort, cursor), `?order=<id>` detail drawer, bulk actions, ship |
 | `/dashboard/customers` | customers | Bulk block |
 | `/dashboard/catalog` | products | Toggle agent per product |
