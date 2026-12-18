@@ -67,7 +67,17 @@
     "escalationThreshold": "عتبة التصعيد",
     "escalationThresholdHint": "عدد الردود الفاشلة المتتالية قبل النقل إلى إنسان",
     "saved": "تم حفظ الإعدادات",
-    "saveError": "خطأ في الحفظ"
+    "saveError": "خطأ في الحفظ",
+    "derja": "الدارجة",
+    "arabic": "العربية",
+    "behavior": "السلوك",
+    "templateText": "نص الرسالة",
+    "delayNumber": "متابعة {{index}}",
+    "invalidThreshold": "بين 1 و 10",
+    "fixErrors": "صحّح الحقول المشار إليها",
+    "upToDate": "لا توجد تغييرات",
+    "unsaved": "تغييرات غير محفوظة",
+    "unsavedWarning": "لديك تغييرات غير محفوظة. هل تريد مغادرة هذه الصفحة؟"
   },
   "store": {
     "description": "إدارة اتصال متجر شوبيفاي والإعدادات associated.",

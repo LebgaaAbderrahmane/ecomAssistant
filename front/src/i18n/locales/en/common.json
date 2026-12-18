@@ -54,5 +54,6 @@
   },
   "refresh": "Refresh",
   "clear": "Clear",
-  "loadError": "Unable to load data."
+  "loadError": "Unable to load data.",
+  "reset": "Reset"
 }

@@ -67,7 +67,17 @@
     "escalationThreshold": "Seuil d'escalade",
     "escalationThresholdHint": "Nombre de réponses échouées de suite avant transfert à un humain",
     "saved": "Configuration sauvegardée",
-    "saveError": "Erreur de sauvegarde"
+    "saveError": "Erreur de sauvegarde",
+    "derja": "Derja",
+    "arabic": "Arabe",
+    "behavior": "Comportement",
+    "templateText": "Texte du message",
+    "delayNumber": "Relance {{index}}",
+    "invalidThreshold": "Entre 1 et 10",
+    "fixErrors": "Corrigez les champs en erreur",
+    "upToDate": "Aucune modification",
+    "unsaved": "Modifications non enregistrées",
+    "unsavedWarning": "Vous avez des modifications non enregistrées. Quitter cette page ?"
   },
   "store": {
     "description": "Gérez la connexion à votre boutique Shopify et les paramètres associés.",

@@ -67,7 +67,17 @@
     "escalationThreshold": "Escalation threshold",
     "escalationThresholdHint": "Number of failed replies in a row before transfer to a human",
     "saved": "Configuration saved",
-    "saveError": "Save error"
+    "saveError": "Save error",
+    "derja": "Derja",
+    "arabic": "Arabic",
+    "behavior": "Behavior",
+    "templateText": "Message text",
+    "delayNumber": "Follow-up {{index}}",
+    "invalidThreshold": "Between 1 and 10",
+    "fixErrors": "Fix the highlighted fields",
+    "upToDate": "No changes",
+    "unsaved": "Unsaved changes",
+    "unsavedWarning": "You have unsaved changes. Leave this page?"
   },
   "store": {
     "description": "Manage your Shopify store connection and related settings.",

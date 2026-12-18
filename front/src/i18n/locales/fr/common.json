@@ -54,5 +54,6 @@
   },
   "refresh": "Actualiser",
   "clear": "Effacer",
-  "loadError": "Impossible de charger les données."
+  "loadError": "Impossible de charger les données.",
+  "reset": "Réinitialiser"
 }
