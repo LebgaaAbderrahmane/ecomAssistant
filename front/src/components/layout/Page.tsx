@@ -36,6 +36,10 @@ export function Page({
           )}
         >
           <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
+            <div
+              aria-hidden
+              className="pointer-events-none sticky top-0 z-30 -mb-3 h-3 bg-surface sm:-mb-4 sm:h-4 lg:-mb-5 lg:h-5"
+            />
             <div className="space-y-6 p-3 sm:p-4 lg:p-5">{children}</div>
           </div>
         </div>
