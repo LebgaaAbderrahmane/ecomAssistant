@@ -86,5 +86,34 @@
     "title": "Could not load the dashboard",
     "description": "The activity summary is unavailable. Check your connection and try again.",
     "retry": "Retry"
+  },
+  "kpi": {
+    "noData": "—"
+  },
+  "charts": {
+    "activity": {
+      "title": "Order activity",
+      "description": "Orders received over the last 14 days, by outcome.",
+      "aria": "Chart of orders received over the last 14 days",
+      "empty": "No orders in the last 14 days",
+      "legend": {
+        "confirmed": "Confirmed",
+        "pending": "Pending",
+        "cancelled": "Cancelled"
+      },
+      "tooltip": {
+        "created": "Received",
+        "confirmed": "Confirmed",
+        "pending": "Pending",
+        "cancelled": "Cancelled"
+      }
+    },
+    "status": {
+      "title": "Status breakdown",
+      "description": "All orders by current status.",
+      "aria": "Breakdown of all orders by status",
+      "empty": "No orders to show",
+      "total": "orders"
+    }
   }
 }

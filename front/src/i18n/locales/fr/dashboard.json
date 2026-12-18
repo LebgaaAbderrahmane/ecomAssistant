@@ -86,5 +86,34 @@
     "title": "Impossible de charger le tableau de bord",
     "description": "Le résumé de l'activité n'est pas disponible. Vérifiez votre connexion puis réessayez.",
     "retry": "Réessayer"
+  },
+  "kpi": {
+    "noData": "—"
+  },
+  "charts": {
+    "activity": {
+      "title": "Activité des commandes",
+      "description": "Commandes reçues sur les 14 derniers jours, par résultat.",
+      "aria": "Graphique des commandes reçues sur les 14 derniers jours",
+      "empty": "Aucune commande sur les 14 derniers jours",
+      "legend": {
+        "confirmed": "Confirmées",
+        "pending": "En attente",
+        "cancelled": "Annulées"
+      },
+      "tooltip": {
+        "created": "Reçues",
+        "confirmed": "Confirmées",
+        "pending": "En attente",
+        "cancelled": "Annulées"
+      }
+    },
+    "status": {
+      "title": "Répartition des statuts",
+      "description": "Toutes les commandes par statut actuel.",
+      "aria": "Répartition de toutes les commandes par statut",
+      "empty": "Aucune commande à afficher",
+      "total": "commandes"
+    }
   }
 }

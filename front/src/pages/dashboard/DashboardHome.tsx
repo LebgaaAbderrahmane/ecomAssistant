@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
+  Clock,
   Info,
   Package,
   PackageOpen,
@@ -33,6 +34,7 @@ import {
   useWhatsAppStatus,
 } from '../../api/queries.js'
 import type { DashboardAttentionItem, DashboardSummary, Order } from '../../api/types.js'
+import { OrderActivityChart, StatusBreakdownChart } from '../../components/charts/index.js'
 import { Page } from '../../components/layout/Page.js'
 import {
   Badge,
@@ -104,6 +106,40 @@ function OverviewSkeleton({ label }: { label: string }) {
   return (
     <div role="status" aria-live="polite" className="space-y-6">
       <span className="sr-only">{label}</span>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((card) => (
+          <Card key={card} className="space-y-3 p-4 sm:p-5">
+            <Skeleton className="h-4 w-28" />
+            <div className="flex items-end justify-between gap-3">
+              <Skeleton className="h-8 w-16" />
+              <Skeleton className="size-9 rounded-card" />
+            </div>
+          </Card>
+        ))}
+      </div>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <Card>
+          <div className="mb-4 space-y-1.5">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-3 w-64 max-w-full" />
+          </div>
+          <Skeleton className="h-56 w-full rounded-card" />
+        </Card>
+        <Card>
+          <div className="mb-4 space-y-1.5">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-3 w-48 max-w-full" />
+          </div>
+          <div className="flex flex-col items-center gap-4 sm:flex-row">
+            <Skeleton className="size-36 shrink-0 rounded-full" />
+            <div className="w-full flex-1 space-y-2.5">
+              {[0, 1, 2, 3].map((row) => (
+                <Skeleton key={row} className="h-4 w-full" />
+              ))}
+            </div>
+          </div>
+        </Card>
+      </div>
       <Card className="p-0">
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
           <div className="space-y-1.5">
@@ -123,14 +159,6 @@ function OverviewSkeleton({ label }: { label: string }) {
               <Skeleton className="h-8 w-24 shrink-0" />
             </div>
           ))}
-        </div>
-      </Card>
-      <Card className="px-4 py-3 sm:px-5">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <Skeleton className="h-4 w-28" />
-          <Skeleton className="h-4 w-36" />
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-4 w-28" />
         </div>
       </Card>
       <Card>
@@ -257,7 +285,62 @@ function AttentionCard({
   )
 }
 
-function PulseCard({
+function KpiCard({
+  icon: Icon,
+  label,
+  hint,
+  value,
+  tone,
+}: {
+  icon: LucideIcon
+  label: string
+  hint: string
+  value: string
+  tone: 'brand' | 'signal' | 'danger' | 'info'
+}) {
+  const toneClasses = {
+    brand: 'bg-brand-soft text-brand-700 dark:text-brand-300',
+    signal: 'bg-signal-soft text-signal',
+    danger: 'bg-danger-soft text-danger',
+    info: 'bg-info-soft text-info',
+  } as const
+
+  return (
+    <Card className="flex flex-col justify-between gap-3 p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink-muted">
+          {label}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={hint}
+                className="inline-flex rounded-full text-ink-faint transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+              >
+                <Info className="size-3.5" aria-hidden />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{hint}</TooltipContent>
+          </Tooltip>
+        </p>
+        <span
+          className={cn(
+            'flex size-9 shrink-0 items-center justify-center rounded-card',
+            toneClasses[tone],
+          )}
+          aria-hidden
+        >
+          <Icon className="size-[18px]" />
+        </span>
+      </div>
+      <p className="font-mono text-2xl font-semibold tabular-nums text-ink sm:text-[28px]">
+        {value}
+      </p>
+    </Card>
+  )
+}
+
+function KpiGrid({
   pulse,
   language,
   t,
@@ -266,76 +349,109 @@ function PulseCard({
   language: string | undefined
   t: TFunction
 }) {
-  const metrics: Array<{ key: string; label: string; hint: string; value: string }> = []
-
-  if (typeof pulse?.confirmedToday === 'number') {
-    metrics.push({
-      key: 'confirmedToday',
-      label: t('pulse.confirmedToday'),
-      hint: t('pulse.hints.confirmedToday'),
-      value: formatCount(pulse.confirmedToday, language),
-    })
-  }
-  if (typeof pulse?.waitingOnCustomer === 'number') {
-    metrics.push({
-      key: 'waitingOnCustomer',
-      label: t('pulse.waitingOnCustomer'),
-      hint: t('pulse.hints.waitingOnCustomer'),
-      value: formatCount(pulse.waitingOnCustomer, language),
-    })
-  }
-  if (typeof pulse?.escalations === 'number') {
-    metrics.push({
-      key: 'escalations',
-      label: t('pulse.escalations'),
-      hint: t('pulse.hints.escalations'),
-      value: formatCount(pulse.escalations, language),
-    })
-  }
-  if (typeof pulse?.medianResponseSeconds === 'number') {
-    metrics.push({
-      key: 'medianResponseSeconds',
-      label: t('pulse.medianResponse'),
-      hint: t('pulse.hints.medianResponse'),
-      value: formatDuration(pulse.medianResponseSeconds, language, t),
-    })
-  }
+  const empty = t('kpi.noData')
+  const valueOrEmpty = (value: number | null | undefined) =>
+    typeof value === 'number' ? formatCount(value, language) : empty
+  const duration =
+    typeof pulse?.medianResponseSeconds === 'number'
+      ? formatDuration(pulse.medianResponseSeconds, language, t)
+      : empty
 
   return (
-    <Card className="px-4 py-3 sm:px-5">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-2">
-          <Activity className="size-4 text-brand-600" aria-hidden />
-          <h2 className="text-sm font-semibold text-ink">{t('pulse.title')}</h2>
-        </div>
-        {metrics.length === 0 ? (
-          <p className="text-[13px] text-ink-muted">{t('pulse.empty')}</p>
-        ) : (
-          <dl className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            {metrics.map((metric) => (
-              <div key={metric.key} className="flex items-baseline gap-1.5">
-                <dt className="flex items-center gap-1 text-[13px] text-ink-muted">
-                  {metric.label}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label={metric.hint}
-                        className="inline-flex rounded-full text-ink-faint transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                      >
-                        <Info className="size-3.5" aria-hidden />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent>{metric.hint}</TooltipContent>
-                  </Tooltip>
-                </dt>
-                <dd className="font-mono text-sm font-semibold tabular-nums text-ink">{metric.value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </div>
-    </Card>
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <KpiCard
+        icon={CheckCircle2}
+        tone="brand"
+        label={t('pulse.confirmedToday')}
+        hint={t('pulse.hints.confirmedToday')}
+        value={valueOrEmpty(pulse?.confirmedToday)}
+      />
+      <KpiCard
+        icon={Clock}
+        tone="signal"
+        label={t('pulse.waitingOnCustomer')}
+        hint={t('pulse.hints.waitingOnCustomer')}
+        value={valueOrEmpty(pulse?.waitingOnCustomer)}
+      />
+      <KpiCard
+        icon={AlertTriangle}
+        tone="danger"
+        label={t('pulse.escalations')}
+        hint={t('pulse.hints.escalations')}
+        value={valueOrEmpty(pulse?.escalations)}
+      />
+      <KpiCard
+        icon={Activity}
+        tone="info"
+        label={t('pulse.medianResponse')}
+        hint={t('pulse.hints.medianResponse')}
+        value={duration}
+      />
+    </div>
+  )
+}
+
+function ChartsGrid({
+  charts,
+  language,
+  t,
+}: {
+  charts: DashboardSummary['charts'] | undefined
+  language: string | undefined
+  t: TFunction
+}) {
+  const orderTrend = charts?.orderTrend ?? []
+  const statusBreakdown = charts?.statusBreakdown ?? []
+  const formatShortDate = (date: string) =>
+    new Intl.DateTimeFormat(language || 'fr', { day: '2-digit', month: '2-digit' }).format(
+      new Date(`${date}T12:00:00`),
+    )
+  const formatChartNumber = (value: number) =>
+    new Intl.NumberFormat(language || 'fr', { maximumFractionDigits: 0 }).format(value)
+
+  return (
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+      <Card className="min-w-0">
+        <CardHeader
+          title={t('charts.activity.title')}
+          description={t('charts.activity.description')}
+        />
+        <OrderActivityChart
+          data={orderTrend}
+          title={t('charts.activity.title')}
+          emptyLabel={t('charts.activity.empty')}
+          ariaLabel={t('charts.activity.aria')}
+          legend={{
+            confirmed: t('charts.activity.legend.confirmed'),
+            pending: t('charts.activity.legend.pending'),
+            cancelled: t('charts.activity.legend.cancelled'),
+          }}
+          tooltip={{
+            created: t('charts.activity.tooltip.created'),
+            confirmed: t('charts.activity.tooltip.confirmed'),
+            pending: t('charts.activity.tooltip.pending'),
+            cancelled: t('charts.activity.tooltip.cancelled'),
+          }}
+          formatDate={formatShortDate}
+          formatNumber={formatChartNumber}
+        />
+      </Card>
+
+      <Card className="min-w-0">
+        <CardHeader
+          title={t('charts.status.title')}
+          description={t('charts.status.description')}
+        />
+        <StatusBreakdownChart
+          data={statusBreakdown}
+          ariaLabel={t('charts.status.aria')}
+          emptyLabel={t('charts.status.empty')}
+          totalLabel={t('charts.status.total')}
+          statusLabel={(status) => t(`recentOrders.status.${status}`, { defaultValue: status })}
+          formatNumber={formatChartNumber}
+        />
+      </Card>
+    </div>
   )
 }
 
@@ -623,6 +739,8 @@ export function DashboardHome() {
 
       {summaryQuery.isSuccess && summary && !isNewAccount && (
         <>
+          <KpiGrid pulse={summary.pulse} language={language} t={t} />
+          <ChartsGrid charts={summary.charts} language={language} t={t} />
           <AttentionCard
             items={attention}
             showAll={showAllAttention}
@@ -630,7 +748,6 @@ export function DashboardHome() {
             language={language}
             t={t}
           />
-          <PulseCard pulse={summary.pulse} language={language} t={t} />
           <RecentOrdersCard orders={summary.recentOrders} language={language} t={t} />
         </>
       )}
