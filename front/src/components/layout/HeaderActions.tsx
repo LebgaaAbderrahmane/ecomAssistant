@@ -42,8 +42,8 @@ function NotificationsMenu() {
           aria-label={t('topbar.notifications')}
           title={t('topbar.notifications')}
           size="icon-sm"
-          variant="ghost"
-          className="relative"
+          variant="secondary"
+          className="relative size-9"
         >
           <Bell aria-hidden />
           {!whatsappConnected && whatsappConnected !== undefined && (
@@ -130,7 +130,7 @@ function LanguageMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton aria-label="Language" title="Language" size="icon-sm" variant="ghost">
+        <IconButton aria-label="Language" title="Language" size="icon-sm" variant="secondary" className="size-9">
           <Globe aria-hidden />
         </IconButton>
       </DropdownMenuTrigger>
@@ -153,7 +153,7 @@ function ThemeMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton aria-label={t('topbar.theme')} title={t('topbar.theme')} size="icon-sm" variant="ghost">
+        <IconButton aria-label={t('topbar.theme')} title={t('topbar.theme')} size="icon-sm" variant="secondary" className="size-9">
           <Sun className="hidden dark:block" aria-hidden />
           <Moon className="dark:hidden" aria-hidden />
         </IconButton>
