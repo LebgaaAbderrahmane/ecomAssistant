@@ -116,7 +116,7 @@ Facts to know:
 
 ### 4.1 Stack
 
-Node 22, Express 4, TypeScript, Prisma 5 on Postgres, BullMQ 5 on Redis, `@grpc/grpc-js`, zod, pino, passport (Google), bcrypt, SendGrid.
+Node 22, Express 4, TypeScript, Prisma 5 on Postgres, BullMQ 5 on Redis, `@grpc/grpc-js`, zod, pino, passport (Google), bcrypt, Nodemailer (SMTP) with optional SendGrid fallback.
 It runs with `tsx`. Tests use the built-in `node:test` runner.
 
 ### 4.2 Boot sequence (`back/src/index.ts`)
@@ -126,7 +126,7 @@ It runs with `tsx`. Tests use the built-in `node:test` runner.
 3. `app.listen(PORT)`. `PORT` comes from `process.env.PORT`, default 3000. `config.port` (from `API_PORT`) is defined but nothing uses it, so setting `API_PORT` has no effect.
 4. `startToolServer()` starts the gRPC `ToolService` on `0.0.0.0:50051`. A failure here is logged and does not stop the API.
 
-`email.worker.ts` throws at import if the SendGrid key is missing. So the API cannot start without it.
+`email.worker.ts` builds the mail service at import. It uses SMTP when SMTP env vars are set, otherwise SendGrid when `EMAIL_PROVIDER_API_KEY` is set, and otherwise a development log transport. Production throws if no transport is configured; development no longer needs SendGrid to start.
 
 ### 4.3 HTTP pipeline (`back/src/app.ts`)
 
@@ -196,10 +196,12 @@ Metric definitions are in `docs/metrics/README.md`.
 | `message` | WhatsApp webhook, fake messages; website orders, `bulk-hold` resume and escalation resolve (agent events) | `relay.worker.ts` (concurrency 5) | Calls the agent for one message (see section 8.1), or tells it about `order_created` / `handback` (8.2, 8.4) | 5, backoff 1 s exponential |
 | `order-confirmation` | `orders.service.ts::ingestOrder` | `order.worker.ts` (concurrency 5) | Sends the confirmation text for an order. It skips an order that is not `PENDING` | 3, backoff 2 s exponential |
 | `follow-up` | `followUps.plan.ts::planFollowUpsFor`, after every agent reply and after the COD confirmation text | `followUp.worker.ts` (concurrency 5) | A delayed job per wait time. Sends one Follow-up (see section 8.6) | 3, backoff 5 s exponential |
-| `email` | auth service | `email.worker.ts` | Sends verification and reset emails | with backoff |
+| `email` | auth service | `email.worker.ts` | Sends localized verification/reset emails through the configured mail transport (SMTP, SendGrid or dev log). Job payloads carry a short-lived Redis `codeRef`, never the plaintext code | with backoff |
 
 Queue names and options are in `back/src/queues/`.
 `follow-up` is the only queue with delayed jobs.
+
+Email delivery lives in `back/src/modules/mail/`. `resolveMailTransport` selects SMTP, SendGrid or the development log transport; SMTP uses Nodemailer with Gmail defaults (`smtp.gmail.com:465`, implicit TLS) and the `EMAIL_*` variables also used by `usthb-mosque-platform`. Templates are FR/EN/AR with escaped HTML and RTL Arabic; the auth service stores the OTP transiently in Redis (`mail-code:<ref>`, 15 min) and passes only `codeRef` to BullMQ.
 
 ### 4.7 Events and live updates
 
@@ -760,9 +762,9 @@ Variables by owner:
 | LLM (back) | `GEMINI_API_KEY_1..6` | back media and catalog tools |
 | Shopify | `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `SHOPIFY_SCOPES` | back |
 | Billing | `CHARGILY_*` | back |
-| Email | `EMAIL_PROVIDER_API_KEY`, `EMAIL_FROM` | back |
+| Email | `EMAIL_TRANSPORT` (optional), `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASSWORD`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, optional `EMAIL_PROVIDER_API_KEY` | back |
 
-`back/src/config/index.ts` throws at start if a required variable is missing. These have no fallback: `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CHARGILY_BASE_URL`, `CHARGILY_PUBLIC_KEY`, `CHARGILY_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. The email worker also needs `EMAIL_PROVIDER_API_KEY` and `EMAIL_FROM`, and the Gemini client needs at least one Gemini key. So `back` cannot start without payment, Google, email and Gemini settings, even for local work.
+`back/src/config/index.ts` throws at start if a required variable is missing. These have no fallback: `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CHARGILY_BASE_URL`, `CHARGILY_PUBLIC_KEY`, `CHARGILY_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. The Gemini client needs at least one Gemini key. Email is not required to start in development: the mail service logs messages when no SMTP or SendGrid credentials are set. Production requires either SMTP (`EMAIL_USER` and `EMAIL_PASSWORD`, optionally `EMAIL_HOST`/`EMAIL_PORT`) or `EMAIL_PROVIDER_API_KEY`.
 It has silent fallbacks for `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET` and `INTERNAL_API_KEY`, and `NODE_ENV` defaults to `development`.
 `.env.example` still lists `MESSAGE_HANDLER` and `LANGSMITH_*`, which no code reads.
 

@@ -1,9 +1,10 @@
 import prisma from "../../config/db.config";
-import { redis } from "../../config";
+import { config, redis } from "../../config";
 import { generateToken } from "../../lib/jwt";
 import { hashPassword, comparePassword } from "../../lib/crypto";
 import { generateOTP, hashOTP, compareOTP } from "../../lib/otp";
 import { emailQueue } from "../../queues/email.queue";
+import { storeMailCode } from "../mail/mail-code";
 import crypto from "crypto";
 
 const REFRESH_TOKEN_TTL = Number(process.env.REFRESH_TOKEN_TTL) || 60 * 60 * 24 * 30;
@@ -57,15 +58,17 @@ export const registerMerchant = async (
   }
 
   const otp = generateOTP();
-  console.log(`\n🔑 [DEV] OTP for ${email}: ${otp}\n`);
+  if (config.isDev) console.log(`\n🔑 [DEV] OTP for ${email}: ${otp}\n`);
   const hashedOTP = await hashOTP(otp);
 
   await redis.set(`otp:${email}`, hashedOTP, { EX: 600 });
 
+  const codeRef = await storeMailCode(otp);
   await emailQueue.add("send-verification", {
     to: email,
     shopName,
-    code: otp,
+    codeRef,
+    language: merchant.preferredLanguage,
   });
 
   return merchant;
@@ -223,15 +226,17 @@ export const forgetPassword = async (email: string) => {
   }
 
   const otp = generateOTP();
-  console.log(`\n🔑 [DEV] Reset OTP for ${email}: ${otp}\n`);
+  if (config.isDev) console.log(`\n🔑 [DEV] Reset OTP for ${email}: ${otp}\n`);
   const hashedOTP = await hashOTP(otp);
 
   await redis.set(`reset-otp:${email}`, hashedOTP, { EX: 600 });
 
+  const codeRef = await storeMailCode(otp);
   await emailQueue.add("send-reset-password", {
     to: email,
     shopName: merchant.shopName,
-    code: otp,
+    codeRef,
+    language: merchant.preferredLanguage,
   });
 
   return { message: "Password reset code sent successfully" };
