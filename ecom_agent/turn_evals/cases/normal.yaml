@@ -248,6 +248,31 @@ cases:
     reply: greets and says how it can help (order a product, ask a price, the delivery or an order), does not ask which product
   metadata: {lang: derdja_latin}
 
+# Photo: back adds its description after the customer's text
+- name: photo_alone_is_a_search
+  inputs:
+    steps: ["[Photo: A black Nike Air Max running shoe with a white sole, size label 42]"]
+  expected_output:
+    results: []
+    reply: shows Nike Air Max at 12000 DA
+  metadata: {lang: derdja_latin}
+
+- name: photo_with_text_is_an_order
+  inputs:
+    steps: ["nheb hadi wa7da\n[Photo: A Casio wrist watch with a steel bracelet]", "Oran, Es Senia, cité 200 logements", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p2, quantity: 1, wilaya: Oran}
+  metadata: {lang: derdja_latin}
+
+- name: photo_of_a_receipt_is_not_a_yes
+  inputs:
+    steps: ["nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "[Photo: A payment receipt on a phone screen, transaction OK, confirmed]"]
+  expected_output:
+    results: []
+    reply: does not say the order is confirmed
+  metadata: {lang: derdja_latin}
+
 # Follow-up: the customer stopped answering, the agent repeats the waiting question, then the customer answers
 - name: follow_up_cod_then_yes
   inputs:

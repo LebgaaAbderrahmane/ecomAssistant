@@ -124,6 +124,21 @@ _HUMAN_WILL_REPLY: dict[Language, str] = {
     "arabic": "سيرد عليك أحد موظفي المتجر قريبًا.",
 }
 
+_NOT_READ: dict[str, dict[Language, str]] = {
+    "voice": {
+        "derdja_latin": "Ma qdertch nesma3 l'vocal ta3ek. 3awed ab3tou wela ktebli.",
+        "derdja_arabic": "ما قدرتش نسمع الفوكال تاعك. عاود ابعثو ولا اكتبلي.",
+        "french": "Je n'ai pas pu écouter votre message vocal. Pouvez-vous le renvoyer ou m'écrire ?",
+        "arabic": "لم أتمكن من سماع رسالتك الصوتية. هل يمكنك إعادة إرسالها أو الكتابة لي؟",
+    },
+    "image": {
+        "derdja_latin": "Ma qdertch nchouf tswira ta3ek. 3awed ab3atha wela ktebli.",
+        "derdja_arabic": "ما قدرتش نشوف التصويرة تاعك. عاود ابعثها ولا اكتبلي.",
+        "french": "Je n'ai pas pu ouvrir votre photo. Pouvez-vous la renvoyer ou m'écrire ?",
+        "arabic": "لم أتمكن من فتح صورتك. هل يمكنك إعادة إرسالها أو الكتابة لي؟",
+    },
+}
+
 # Replies with no list: the {placeholders} are the Reply fields.
 _TEXT: dict[str, dict[Language, str]] = {
     "no_match": {
@@ -288,6 +303,12 @@ _TEXT: dict[str, dict[Language, str]] = {
 def human_will_reply(language: Language) -> str:
     """Fixed, so it works when every LLM is down."""
     return _HUMAN_WILL_REPLY[language]
+
+
+def media_not_read(message_type: str, language: Language) -> str | None:
+    """None: the message is not a voice note or a photo."""
+    texts = _NOT_READ.get(message_type)
+    return texts[language] if texts else None
 
 
 def _price(price: Decimal) -> str:

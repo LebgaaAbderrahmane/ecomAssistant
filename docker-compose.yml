@@ -105,6 +105,8 @@ services:
       - ENGINE_TYPE=baileys
       - SSRF_ALLOWED_HOSTS=back,host.docker.internal
       - RESOLVE_LID_TO_PHONE=true
+      # 18 MB. A bigger file is left out of the webhook: as base64 it passes back's 25 MB limit (back/src/app.ts).
+      - MEDIA_DOWNLOAD_MAX_BYTES=18874368
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

@@ -11,11 +11,12 @@ import { uploadsRoot } from './lib/uploads';
 const app: Express = express()
 
 app.use(cors())
-app.use(express.json({
-  verify: (req: any, _res, buf) => {
-    req.rawBody = buf;
-  }
-}));
+const keepRawBody = (req: any, _res: unknown, buf: Buffer) => {
+  req.rawBody = buf;
+};
+// Voice notes and photos come inside the JSON. docker-compose.yml makes OpenWA leave out files that do not fit.
+app.use('/whatsapp/webhook', express.json({ limit: '25mb', verify: keepRawBody }));
+app.use(express.json({ verify: keepRawBody }));
 app.use(cookieParser())
 app.use(passport.initialize())
 app.use(csrfProtection)
