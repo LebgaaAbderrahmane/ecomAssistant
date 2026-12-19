@@ -452,6 +452,8 @@ export class ShopifyConnection extends AbstractStoreConnection {
             quantity: firstItem.quantity,
             totalAmount: parseFloat(o.total_price),
             currency: o.currency ?? product.currency,
+            // Part of total_price. Kept apart, so a new quantity does not multiply it.
+            deliveryCost: parseFloat(o.total_shipping_price_set?.shop_money?.amount ?? "0"),
             status: mapShopifyOrderStatus(o.financial_status, defaultOrderStatus),
           },
         });

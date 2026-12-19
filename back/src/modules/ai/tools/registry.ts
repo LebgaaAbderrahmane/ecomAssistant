@@ -647,7 +647,8 @@ const modifyOrder: ToolHandler = async (entities) => {
   let deliveryCostValue = order.deliveryCost;
   if (wilaya && wilaya !== order.wilaya) {
     const deliveryCostRow = order.currency === 'DZD' ? await findDeliveryCost(parsedArgs.data.merchantId, wilaya) : null;
-    deliveryCostValue = deliveryCostRow?.cost ?? 0;
+    // No cost for this wilaya: keep what the customer was told, never drop it to 0.
+    deliveryCostValue = deliveryCostRow?.cost ?? order.deliveryCost;
     updateData.deliveryCost = deliveryCostValue;
   }
 

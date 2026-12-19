@@ -1,8 +1,10 @@
+import pytest
+
 from turn.core.session import State
 from turn.core.understood import CartOp
 from turn.run import run_turn
 
-from .helpers import customer_says, phrases, understands
+from .helpers import customer_says, order_created, phrases, understands
 
 
 def add(product: str | None = None, position: int | None = None, quantity: int | None = None) -> dict:
@@ -61,7 +63,12 @@ def test_an_unclear_pick_asks_which_one(make_deps, store):
     assert store.load("c1").draft is None
 
 
-def test_two_products_and_the_address_in_one_message(make_deps, shop, store):
+@pytest.mark.parametrize("returning", [False, True])
+def test_two_products_and_the_address_in_one_message(make_deps, shop, store, returning):
+    if returning:
+        # An old order, shipped since the customer last wrote.
+        run_turn(order_created(), make_deps(understands(), phrases("...")))
+        shop.orders["o1"].update(status="SHIPPED", trackingNumber="TRK1")
     ops = [{"op": "add", "product": name, "position": None, "quantity": 1} for name in ("Nike", "montre")]
     llm1 = understands(cart_ops=ops, wilaya="Oran", commune="Es Senia", street="rue 5")
     llm2 = phrases("...")

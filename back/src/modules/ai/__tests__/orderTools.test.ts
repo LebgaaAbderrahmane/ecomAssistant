@@ -228,6 +228,15 @@ describe('modifyOrder', () => {
     });
   }
 
+  it('another wilaya with no delivery cost keeps the delivery the customer was told', async () => {
+    const db = fakeOrder({ id: 'o1', status: 'PENDING', trackingNumber: null });
+    fakeModel('wilayaDeliveryCost', { findUnique: async () => null });
+
+    await executeTool('modifyOrder', { orderId: 'o1', merchantId: 'm1', customerId: 'c1', wilaya: 'Alger' });
+
+    assert.deepEqual(db.updates, [{ wilaya: 'Alger', deliveryCost: 600, totalAmount: 12600 }]);
+  });
+
   it('keeps the price the customer ordered at', async () => {
     const db = fakeOrder({ id: 'o1', status: 'PENDING', trackingNumber: null });
     const street = { orderId: 'o1', merchantId: 'm1', customerId: 'c1', address: 'rue 5' };

@@ -34,8 +34,8 @@ from turn_guard import TurnGuard, TurnResult
 
 logger = logging.getLogger(__name__)
 
-# The most reads: two product searches, each with its commune check. A yes to the Summary needs 2 writes: createOrder, confirmOrder.
-MAX_READS = 4
+# The most reads: the old order, then two product searches, each with its commune check. A yes to the Summary needs 2 writes: createOrder, confirmOrder.
+MAX_READS = 5
 MAX_WRITES = 2
 # A read from back's own database: it must leave the Turn time for LLM 1 and LLM 2.
 RECENT_CHAT_SECONDS = 2.0

@@ -230,9 +230,12 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
   });
 
   it('paid website order: no question', async () => {
-    const order = await websiteOrder({ financial_status: 'paid', phone: '0550112233' });
+    const order = await websiteOrder({
+      financial_status: 'paid', phone: '0550112233', total_shipping_price_set: { shop_money: { amount: '500.00' } },
+    });
 
     assert.equal(order.status, 'CONFIRMED');
+    assert.deepEqual([order.totalAmount, order.deliveryCost], [12000, 500]);
     await until(() => sent.length === 1);
     assert.match(sent[0], /est confirmée/);
     assert.doesNotMatch(sent[0], /Confirmez-vous/);
