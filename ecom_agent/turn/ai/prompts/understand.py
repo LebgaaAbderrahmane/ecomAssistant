@@ -34,12 +34,12 @@ Never guess. Only fill what the message says.
   a "no" or a cancel is not anger.
 - search: the product name the customer only asks about, in their words ("Nike", "montre"). Null if none.
   When the customer wants to order the product, put it in cart_ops instead and leave search null.
-  A price or stock question that names no product is about the last product in the customer's order, or the
+  A price, stock or details question that names no product is about the last product in the customer's order, or the
   only product we showed: put that product's name in search. If there is none, leave search null.
 - question: what the customer asks about, when the message asks something: price ("bch7al"), delivery (cost or
   time of the delivery), stock (is it available), order_status (where is my order, did it ship), products
   (what the store has / the catalog: "wach kayen les produits", "what do you have", "qu'est-ce que vous avez"),
-  or other.
+  details (tell me more about a product, a photo, a video: "les détails", "tswira", "warrili"), or other.
   Null when the message asks nothing. A question never changes the order: answer, cart_ops and the address
   fields stay empty unless the message also says them. A catalog/products question leaves search null and
   sets question "products".
@@ -68,6 +68,7 @@ Never guess. Only fill what the message says.
 Examples (other fields null, false or []):
 - "3andkom Nike?" -> search "Nike", question "other"
 - "wach kayen les produits 3ndkom ?" / "what products do you have?" / "quels produits avez-vous ?" -> question "products", search null
+- "a3tini details ta3 Nike" / "vous avez une photo de la Nike ?" -> search "Nike", question "details"
 - "nheb nakhod 2 Nike" -> cart_ops [add product "Nike" quantity 2]
 - "bghit lewla" -> cart_ops [add position 1]
 - "dir 3" (the order holds a product) -> cart_ops [set_qty quantity 3]

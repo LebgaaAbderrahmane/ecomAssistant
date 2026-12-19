@@ -77,6 +77,24 @@ function parseOptionalJson<T>(value: string | null | undefined): T | undefined {
   }
 }
 
+// Enough for a WhatsApp message.
+const DESCRIPTION_LENGTH = 400;
+
+/** Shopify descriptions are HTML. */
+const plainText = (html: string): string => {
+  const text = html
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&(#39|rsquo);/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > DESCRIPTION_LENGTH ? `${text.slice(0, DESCRIPTION_LENGTH)}...` : text;
+};
+
+const BROWSE_LIMIT = 20;
+
 function formatProducts(products: Product[]) {
   return products.map((p) => ({
     id: p.id,
@@ -84,6 +102,8 @@ function formatProducts(products: Product[]) {
     price: p.price,
     currency: p.currency,
     stockStatus: p.stockStatus,
+    description: plainText(p.description),
+    imageUrl: (p.images as string[] | null)?.[0] ?? '',
   }));
 }
 
@@ -101,9 +121,12 @@ const searchProducts: ToolHandler = async (entities) => {
         stockStatus: 'in_stock',
       },
       orderBy: [{ name: 'asc' }],
-      take: 20,
+      take: BROWSE_LIMIT + 1,
     });
-    return { success: true, data: { products: formatProducts(available) } };
+    return {
+      success: true,
+      data: { products: formatProducts(available.slice(0, BROWSE_LIMIT)), more: available.length > BROWSE_LIMIT },
+    };
   }
 
   // A pure explicit catalog query — no memory, no bare-reference resolution.

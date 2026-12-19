@@ -17,6 +17,7 @@ const makeDeps = (overrides: Partial<ReplyServiceDeps> = {}): ReplyServiceDeps =
   conversationUpdate: async () => undefined,
   whatsAppSessionFindUnique: async () => ({ sessionId: 'sess-1', status: 'connected' }),
   sendMessagesSequentially: async () => [],
+  sendImage: async () => 'wa-img',
   ...overrides,
 });
 
@@ -51,6 +52,24 @@ describe('deliverAssistantReply', () => {
 
     assert.equal(send.mock.callCount(), 1);
     assert.deepEqual(send.mock.calls[0].arguments[2], ['Bonjour seul']);
+  });
+
+  it('a product photo goes out with the text as its caption, or the text alone when the photo fails', async (t) => {
+    const sendTexts = t.mock.fn(async (_s: string, _p: string, _t: string[]) => ['wa-text']);
+    const photo = t.mock.fn(async (..._args: string[]) => 'wa-img');
+    await deliverAssistantReply('conv-1', 'Nike', makeDeps({ sendMessagesSequentially: sendTexts, sendImage: photo }), 'https://x/1.png');
+
+    assert.deepEqual(photo.mock.calls[0].arguments, ['sess-1', '+21369999991', 'https://x/1.png', 'Nike']);
+    assert.equal(sendTexts.mock.callCount(), 0);
+
+    const broken = makeDeps({
+      sendMessagesSequentially: sendTexts,
+      sendImage: async () => {
+        throw new Error('404');
+      },
+    });
+    assert.equal(await deliverAssistantReply('conv-1', 'Nike', broken, 'https://x/1.png'), true);
+    assert.equal(sendTexts.mock.callCount(), 1);
   });
 
   it('records the WhatsApp ids returned by the send on the persisted rows', async () => {

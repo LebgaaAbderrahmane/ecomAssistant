@@ -43,6 +43,8 @@ export interface ProcessMessageResponse {
   decision: string;
   text: string;
   escalateReason?: string;
+  // A product photo to send before the text.
+  imageUrl?: string;
 }
 
 export type AgentDecision =

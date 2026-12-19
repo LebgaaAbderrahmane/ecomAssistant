@@ -29,7 +29,7 @@ export interface AgentBridgeDeps {
   } | null>;
   findCustomer: (customerId: string) => Promise<BridgeCustomer | null>;
   callAgent: (request: ProcessMessageRequest) => Promise<ProcessMessageResponse>;
-  deliverReply: (conversationId: string, text: string) => Promise<void>;
+  deliverReply: (conversationId: string, text: string, imageUrl?: string) => Promise<void>;
   escalate: (
     conversation: { id: string; merchantId: string },
     customer: { id: string; name: string | null; phone: string | null } | null
@@ -111,7 +111,7 @@ export const runAgentBridge = async (
       console.log(`[message] ${messageId} -> already answered with a later message`);
       return;
     }
-    await deps.deliverReply(conversation.id, response.text);
+    await deps.deliverReply(conversation.id, response.text, response.imageUrl || undefined);
     console.log(`[message] ${messageId} -> agent reply: "${response.text}"`);
     return;
   }

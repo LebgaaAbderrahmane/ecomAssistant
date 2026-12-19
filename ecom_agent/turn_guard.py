@@ -22,6 +22,7 @@ class TurnResult:
     escalate: bool
     text: str = ""
     reason: str = ""
+    image_url: str = ""
 
 
 class InMemoryTurnResults:
@@ -49,12 +50,13 @@ _SETUP = (
         created_at timestamptz NOT NULL DEFAULT now(),
         PRIMARY KEY (conversation_id, message_id)
     )""",
+    "ALTER TABLE agent.turn_results ADD COLUMN IF NOT EXISTS image_url text NOT NULL DEFAULT ''",
     # The old LangGraph notes store (#138). Nothing reads it any more.
     "DROP TABLE IF EXISTS agent.store, agent.store_migrations",
 )
-_LOAD = "SELECT escalate, text, reason FROM agent.turn_results WHERE conversation_id = %s AND message_id = %s"
-_SAVE = """INSERT INTO agent.turn_results (conversation_id, message_id, escalate, text, reason)
-    VALUES (%s, %s, %s, %s, %s) ON CONFLICT (conversation_id, message_id) DO NOTHING"""
+_LOAD = "SELECT escalate, text, reason, image_url FROM agent.turn_results WHERE conversation_id = %s AND message_id = %s"
+_SAVE = """INSERT INTO agent.turn_results (conversation_id, message_id, escalate, text, reason, image_url)
+    VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (conversation_id, message_id) DO NOTHING"""
 
 
 class PostgresTurnResults:
@@ -67,11 +69,13 @@ class PostgresTurnResults:
     def load(self, conversation_id: str, message_id: str) -> TurnResult | None:
         with psycopg.connect(self._database_url) as conn:
             row = conn.execute(_LOAD, (conversation_id, message_id)).fetchone()
-        return TurnResult(escalate=row[0], text=row[1], reason=row[2]) if row else None
+        return TurnResult(escalate=row[0], text=row[1], reason=row[2], image_url=row[3]) if row else None
 
     def save(self, conversation_id: str, message_id: str, result: TurnResult) -> None:
         with psycopg.connect(self._database_url) as conn:
-            conn.execute(_SAVE, (conversation_id, message_id, result.escalate, result.text, result.reason))
+            conn.execute(
+                _SAVE, (conversation_id, message_id, result.escalate, result.text, result.reason, result.image_url),
+            )
 
 
 class TurnGuard:

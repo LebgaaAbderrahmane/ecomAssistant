@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from turn.core.reply import (
-    AnswerCodFirst, AskNewOrder, AskWhich, CartChanged, DeliveryCost, OrderChanged, OrderStatusInfo, ProductList, Reply,
+    AnswerCodFirst, AskNewOrder, AskWhich, CartChanged, DeliveryCost, OrderChanged, OrderStatusInfo, ProductDetails, ProductList, Reply,
     Summary,
 )
 from turn.core.session import CartItem, DeliveryAddress, Product
@@ -13,6 +13,24 @@ _PRODUCTS_INTRO: dict[Language, str] = {
     "derdja_arabic": "هادو لي عندنا:",
     "french": "Voici ce que nous avons :",
     "arabic": "هذه المنتجات المتوفرة لدينا:",
+}
+_MORE_PRODUCTS: dict[Language, str] = {
+    "derdja_latin": "W 3andna produits okhrin. 3la wach rak thawes?",
+    "derdja_arabic": "وعندنا منتوجات أخرى. على واش راك تحوس؟",
+    "french": "Et nous avons d'autres produits. Que cherchez-vous ?",
+    "arabic": "ولدينا منتجات أخرى. عمّ تبحث؟",
+}
+_SOLD_OUT: dict[Language, str] = {
+    "derdja_latin": "Ma b9ach disponible dorka.",
+    "derdja_arabic": "ما بقاش متوفر دركا.",
+    "french": "Il n'est plus disponible pour le moment.",
+    "arabic": "غير متوفر حاليًا.",
+}
+_NO_PHOTO: dict[Language, str] = {
+    "derdja_latin": "Ma 3andnach tswira ta3ou dorka.",
+    "derdja_arabic": "ما عندناش تصويرة تاعو دركا.",
+    "french": "Nous n'avons pas de photo pour le moment.",
+    "arabic": "لا تتوفر لدينا صورة له حاليًا.",
 }
 _ASK_WHICH: dict[Language, str] = {
     "derdja_latin": "Wach men wa7ed thab?",
@@ -293,8 +311,13 @@ def template_reply(reply: Reply, language: Language) -> str:
     if reply.kind in _TEXT:
         return _TEXT[reply.kind][language].format(**reply.model_dump())
     match reply:
-        case ProductList(products=products):
-            return "\n".join([_PRODUCTS_INTRO[language], *(_line(p) for p in products)])
+        case ProductList(products=products, more=more):
+            lines = [_PRODUCTS_INTRO[language], *(_line(p) for p in products)]
+            return "\n".join(lines + ([_MORE_PRODUCTS[language]] if more else []))
+        case ProductDetails(product=product, description=description, has_photo=has_photo):
+            lines = [f"{product.name}: {_price(product.price)} {product.currency}", description]
+            lines += [_SOLD_OUT[language] if product.sold_out() else "", "" if has_photo else _NO_PHOTO[language]]
+            return "\n".join(line for line in lines if line)
         case DeliveryCost(wilaya=wilaya, cost=cost, currency=currency):
             return _DELIVERY_COST[language].format(wilaya=wilaya, cost=_price(cost), currency=currency)
         case AnswerCodFirst(keep=keep):

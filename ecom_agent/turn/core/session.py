@@ -21,6 +21,12 @@ class Product(BaseModel):
     price: Decimal
     currency: str
     stock_status: str
+    # Not saved in the Session and not sent to LLM 2 in a list: only ProductDetails shows them.
+    description: str = Field(default="", exclude=True)
+    image_url: str = Field(default="", exclude=True)
+
+    def sold_out(self) -> bool:
+        return self.stock_status.lower() == "out_of_stock"
 
 
 class CartItem(BaseModel):

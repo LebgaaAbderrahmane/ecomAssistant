@@ -205,6 +205,7 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
         return agent_pb2.ProcessMessageResponse(
             decision=agent_pb2.ProcessMessageResponse.DECISION_REPLY,
             text=output.reply,
+            image_url=output.image_url or "",
         )
 
 

@@ -10,7 +10,7 @@ from turn.core.reply import (
     AnythingElse, AskCodConfirm, AskWhatToChange, CannotChangeProduct, Goodbye, OrderChanged, ProductUnavailable,
     Summary, TooLateToChange,
     UnknownCommune, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
-    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply,
+    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductDetails, ProductList, QuantityTooHigh, Reply,
 )
 from turn.core.session import CartItem, DeliveryAddress, Product
 from turn.core.shop_settings import ShopSettings
@@ -21,6 +21,7 @@ WATCH = Product(id="p2", name="Montre Casio", price=3500, currency="DZD", stock_
 
 ONE_OF_EACH = {
     ProductList: ProductList(query="Nike", products=[NIKE]),
+    ProductDetails: ProductDetails(product=NIKE, description="Semelle air", has_photo=False),
     NoMatch: NoMatch(query="iPhone"),
     AskProduct: AskProduct(),
     AskCodConfirm: AskCodConfirm(),
@@ -126,3 +127,19 @@ def test_no_text_tells_the_customer_which_word_to_answer(reply, language):
     text = template_reply(reply, language)
 
     assert not any(word in text for word in ('"wah"', "«واه»", "« oui »", "«نعم»"))
+
+
+def test_the_list_says_there_are_more_products():
+    short = template_reply(ProductList(query="", products=[NIKE]), "french")
+    long = template_reply(ProductList(query="", products=[NIKE], more=True), "french")
+
+    assert "d'autres produits" in long and "d'autres produits" not in short
+
+
+def test_the_details_text_never_shows_the_photo_link():
+    details = ProductDetails(product=NIKE, description="Semelle air", has_photo=True, image_url="https://x/1.png")
+
+    text = template_reply(details, "french")
+
+    assert text == "Nike Air Max: 12000 DZD\nSemelle air"
+    assert "https://x/1.png" not in phrase_prompt([details], "french", ShopSettings())

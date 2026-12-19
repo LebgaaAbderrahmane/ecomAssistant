@@ -105,6 +105,7 @@ message OrderContext {
   string commune = 9;
   string address = 10;
   string tracking_number = 11;
+  string currency = 12;
 }
 
 message ProductContext {

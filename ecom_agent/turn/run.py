@@ -19,7 +19,7 @@ from turn.ai.understand import understand
 from turn.core.address import ignore_street_numbers
 from turn.core.chat import ChatLine
 from turn.core.quick_check import quick_understood
-from turn.core.reply import Reply
+from turn.core.reply import ProductDetails, Reply
 from turn.core.session import Session, UnreadMessage
 from turn.core.shop_settings import ShopSettings, reply_language
 from turn.core.transition import (
@@ -80,6 +80,8 @@ class TurnOutput:
     # None: send nothing (after order_created back messages the customer; a handback sends nothing).
     reply: str | None
     escalation: EscalationReason | None = None
+    # A product photo to send with the reply.
+    image_url: str | None = None
 
 
 @dataclass
@@ -101,7 +103,9 @@ class TurnDeps:
 def run_turn(turn: TurnInput, deps: TurnDeps) -> TurnOutput:
     """TurnBusy, TurnUnanswered and database errors raise, so back sends the message again."""
     result = deps.guard.run_once(turn.conversation_id, turn.message_id, lambda: _run_one(turn, deps))
-    return TurnOutput(reply=result.text or None, escalation=result.reason or None)
+    return TurnOutput(
+        reply=result.text or None, escalation=result.reason or None, image_url=result.image_url or None,
+    )
 
 
 def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
@@ -136,7 +140,8 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
             raise RuntimeError("transition gave no reply to a customer message")
         return TurnResult(escalate=False)
     model = budgeted(deps.phrase_models or default_models(), budget)
-    return TurnResult(escalate=False, text=phrase(replies, language, turn.shop, model))
+    photo = next((r.image_url for r in replies if isinstance(r, ProductDetails)), "")
+    return TurnResult(escalate=False, text=phrase(replies, language, turn.shop, model), image_url=photo)
 
 
 def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: TurnBudget) -> Event:
@@ -263,7 +268,8 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
     timeout = budget.seconds_left()
     match effect:
         case SearchProducts(query=query):
-            return SearchResult(request=effect, products=tools.search_products(query, timeout=timeout))
+            products, more = tools.search_products(query, timeout=timeout)
+            return SearchResult(request=effect, products=products, more=more)
         case CreateOrder(draft_id=draft_id, item=item, delivery_address=address):
             try:
                 return OrderMade(order_id=tools.create_order(draft_id, item, address, timeout=timeout))

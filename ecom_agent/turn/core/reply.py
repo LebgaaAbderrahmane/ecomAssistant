@@ -1,7 +1,7 @@
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from turn.core.session import CartItem, DeliveryAddress, Product
 
@@ -10,6 +10,18 @@ class ProductList(BaseModel):
     kind: Literal["product_list"] = "product_list"
     query: str
     products: list[Product]
+    # The shop has other products too.
+    more: bool = False
+
+
+class ProductDetails(BaseModel):
+    """The photo goes out with the text, when there is one."""
+
+    kind: Literal["product_details"] = "product_details"
+    product: Product
+    description: str
+    has_photo: bool
+    image_url: str = Field(default="", exclude=True)
 
 
 class NoMatch(BaseModel):
@@ -192,7 +204,7 @@ class StillThere(BaseModel):
 
 
 Reply = (
-    ProductList | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
+    ProductList | ProductDetails | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
     | AskWhich | CartChanged | OfferReplace | AskWilaya | AskCommune | AskStreet
     | UnknownCommune | Summary | AskWhatToChange | OrderChanged | TooLateToChange | CannotChangeProduct | AnythingElse
     | Goodbye | ProductUnavailable | QuantityTooHigh | OneMoment | DeliveryCost | AnswerCodFirst | AskDeliveryPlace | DeliveryUnknown | OrderStatusInfo

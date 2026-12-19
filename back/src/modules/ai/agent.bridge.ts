@@ -70,8 +70,8 @@ const defaultDeps: AgentBridgeDeps = {
       closeAgentClient(client);
     }
   },
-  deliverReply: async (conversationId, text) => {
-    await deliverAssistantReply(conversationId, text);
+  deliverReply: async (conversationId, text, imageUrl) => {
+    await deliverAssistantReply(conversationId, text, undefined, imageUrl);
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
       select: { id: true, merchantId: true },
