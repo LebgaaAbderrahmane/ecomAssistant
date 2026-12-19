@@ -5,6 +5,9 @@ import { callLLM } from '../clients/llm.client';
 
 const CATALOG_LIMIT = 200;
 
+/** What the agent may show and sell. */
+export const FOR_SALE = { agentEnabled: true, available: true };
+
 export interface CatalogEntry {
   id: string;
   name: string;
@@ -65,7 +68,7 @@ const PRODUCT_MATCH_SCHEMA = {
 
 export async function buildProductCatalog(merchantId: string): Promise<CatalogEntry[]> {
   const products = await prisma.product.findMany({
-    where: { merchantId },
+    where: { merchantId, ...FOR_SALE },
     select: {
       id: true,
       name: true,
@@ -114,7 +117,7 @@ export async function fetchProductsByIds(
   if (ids.length === 0) return [];
 
   const products = await prisma.product.findMany({
-    where: { id: { in: ids }, merchantId },
+    where: { id: { in: ids }, merchantId, ...FOR_SALE },
   });
 
   // Preserve LLM rank order

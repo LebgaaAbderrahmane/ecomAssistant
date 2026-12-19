@@ -25,6 +25,7 @@ import type { ToolErrorCode } from './errorCodes';
 import {
   buildProductCatalog,
   fetchProductsByIds,
+  FOR_SALE,
   matchProductsWithLLM,
 } from './searchHelpers';
 import { TOOL_STATE_TRANSITIONS } from '../conversationState';
@@ -96,7 +97,7 @@ const searchProducts: ToolHandler = async (entities) => {
     const available = await prisma.product.findMany({
       where: {
         merchantId: parsedArgs.data.merchantId,
-        agentEnabled: true,
+        ...FOR_SALE,
         stockStatus: 'in_stock',
       },
       orderBy: [{ name: 'asc' }],
@@ -110,7 +111,7 @@ const searchProducts: ToolHandler = async (entities) => {
   // must state that plainly instead of asking the customer which product they
   // mean.
   const fastResults = await prisma.product.findMany({
-    where: { merchantId: parsedArgs.data.merchantId, name: { contains: query, mode: 'insensitive' } },
+    where: { merchantId: parsedArgs.data.merchantId, ...FOR_SALE, name: { contains: query, mode: 'insensitive' } },
     take: 5,
   });
   if (fastResults.length) {
@@ -325,12 +326,13 @@ const selectProduct: ToolHandler = async (entities) => {
 
   if (parsedArgs.data.productId) {
     product = await prisma.product.findFirst({
-      where: { id: parsedArgs.data.productId, merchantId: parsedArgs.data.merchantId },
+      where: { id: parsedArgs.data.productId, merchantId: parsedArgs.data.merchantId, ...FOR_SALE },
     });
   } else if (parsedArgs.data.productName) {
     product = await prisma.product.findFirst({
       where: {
         merchantId: parsedArgs.data.merchantId,
+        ...FOR_SALE,
         name: { contains: parsedArgs.data.productName, mode: 'insensitive' },
       },
     });
@@ -366,12 +368,13 @@ const getProductDetails: ToolHandler = async (entities) => {
     product = await prisma.product.findFirst({
       where: {
         merchantId: parsedArgs.data.merchantId,
+        ...FOR_SALE,
         name: { contains: productName, mode: 'insensitive' },
       },
     });
   } else if (parsedArgs.data.productId) {
     product = await prisma.product.findFirst({
-      where: { id: parsedArgs.data.productId, merchantId: parsedArgs.data.merchantId },
+      where: { id: parsedArgs.data.productId, merchantId: parsedArgs.data.merchantId, ...FOR_SALE },
     });
   }
 
@@ -497,7 +500,7 @@ const createOrder: ToolHandler = async (entities, ctx) => {
       const { wilaya, commune } = place;
 
       const product = await prisma.product.findFirst({
-        where: { id: productId, merchantId },
+        where: { id: productId, merchantId, ...FOR_SALE },
       });
       if (!product) {
         return { ok: false, failure: { success: false, errorCode: 'NOT_FOUND', error: `Product not found. Choose a product first.` } };
@@ -507,7 +510,8 @@ const createOrder: ToolHandler = async (entities, ctx) => {
         return { ok: false, failure: { success: false, errorCode: 'OUT_OF_STOCK', error: `Product "${product.name}" is out of stock` } };
       }
 
-      const deliveryCostRow = await findDeliveryCost(merchantId, wilaya);
+      // Delivery is in DZD: never add it to a price in another currency.
+      const deliveryCostRow = product.currency === 'DZD' ? await findDeliveryCost(merchantId, wilaya) : null;
       if (!deliveryCostRow) {
         console.warn(`[createOrder] no delivery cost configured for wilaya "${wilaya}" — defaulting to 0`);
       }
@@ -626,7 +630,7 @@ const modifyOrder: ToolHandler = async (entities) => {
   // Recalculate delivery cost if wilaya changed
   let deliveryCostValue = order.deliveryCost;
   if (wilaya && wilaya !== order.wilaya) {
-    const deliveryCostRow = await findDeliveryCost(parsedArgs.data.merchantId, wilaya);
+    const deliveryCostRow = product.currency === 'DZD' ? await findDeliveryCost(parsedArgs.data.merchantId, wilaya) : null;
     deliveryCostValue = deliveryCostRow?.cost ?? 0;
     updateData.deliveryCost = deliveryCostValue;
   }

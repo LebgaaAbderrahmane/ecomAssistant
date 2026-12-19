@@ -103,7 +103,11 @@ export async function handleProductWebhook(
     }
 
     const product = JSON.parse(rawBody.toString());
-    await productsService.upsertSingleProduct(storeConn.merchantId, product);
+    if (req.headers["x-shopify-topic"] === "products/delete") {
+      await productsService.removeProduct(storeConn.merchantId, String(product.id));
+    } else {
+      await productsService.upsertSingleProduct(storeConn.merchantId, product);
+    }
     console.log("[Shopify] Product webhook processed:", product.id);
 
     productsService.emitProductsSynced({

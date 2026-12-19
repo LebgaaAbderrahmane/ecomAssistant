@@ -1,7 +1,7 @@
 import type { Prisma, Product } from '@prisma/client';
 import prisma from '../../../config/db.config';
 import type { ConversationMemory } from '../memory.types';
-import type { CatalogEntry } from './searchHelpers';
+import { FOR_SALE, type CatalogEntry } from './searchHelpers';
 
 // ─── suggestProducts context ─────────────────────────────────────────────
 // Pure helpers that turn explicit customer-signal entities into a
@@ -90,7 +90,7 @@ export interface CandidatePoolFilter extends SuggestionPreferences {
 export function buildProductWhere(filter: CandidatePoolFilter): Prisma.ProductWhereInput {
   const where: Prisma.ProductWhereInput = {
     merchantId: filter.merchantId,
-    agentEnabled: true,
+    ...FOR_SALE,
   };
 
   if (filter.excludeIds.length) {
@@ -154,7 +154,7 @@ export async function recentProducts(
   return prisma.product.findMany({
     where: {
       merchantId,
-      agentEnabled: true,
+      ...FOR_SALE,
       ...(excludeIds.length ? { id: { notIn: excludeIds } } : {}),
     },
     orderBy: { createdAt: 'desc' },

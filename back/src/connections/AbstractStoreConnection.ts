@@ -1,3 +1,8 @@
+export interface SavedOrder {
+  id: string;
+  merchantId: string;
+}
+
 export interface OrderDetails {
   platformOrderId: string;
   customerName: string;
@@ -88,7 +93,8 @@ export abstract class AbstractStoreConnection {
     status: string,
   ): Promise<void>;
 
-  abstract upsertOrders(orders: any[]): Promise<{ id: string; merchantId: string; customerId: string; customerName: string; customerPhone: string; productName: string; platformOrderId: string; totalAmount: number; wilaya: string }[]>;
+  /** Returns only the new orders. */
+  abstract upsertOrders(orders: any[]): Promise<SavedOrder[]>;
 
   // ─────────────────────────────────────────────
   // Shop info & settings

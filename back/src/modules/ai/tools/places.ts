@@ -68,3 +68,13 @@ export const findDeliveryCost = async (merchantId: string, wilaya: string) => {
     ? prisma.wilayaDeliveryCost.findUnique({ where: { merchantId_wilayaCode: { merchantId, wilayaCode } } })
     : null;
 };
+
+/** '' when the city is unknown, or when communes of several wilayas have this name. */
+export const wilayaOfCity = async (city: string): Promise<string> => {
+  if (!city) return '';
+  const wilayaCode = getWilayaCode(city);
+  if (wilayaCode) return getWilayaName(wilayaCode)!;
+  const communes = await prisma.commune.findMany({ select: { name: true, wilaya: true } });
+  const wilayas = new Set(communes.filter((c) => normalizeName(c.name) === normalizeName(city)).map((c) => c.wilaya));
+  return wilayas.size === 1 ? [...wilayas][0] : '';
+};

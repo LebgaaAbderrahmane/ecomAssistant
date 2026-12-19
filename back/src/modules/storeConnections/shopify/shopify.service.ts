@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import axios from "axios";
+import { shopifyHttp } from "../../../connections/shopifyHttp";
 import prisma from "../../../config/db.config";
 import { redis } from "../../../config";
 import { StoreConnectionFactory } from "../../../connections/StoreConnectionFactory";
@@ -117,7 +117,7 @@ export const exchangeCodeForToken = async (
     expiring: "1",
   });
 
-  const response = await axios.post(
+  const response = await shopifyHttp().post(
     `https://${shop}/admin/oauth/access_token`,
     params.toString(),
     { headers: { "Content-Type": "application/x-www-form-urlencoded" } }

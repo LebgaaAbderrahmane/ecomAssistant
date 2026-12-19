@@ -2,6 +2,7 @@ import prisma from "../../config/db.config";
 import { PaginatedResult } from "../../types/pagination.types";
 import type { Product } from "@prisma/client";
 import eventBus from "../../events/eventBus";
+import { productFromShopify } from "../../connections/shopifyMapping";
 
 interface GetProductsParams {
   merchantId: string;
@@ -20,7 +21,7 @@ const decodeCursor = (cursor: string): { createdAt: Date; id: string } => {
 };
 
 function buildWhere(merchantId: string, search?: string, stockStatus?: string): any {
-  const where: any = { merchantId };
+  const where: any = { merchantId, available: true };
   if (stockStatus) where.stockStatus = { in: stockStatus.split(',') };
   if (search) {
     where.OR = [
@@ -127,47 +128,24 @@ export const bulkToggleAgent = async (
   return result.count;
 };
 
-export const upsertSingleProduct = async (
-  merchantId: string,
-  shopifyProduct: any,
-): Promise<void> => {
-  const p = shopifyProduct;
-  const price = parseFloat(p.variants?.[0]?.price ?? "0");
-  const images = (p.images ?? []).map((img: { src: string }) => img.src);
-  const stockStatus =
-    (p.variants?.[0]?.inventory_quantity ?? 0) > 0
-      ? "in_stock"
-      : "out_of_stock";
+/** currency: the store's own. Read from the connection when the caller does not know it. */
+export const upsertSingleProduct = async (merchantId: string, shopifyProduct: any, currency?: string): Promise<void> => {
+  const connection = currency
+    ? null
+    : await prisma.shopifyConnection.findFirst({ where: { storeConnection: { merchantId } }, select: { currency: true } });
+  const platformProductId = String(shopifyProduct.id);
+  const data = productFromShopify(shopifyProduct, currency ?? connection?.currency ?? "DZD");
 
   await prisma.product.upsert({
-    where: {
-      merchantId_platformProductId: {
-        merchantId,
-        platformProductId: String(p.id),
-      },
-    },
-    update: {
-      name: p.title,
-      description: p.body_html ?? "",
-      price,
-      images,
-      variants: p.variants,
-      stockStatus,
-      category: p.product_type || null,
-    },
-    create: {
-      merchantId,
-      platformProductId: String(p.id),
-      name: p.title,
-      description: p.body_html ?? "",
-      price,
-      currency: "DZD",
-      images,
-      variants: p.variants,
-      stockStatus,
-      category: p.product_type || null,
-    },
+    where: { merchantId_platformProductId: { merchantId, platformProductId } },
+    update: data,
+    create: { merchantId, platformProductId, ...data },
   });
+};
+
+/** The row stays, because old orders point to it. */
+export const removeProduct = async (merchantId: string, platformProductId: string): Promise<void> => {
+  await prisma.product.updateMany({ where: { merchantId, platformProductId }, data: { available: false } });
 };
 
 export interface ProductsSyncedEvent {
