@@ -161,6 +161,9 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
                 return quick
             recent = _recent_messages(turn, deps, budget)
             heard = understand(text, session, recent, budgeted(deps.understand_models or default_models(), budget))
+            if all(m.text.startswith(PHOTO_MARK) for m in unread):
+                # Only photos: the customer wrote nothing, so a receipt can never confirm or cancel an order.
+                heard = heard.model_copy(update={"answer": None, "cancel": False, "angry": False, "wants_human": False})
             return ignore_street_numbers(heard, text)
         case Trigger.ORDER_CREATED:
             return OrderCreated()

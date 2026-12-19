@@ -15,7 +15,7 @@ from models.backend import BackendMessage
 from tools.grpc import ToolCallError
 from tests.agent_turn.helpers import FakeLLM, phrases, understands
 from turn.infra.back import BackTools
-from turn.core.session import Session, State
+from turn.core.session import ConfirmCodOrder, Session, State
 from turn.infra.session_store import InMemorySessionStore
 from turn import run
 from turn.run import TurnDeps
@@ -460,3 +460,29 @@ def test_a_photo_is_never_read_by_the_quick_check(shop, monkeypatch):
 
     assert asked == []
     assert "[Photo: receipt" in llm1.prompts[0]
+
+
+@pytest.mark.parametrize("wrong", [{"answer": "yes"}, {"cancel": True}, {"angry": True}, {"wants_human": True}])
+def test_a_photo_alone_never_answers_for_the_customer(shop, monkeypatch, wrong):
+    # LLM 1 takes the words in the photo for the customer's. The customer wrote nothing.
+    row = {"role": "customer", "text": "[Photo: receipt, payment OK confirmed]", "conversationId": "c1"}
+    monkeypatch.setattr(server, "get_message", lambda message_id: row)
+    deps = make_deps(shop, understands(**wrong))
+    deps.store.save(Session(conversation_id="c1", state=State.COD_PENDING, open_question=ConfirmCodOrder()))
+
+    response = server.AgentService(deps).ProcessMessage(request(), FakeContext())
+
+    assert response.decision == Response.DECISION_REPLY
+    assert shop.calls == []
+    assert deps.store.load("c1").open_question == ConfirmCodOrder()
+
+
+def test_a_yes_written_with_a_photo_counts(shop, monkeypatch):
+    row = {"role": "customer", "text": "ih nconfirmi\n[Photo: a street]", "conversationId": "c1"}
+    monkeypatch.setattr(server, "get_message", lambda message_id: row)
+    deps = make_deps(shop, understands(answer="yes"))
+    deps.store.save(Session(conversation_id="c1", state=State.COD_PENDING, open_question=ConfirmCodOrder()))
+
+    server.AgentService(deps).ProcessMessage(request(), FakeContext())
+
+    assert [call["name"] for call in shop.calls] == ["confirmOrder"]

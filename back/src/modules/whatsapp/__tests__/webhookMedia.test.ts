@@ -123,7 +123,9 @@ describe('voice notes and photos from WhatsApp', { skip: !TEST_DATABASE_URL || !
     assert.equal(message.content, '[audio message]');
   });
 
-  const photo = (body?: string) => ({ type: 'image', body, media: { mimetype: 'image/jpeg', data: 'aGk=' } });
+  const photo = (body?: string) => ({
+    type: 'image', body, media: { mimetype: 'image/jpeg', data: Buffer.alloc(5 * MB, 1).toString('base64') },
+  });
   const seen = JSON.stringify({ productName: 'Nike', description: 'black Nike shoe', category: 'PRODUCT_PHOTO' });
 
   it("the customer's text stays with the photo description", async () => {
@@ -140,8 +142,27 @@ describe('voice notes and photos from WhatsApp', { skip: !TEST_DATABASE_URL || !
     assert.equal((await receive(photo())).text, '[Photo: black Nike shoe]');
   });
 
-  it("the customer's text stays when the photo cannot be read", async () => {
+  // "nheb hadi" with no photo could pick the wrong product, so the agent asks for the photo again.
+  it('text with a photo that cannot be read: the agent gets no text, the inbox keeps the words', async () => {
     gemini = null;
-    assert.equal((await receive(photo('nheb hadi, pointure 42'))).text, 'nheb hadi, pointure 42');
+
+    const message = await receive(photo('nheb hadi, pointure 42'));
+
+    assert.equal(message.text, '');
+    assert.equal(message.content, 'nheb hadi, pointure 42');
+  });
+
+  it("a big photo the merchant sends from the phone is saved without the file", async () => {
+    const id = randomUUID();
+    const media = { mimetype: 'image/jpeg', data: Buffer.alloc(5 * MB, 1).toString('base64') };
+
+    const res = await post('/whatsapp/webhook', {
+      event: 'message.sent', sessionId, data: { id, to: '213600000000@c.us', type: 'image', body: 'hak tswira', media },
+    });
+
+    assert.equal(res.status, 200, await res.text());
+    const { content, rawPayload } = await prisma.message.findUniqueOrThrow({ where: { whatsappMessageId: id } });
+    assert.equal(content, 'hak tswira');
+    assert.deepEqual(Object.keys((rawPayload as any).media), ['mimetype']);
   });
 });

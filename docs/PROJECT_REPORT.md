@@ -104,7 +104,7 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 - **Billing is a stub.** `billing.routes.ts:9` registers the Chargily webhook as `GET` (Chargily POSTs); `billing.controller.ts:6-9` only logs; `chargily.client.ts::verifyWebhookSignature` is never called; no `Subscription` model; `config/plans.ts` prices only a checkout; no plan limit is enforced anywhere; no 14-day trial. `front/src/pages/dashboard/Billing.tsx` is empty; the sidebar shows a hardcoded "Growth Plan / Expires on Jul 11, 2026" (`Sidebar.tsx:144-151`).
 - **Forgot-password page missing.** `Login.tsx:85-91` links to `/forgot-password`; no route exists. Back has `POST /auth/forgot-password`.
 - **Onboarding has no server-side state.** `Activation.tsx:45` marks steps done by index; `AgentConfig.tsx:27-29` swallows errors and moves on. `StoreConnection.tsx:102-103` WooCommerce card just navigates; the connector is commented out (`connections/StoreConnectionFactory.ts:32-36`).
-- **Image-to-product search is half built.** `modules/ai/media/imageCaption.service.ts` produces a caption but nothing feeds it into `searchProducts`.
+- **Image-to-product search is half built.** `modules/ai/media/imageCaption.service.ts` produces a caption, and the agent searches the catalog by product name from it. Nothing compares the photo with the catalog photos.
 
 #### B. Backend correctness
 
@@ -203,7 +203,7 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 5. Move `ENCRYPTION_KEY` to env, switch to AES-GCM with a random IV, and encrypt delivery credentials with it.
 6. Scope `createParcel`'s `order.update` by `merchantId` and validate its body with zod.
 7. Remove the `getOrderIds` tail (`orders.controller.ts:77-84`).
-8. `express.json({ limit: '25mb' })` on the webhook route; add `helmet`, `app.disable('x-powered-by')`, `cors({ origin: config.frontendUrl, credentials: true })`, `app.set('trust proxy', 1)`.
+8. Add `helmet`, `app.disable('x-powered-by')`, `cors({ origin: config.frontendUrl, credentials: true })`, `app.set('trust proxy', 1)`.
 9. Dedupe inbound: the id is saved and a known id is ignored (`205d135`). Still to do: on Prisma `P2002` return 200 and skip. Early-return on `data.isGroup` / `data.fromMe`.
 10. Put `/uploads` behind `authenticate` (or a merchant-scoped route). `git rm --cached` the tracked `_tmp.html`, PDF and `uploads/media/*.jpg`.
 11. Delete the OTP `console.log`s; use `crypto.randomInt`; set a revoke-before in `resetPassword`.

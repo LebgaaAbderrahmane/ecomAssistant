@@ -250,9 +250,7 @@ export async function handleWebhook(
           filePath = mediaUrl;
         }
 
-        // Prefer the media mimetype over data.type — OpenWA sometimes reports
-        // voice notes as type="voice"/"text" even though the media is audio.
-        // With no file (too big, or the download failed) the type is all we have.
+        // The mimetype first: OpenWA can report a voice note as "text". With no file, the type is all we have.
         const baseMime = (media?.mimetype ?? "").split(";")[0].trim().toLowerCase();
         if (baseMime.startsWith("audio/")) {
           messageType = "voice";
@@ -284,8 +282,8 @@ export async function handleWebhook(
         const readMedia = messageType !== "text" && (await mayMessageCustomer(conversation).catch(() => true));
 
         if (readMedia) {
-          // The customer's own words. Empty text means "not read": the agent asks to send it again or write it.
-          let update: Prisma.MessageUpdateInput = { text: body };
+          // Empty text means "not read": the agent asks to send it again or write it.
+          let update: Prisma.MessageUpdateInput = { text: "" };
           try {
             if (filePath && messageType === "voice") {
               const transcript = await transcribeAudio(resolveMediaPath(filePath), mimeType!);
@@ -414,7 +412,8 @@ export async function handleWebhook(
             pushName: (data.contact as { pushName?: string } | undefined)?.pushName,
             createdAt: timestamp ? new Date(timestamp * 1000) : new Date(),
           },
-          data,
+          // Without the file: it can be 18 MB, and every chat read loads this row.
+          data.media ? { ...data, media: { ...(data.media as object), data: undefined } } : data,
         );
 
         return res.status(200).json({ status: result });
