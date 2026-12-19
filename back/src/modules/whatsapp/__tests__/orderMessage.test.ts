@@ -7,7 +7,9 @@ const order = {
   orderId: '1001',
   productName: 'Nike Air',
   totalAmount: 12500,
+  currency: 'DZD',
   wilaya: 'Alger',
+  waitsForAnswer: true,
 };
 
 describe('buildOrderMessage', () => {
@@ -27,6 +29,18 @@ describe('buildOrderMessage', () => {
     assert.match(text, /commande #1001 pour "Nike Air"/);
     assert.match(text, /Wilaya: Alger/);
     assert.doesNotMatch(text, /\{\w+\}/);
+  });
+
+  it('a paid order asks nothing, even with a merchant template', () => {
+    const text = buildOrderMessage('Vous confirmez ?', { ...order, waitsForAnswer: false });
+
+    assert.match(text, /est confirmée/);
+    assert.doesNotMatch(text, /Confirmez-vous|Vous confirmez/);
+  });
+
+  it('shows the real currency of the store', () => {
+    assert.match(buildOrderMessage(undefined, order), /12\s500 DA/);
+    assert.match(buildOrderMessage(undefined, { ...order, currency: 'USD' }), /12\s500 USD/);
   });
 
   it("keeps the merchant's own template as written", () => {

@@ -61,6 +61,7 @@ export const sendOrderConfirmation = async (orderId: string) => {
   });
 
   // Send sequentially via WhatsApp with typing indicators
+  let problem: string | null = null;
   try {
     const waSession = await prisma.whatsAppSession.findUnique({
       where: { merchantId: order.merchantId },
@@ -82,13 +83,22 @@ export const sendOrderConfirmation = async (orderId: string) => {
         }
         console.log(`[orders] Confirmation sent via WhatsApp for order ${orderId} (${messages.length} messages)`);
       } else {
+        problem = 'The customer has no phone number';
         console.log(`[orders] No phone for customer ${order.customerId}, skipping WhatsApp send`);
       }
     } else {
+      problem = 'WhatsApp is not connected';
       console.log(`[orders] WhatsApp not connected for merchant ${order.merchantId}, skipping send`);
     }
   } catch (err) {
     console.error(`[orders] Failed to send confirmation via WhatsApp for order ${orderId}:`, err);
+    problem = (err as Error).message.slice(0, 500);
+  }
+  if (problem) {
+    await prisma.message.updateMany({
+      where: { id: { in: messageIds } },
+      data: { deliveryStatus: 'failed', deliveryError: problem },
+    });
   }
 
   await planFollowUpsFor(conversation);

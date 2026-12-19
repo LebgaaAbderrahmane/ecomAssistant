@@ -10,6 +10,7 @@ import {
   ModifyOrderArgsSchema,
   CancelOrderArgsSchema,
   CalculateShippingArgsSchema,
+  CheckCommuneArgsSchema,
   GetOrderStatusArgsSchema,
   EscalateConversationArgsSchema,
 } from '../schemas/intents.schemas';
@@ -25,6 +26,7 @@ const ALL_TOOL_SCHEMAS: Record<ToolName, unknown> = {
   modifyOrder: ModifyOrderArgsSchema,
   cancelOrder: CancelOrderArgsSchema,
   calculateShipping: CalculateShippingArgsSchema,
+  checkCommune: CheckCommuneArgsSchema,
   getOrderStatus: GetOrderStatusArgsSchema,
   escalateConversation: EscalateConversationArgsSchema,
 };
@@ -39,7 +41,7 @@ describe('tool schemas: injected identity contract (M6-1)', () => {
   const TOOL_NAMES: ToolName[] = Object.keys(ALL_TOOL_SCHEMAS) as ToolName[];
 
   it('every executable tool has an args schema', () => {
-    assert.equal(TOOL_NAMES.length, 11);
+    assert.equal(TOOL_NAMES.length, 12);
     for (const name of TOOL_NAMES) assert.ok(ALL_TOOL_SCHEMAS[name], `${name} must have a schema`);
   });
 

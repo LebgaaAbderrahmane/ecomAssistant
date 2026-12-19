@@ -120,11 +120,11 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
   const allOrderMessages = async () => {
     const { merchantId, customer, order } = shop;
     const details = {
-      merchantId, customerId: customer.id, customerName: 'Client', customerPhone: customer.phone, productName: 'Nike',
+      merchantId, customerId: customer.id, customerName: 'Client', customerPhone: customer.phone!, productName: 'Nike',
       platformOrderId: order.platformOrderId, totalAmount: 12000, wilaya: 'Oran',
     };
     await load.sendOrderConfirmation(order.id);
-    await load.sendOrderNotification({ ...details, id: order.id });
+    await load.sendOrderNotification({ id: order.id });
     await load.sendDeliveryStatusNotification({
       ...details, orderId: order.id, trackingNumber: 'TRK1', status: 'shipped', provider: 'yalidine',
     });

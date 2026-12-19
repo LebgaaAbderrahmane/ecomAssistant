@@ -20,7 +20,7 @@ export interface ReplyServiceDeps {
   }) => Promise<{ id: string } | undefined>;
   messageUpdate: (args: {
     where: { id: string };
-    data: { whatsappMessageId: string };
+    data: { whatsappMessageId?: string; deliveryStatus?: string; deliveryError?: string };
   }) => Promise<unknown>;
   conversationUpdate: (args: {
     where: { id: string };
@@ -122,6 +122,7 @@ export const deliverAssistantReply = async (
   }
 
   let delivered = false;
+  let problem = 'WhatsApp is not connected';
   // ─── Send reply via WhatsApp (sequential with typing indicators) ─────
   try {
     const waSession = await deps.whatsAppSessionFindUnique({
@@ -146,6 +147,7 @@ export const deliverAssistantReply = async (
         }
         console.log(`[reply] Sent via WhatsApp to ${target} (${texts.length} messages)`);
       } else {
+        problem = 'The customer has no phone number';
         console.log(`[reply] No phone found for customer ${conversation.customerId}, reply not sent`);
       }
     } else {
@@ -153,6 +155,13 @@ export const deliverAssistantReply = async (
     }
   } catch (err) {
     console.error('[reply] Failed to send reply via WhatsApp:', err);
+    problem = (err as Error).message.slice(0, 500);
+  }
+  // The inbox shows these as not sent.
+  if (!delivered) {
+    for (const id of messageIds) {
+      await deps.messageUpdate({ where: { id }, data: { deliveryStatus: 'failed', deliveryError: problem } });
+    }
   }
   if (messageIds.length > 0) {
     inboxEvents.emitMessage({

@@ -153,10 +153,14 @@ export const runAgentEvent = async (event: AgentEvent, deps: AgentEventDeps): Pr
     console.log(`[agent-event] ${trigger} ${conversationId} -> human owns conversation, skipping agent`);
     return;
   }
-  // A paid order needs no COD confirmation.
+  let sent = trigger;
   if (trigger === 'TRIGGER_ORDER_CREATED' && conversation.currentOrderStatus !== 'PENDING') {
-    console.log(`[agent-event] ${trigger} ${conversationId} -> no order waits for confirmation, skipping agent`);
-    return;
+    if (conversation.currentOrderStatus !== 'CONFIRMED') {
+      console.log(`[agent-event] ${trigger} ${conversationId} -> no open order, skipping agent`);
+      return;
+    }
+    // Paid: nothing to confirm, but the agent must know the order. A handback makes it read the order from back.
+    sent = 'TRIGGER_HANDBACK';
   }
 
   await deps.callAgent({
@@ -164,7 +168,7 @@ export const runAgentEvent = async (event: AgentEvent, deps: AgentEventDeps): Pr
     conversationId: conversation.id,
     merchantId: conversation.merchantId,
     customerId: conversation.customerId,
-    trigger,
+    trigger: sent,
     settings: agentSettings(await deps.findShopSettings(conversation.merchantId)),
   });
   console.log(`[agent-event] ${trigger} ${conversationId} -> agent told`);

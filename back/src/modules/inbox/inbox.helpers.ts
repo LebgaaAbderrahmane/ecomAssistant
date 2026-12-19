@@ -106,7 +106,7 @@ export function serializeCustomer(customer: Customer) {
   return {
     id: customer.id,
     name: customer.name,
-    phone: customer.phone,
+    phone: customer.phone ?? '',
     blocked: customer.blocked,
     wilaya: customer.wilaya,
     commune: customer.commune,

@@ -114,6 +114,7 @@ describe('deliverAssistantReply', () => {
 
   it('fallback path: rows are persisted and a WhatsApp send failure is swallowed', async (t) => {
     let created = 0;
+    const updated: unknown[] = [];
     const send = t.mock.fn(async (_s: string, _p: string, _t: string[]) => {
       throw new Error('openwa offline');
     });
@@ -122,11 +123,15 @@ describe('deliverAssistantReply', () => {
         created++;
         return { id: 'msg-y' };
       },
+      messageUpdate: async (args) => updated.push(args),
       sendMessagesSequentially: send,
     });
 
     assert.equal(await deliverAssistantReply('conv-1', 'Bonjour', deps), false); // must not throw
 
+    assert.deepEqual(updated, [
+      { where: { id: 'msg-y' }, data: { deliveryStatus: 'failed', deliveryError: 'openwa offline' } },
+    ]);
     assert.equal(created, 1);
     assert.equal(send.mock.callCount(), 1);
   });
