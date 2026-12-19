@@ -41,6 +41,7 @@ import { MessageNotFoundError } from '../../common/errors/message-not-found.erro
 import { createLogger } from '../../common/services/logger.service';
 import { BaileysAdapterConfig, BaileysLogger } from '../types/baileys.types';
 import { BaileysSessionStore } from './baileys-session-store';
+import { userPart } from '../identity/wa-id';
 import {
   capInboundMedia,
   inboundMediaConcurrency,
@@ -471,7 +472,8 @@ export class BaileysAdapter implements IWhatsAppEngine {
 
   async sendTextMessage(chatId: string, text: string): Promise<MessageResult> {
     this.ensureReady();
-    const sent = await this.sock!.sendMessage(chatId, { text });
+    const target = await this.resolveSendJid(chatId);
+    const sent = await this.sock!.sendMessage(target, { text });
     if (sent) {
       void this.config.messageStore?.put(this.messageStoreKey, sent).catch(err =>
         this.logger.warn('Failed to persist sent message to store', {
@@ -493,6 +495,10 @@ export class BaileysAdapter implements IWhatsAppEngine {
     this.ensureReady();
     const results = await this.sock!.onWhatsApp(number);
     const hit = results?.[0];
+    const lid = (hit as { lid?: unknown } | undefined)?.lid;
+    if (hit?.exists && typeof lid === 'string' && hit.jid) {
+      this.sessionStore.addLidMappings([{ lid, pn: hit.jid }]);
+    }
     // Baileys returns a raw `<phone>@s.whatsapp.net`; neutralize it before it crosses the engine
     // boundary so the value matches whatsapp-web.js (`<phone>@c.us`) and the IWhatsAppEngine contract
     // (no raw `@s.whatsapp.net` in a neutral field). It also round-trips back to a send on either engine.
@@ -502,7 +508,7 @@ export class BaileysAdapter implements IWhatsAppEngine {
   async sendChatState(chatId: string, state: ChatState): Promise<void> {
     this.ensureReady();
     const presence = state === 'typing' ? 'composing' : state === 'recording' ? 'recording' : 'paused';
-    await this.sock!.sendPresenceUpdate(presence, chatId);
+    await this.sock!.sendPresenceUpdate(presence, this.sessionStore.toEngineSendJid(chatId));
   }
 
   async sendImageMessage(chatId: string, media: MediaInput): Promise<MessageResult> {
@@ -574,7 +580,7 @@ export class BaileysAdapter implements IWhatsAppEngine {
   async reactToMessage(chatId: string, messageId: string, emoji: string): Promise<void> {
     this.ensureReady();
     const target = await this.requireStored(messageId);
-    await this.sock!.sendMessage(chatId, { react: { text: emoji, key: target.key } });
+    await this.sock!.sendMessage(this.sessionStore.toEngineSendJid(chatId), { react: { text: emoji, key: target.key } });
   }
 
   async deleteMessage(chatId: string, messageId: string, forEveryone = true): Promise<void> {
@@ -584,7 +590,7 @@ export class BaileysAdapter implements IWhatsAppEngine {
       throw new EngineNotSupportedError('deleteMessage (delete-for-me)');
     }
     const target = await this.requireStored(messageId);
-    await this.sock!.sendMessage(chatId, { delete: target.key });
+    await this.sock!.sendMessage(this.sessionStore.toEngineSendJid(chatId), { delete: target.key });
   }
 
   // ----- Groups -----
@@ -1270,15 +1276,38 @@ export class BaileysAdapter implements IWhatsAppEngine {
     ].join('\n');
   }
 
+  /** Resolve a neutral chat id to a LID when known, querying WhatsApp once if the mapping is missing. */
+  private async resolveSendJid(chatId: string): Promise<string> {
+    const resolved = this.sessionStore.toEngineSendJid(chatId);
+    if (!resolved.endsWith('@s.whatsapp.net')) {
+      return resolved;
+    }
+    try {
+      const phone = userPart(resolved);
+      const hit = (await this.sock!.onWhatsApp(phone))?.[0];
+      const lid = (hit as { lid?: unknown } | undefined)?.lid;
+      if (hit?.exists && typeof lid === 'string' && hit.jid) {
+        this.sessionStore.addLidMappings([{ lid, pn: hit.jid }]);
+        return `${userPart(lid)}@lid`;
+      }
+    } catch (err) {
+      this.logger.debug('LID lookup for outbound chat failed; using phone JID', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    return resolved;
+  }
+
   /** Send a Baileys content object and shape the result like the other sends. */
   private async sendContent(
     chatId: string,
     content: AnyMessageContent,
     options?: MiscMessageGenerationOptions,
   ): Promise<MessageResult> {
+    const target = await this.resolveSendJid(chatId);
     const sent = options
-      ? await this.sock!.sendMessage(chatId, content, options)
-      : await this.sock!.sendMessage(chatId, content);
+      ? await this.sock!.sendMessage(target, content, options)
+      : await this.sock!.sendMessage(target, content);
     if (sent) {
       void this.config.messageStore?.put(this.messageStoreKey, sent).catch(err =>
         this.logger.warn('Failed to persist sent message to store', {

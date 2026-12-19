@@ -12,6 +12,7 @@
     "test": "tsx --test \"src/**/*.test.ts\"",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
+    "db:seed:communes": "tsx prisma/seedCommunes.ts",
     "db:migrate": "prisma migrate dev",
     "grpc:check": "tsx scripts/grpc-check.ts"
   },

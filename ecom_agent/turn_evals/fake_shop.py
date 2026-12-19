@@ -126,6 +126,9 @@ class FakeShop:
 
     def _searchProducts(self, entities: dict, _key: str | None) -> str:
         query = str(entities.get("product") or "")
+        if not query.strip():
+            found = [p for p in self.products if p["stockStatus"] == "IN_STOCK"]
+            return json.dumps({"products": found}, ensure_ascii=False)
         found = self._match_products(query)
         if not found:
             return _not_found(f'No product matching "{query}" exists in the store\'s catalog.', query=query)

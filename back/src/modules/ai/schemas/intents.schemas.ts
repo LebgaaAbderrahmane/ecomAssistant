@@ -85,7 +85,8 @@ const InjectedProductId = { productId: z.string().optional() };
 const InjectedExcludedProductIds = { excludedProductIds: z.string().optional() };
 
 export const SearchProductsArgsSchema = z.object({
-  product: z.string().min(1),
+  // Empty = browse the store's active in-stock catalog.
+  product: z.string(),
   ...InjectedMerchantId,
   ...InjectedConversationId,
 });

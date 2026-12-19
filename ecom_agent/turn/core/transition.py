@@ -341,6 +341,8 @@ def _asked_effects(session: Session, msg: Understood) -> list[Effect]:
             return [Say(reply=AskDeliveryPlace())]
         case "order_status":
             return [ReadOrder(purpose="status")]
+        case "products":
+            return [SearchProducts(query="")]
         case "price" | "stock":
             # LLM 1 puts the product talked about in search. Here it named none.
             return [Say(reply=AskProduct())]

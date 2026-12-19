@@ -13,10 +13,10 @@ const products = [
   { id: 'eval-hoodie', name: 'Hoodie Adidas', price: 6000, category: 'vetements' },
 ];
 
-// Wilaya names and codes as in seedCommunes.ts, so the commune check in back finds them.
+// Wilaya names and codes as in the shared WILAYAS / seedCommunes.ts, so the commune check in back finds them.
 const wilayas = [
-  { wilaya: 'Oran', wilayaCode: 28, cost: 600, communes: ['Bir El Djir', 'Es Senia'] },
-  { wilaya: 'Alger', wilayaCode: 13, cost: 400, communes: ['Bab Ezzouar'] },
+  { wilaya: 'Oran', wilayaCode: 31, cost: 600, communes: ['Bir El Djir', 'Es Senia'] },
+  { wilaya: 'Alger', wilayaCode: 16, cost: 400, communes: ['Bab Ezzouar'] },
 ];
 
 async function main() {

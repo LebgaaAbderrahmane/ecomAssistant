@@ -249,7 +249,7 @@ erDiagram
 | `QuickReply` | Per-merchant saved canned replies shown in the Inbox composer. |
 | `Subscription`, `Invoice` | Per-merchant trial/subscription status, current plan and period, pending Chargily checkout, and paid invoice history. |
 | `Subscription`, `Invoice` | Per-merchant trial/subscription status, current plan and period, pending Chargily checkout, and paid invoice history. |
-| `Commune` | Reference list of communes. |
+| `Commune` | Reference list of Algeria's 58 wilayas and 1,541 communes, seeded by `back/prisma/seedCommunes.ts`. The agent's order tools validate the customer's `commune` + `wilaya` against this table. |
 | `SuggestedIntent` | Unused. |
 
 State enums:
@@ -368,9 +368,9 @@ Rules the layer enforces:
 
 ### 5.1 OpenWA
 
-`OpenWA/` is a third-party bridge (v0.7.5), vendored into the repo. It has two small local changes (a message-store key fix and a Node image pin).
+`OpenWA/` is a third-party bridge (v0.7.5), vendored into the repo. It has three local changes (a message-store key fix, a Node image pin, and resolving outbound phone JIDs to WhatsApp LIDs so Baileys sends successfully on accounts migrated to LID addressing).
 In this project it runs with `ENGINE_TYPE=baileys`. Baileys is an unofficial WhatsApp Web client. There is no Chromium.
-Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOSTS=back` and `RESOLVE_LID_TO_PHONE=true`.
+Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOSTS=back,host.docker.internal` and `RESOLVE_LID_TO_PHONE=true`, and maps `host.docker.internal` to the host gateway. When `back` runs bare on the host with local `OPENWA_URL` and `INTERNAL_URL`, `config/internal-url.ts` rewrites the webhook base to `host.docker.internal` so containerized OpenWA can reach it.
 
 ### 5.2 One session per merchant
 
