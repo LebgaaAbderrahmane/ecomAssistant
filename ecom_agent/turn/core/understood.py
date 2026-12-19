@@ -28,7 +28,7 @@ class Understood(BaseModel):
     wants_human: bool
     angry: bool
     search: str | None
-    question: Literal["price", "delivery", "stock", "order_status", "other"] | None
+    question: Literal["price", "delivery", "stock", "order_status", "products", "other"] | None
     # Not the customer's own delivery address.
     delivery_question_place: str | None
     cart_ops: list[CartOp]

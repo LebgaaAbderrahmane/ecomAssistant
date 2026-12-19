@@ -71,9 +71,11 @@ describe('tool schemas: injected identity contract (M6-1)', () => {
     assert.ok(injected.success && injected.data.orderId === 'ord_1');
   });
 
-  it('searchProducts requires an explicit product name to search for', () => {
+  it('searchProducts accepts a product name or an empty catalog browse query', () => {
     const byName = SearchProductsArgsSchema.safeParse({ merchantId: 'm1', conversationId: 'c1', product: 'iphone' });
     assert.equal(byName.success, true);
+    const browse = SearchProductsArgsSchema.safeParse({ merchantId: 'm1', conversationId: 'c1', product: '' });
+    assert.equal(browse.success, true);
     // Passing a bare product-id or leaving out product both fail — the tool is
     // a pure catalog query.
     assert.equal(SearchProductsArgsSchema.safeParse({ merchantId: 'm1', conversationId: 'c1' }).success, false);

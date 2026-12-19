@@ -21,6 +21,7 @@ def heard(**fields) -> Understood:
     ("event", "effects"),
     [
         (heard(search="Nike", question="other"), [SearchProducts(query="Nike")]),
+        (heard(question="products"), [SearchProducts(query="")]),
         (heard(search="Nike", question="price"), [SearchProducts(query="Nike")]),
         (heard(search="  ", question="price"), [Say(reply=AskProduct())]),
         (heard(question="price"), [Say(reply=AskProduct())]),

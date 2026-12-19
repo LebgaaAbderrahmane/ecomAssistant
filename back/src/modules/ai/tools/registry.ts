@@ -129,7 +129,16 @@ const searchProducts: ToolHandler = async (entities) => {
   }
   const query = parsedArgs.data.product.trim();
   if (!query) {
-    return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'No product name provided to search for' };
+    const available = await prisma.product.findMany({
+      where: {
+        merchantId: parsedArgs.data.merchantId,
+        agentEnabled: true,
+        stockStatus: 'in_stock',
+      },
+      orderBy: [{ name: 'asc' }],
+      take: 20,
+    });
+    return { success: true, data: { products: formatProducts(available) } };
   }
 
   // A pure explicit catalog query — no memory, no bare-reference resolution.
