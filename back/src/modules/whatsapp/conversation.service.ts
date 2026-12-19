@@ -117,16 +117,12 @@ export const conversationService = {
     if (existing) return existing;
     await assertUsageLimit(merchantId, "conversations");
 
-    return prisma.conversation.upsert({
-      where: { merchantId_customerId: { merchantId, customerId } },
-      update: {},
-      create: {
-        merchantId,
-        customerId,
-        customerPhone,
-        status: "ACTIVE",
-      },
+    // Two quick first messages can both get here.
+    await prisma.conversation.createMany({
+      data: [{ merchantId, customerId, customerPhone, status: "ACTIVE" }],
+      skipDuplicates: true,
     });
+    return prisma.conversation.findUniqueOrThrow({ where: { merchantId_customerId: { merchantId, customerId } } });
   },
 
   createFromOrder: async (

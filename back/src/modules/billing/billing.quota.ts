@@ -16,15 +16,12 @@ export async function ensureSubscription(merchantId: string) {
     select: { createdAt: true },
   });
   if (!merchant) throw Object.assign(new Error("Merchant not found"), { status: 404 });
-  return prisma.subscription.upsert({
-    where: { merchantId },
-    update: {},
-    create: {
-      merchantId,
-      status: "trialing",
-      trialEndsAt: addDays(merchant.createdAt, TRIAL_DAYS),
-    },
+  // Two first messages of a new shop can both get here.
+  await prisma.subscription.createMany({
+    data: [{ merchantId, status: "trialing", trialEndsAt: addDays(merchant.createdAt, TRIAL_DAYS) }],
+    skipDuplicates: true,
   });
+  return prisma.subscription.findUniqueOrThrow({ where: { merchantId } });
 }
 
 export async function assertUsageLimit(merchantId: string, kind: BillingUsageKind) {

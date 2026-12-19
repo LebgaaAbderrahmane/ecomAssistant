@@ -95,12 +95,13 @@ async function findOrCreateByPhone(merchantId: string, from: string, phone: stri
   const known = await prisma.customer.findFirst({ where: { merchantId, phone: { in: [`+${phone}`, phone] } } });
   if (known || !/@(c\.us|s\.whatsapp\.net)$/i.test(from)) return known;
   // "+" like Shopify, so a website order of this person finds the same customer.
-  // Upsert: two quick first messages must not fail on each other.
-  return prisma.customer.upsert({
-    where: { merchantId_phone: { merchantId, phone: `+${phone}` } },
-    update: {},
-    create: { merchantId, phone: `+${phone}`, name: pushName || `WhatsApp ${phone.slice(-6)}` },
+  const customer = { merchantId, phone: `+${phone}` };
+  // Not an upsert: Prisma's fails when two quick first messages run it at once.
+  await prisma.customer.createMany({
+    data: [{ ...customer, name: pushName || `WhatsApp ${phone.slice(-6)}` }],
+    skipDuplicates: true,
   });
+  return prisma.customer.findUniqueOrThrow({ where: { merchantId_phone: customer } });
 }
 
 export async function handleWebhook(

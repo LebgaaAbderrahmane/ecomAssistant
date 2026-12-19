@@ -260,7 +260,8 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     const write = async (from: string) =>
       (await post('/whatsapp/webhook', { event: 'message.received', sessionId, data: { id: randomUUID(), from, body: 'salam', type: 'text' } })).json();
 
-    assert.deepEqual(await write('213661000111@c.us'), { status: 'received' });
+    const together = await Promise.all(['a', 'b', 'c', 'd'].map(() => write('213661000111@c.us')));
+    assert.deepEqual(together, Array(4).fill({ status: 'received' }));
     assert.deepEqual(await write('120363000000@g.us'), { status: 'ignored' });
     const made = await load.prisma.customer.findMany({ where: { merchantId, id: { not: shop.customer.id } } });
     assert.deepEqual(made.map((c) => c.phone), ['+213661000111']);
