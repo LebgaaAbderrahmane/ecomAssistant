@@ -173,6 +173,24 @@ export class BaileysSessionStore {
     return parsed.kind === 'user' ? `${parsed.userPart}@s.whatsapp.net` : jid;
   }
 
+  /**
+   * Target dialect for an outbound 1:1 message. WhatsApp rejects prekey lookups for
+   * phone JIDs when the contact is addressed by LID, so resolve a known phone->LID
+   * mapping first and fall back to the normal phone JID.
+   */
+  toEngineSendJid(jid: string): string {
+    const parsed = parseWaId(jid);
+    if (parsed.kind === 'user') {
+      const lid =
+        this.lidStore?.lidsForPhone(parsed.userPart)[0] ??
+        [...this.lidToPn.entries()].find(([, pn]) => userPart(pn) === parsed.userPart)?.[0];
+      if (lid) {
+        return `${userPart(lid)}@lid`;
+      }
+    }
+    return this.toEngineJid(jid);
+  }
+
   private toNeutralContact(c: BaileysContactWithPhone): Contact {
     const number = c.phoneNumber ? userPart(c.phoneNumber) : c.id.endsWith('@s.whatsapp.net') ? userPart(c.id) : '';
     return {

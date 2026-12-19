@@ -103,8 +103,10 @@ services:
       - QUEUE_ENABLED=false
       - ALLOW_DEV_API_KEY=true
       - ENGINE_TYPE=baileys
-      - SSRF_ALLOWED_HOSTS=back
+      - SSRF_ALLOWED_HOSTS=back,host.docker.internal
       - RESOLVE_LID_TO_PHONE=true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - openwa_data:/app/data
     healthcheck:
