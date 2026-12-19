@@ -161,6 +161,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
 
   async syncProducts(): Promise<void> {
     const accessToken = await this.getValidAccessToken();
+    const startedAt = new Date();
     const currency = await this.syncCurrency();
     const seen: string[] = [];
     const headers = { "X-Shopify-Access-Token": accessToken };
@@ -178,7 +179,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
     }
     // Deleted in the store while the app did not listen.
     await prisma.product.updateMany({
-      where: { merchantId: this.merchantId, platformProductId: { notIn: seen } },
+      where: { merchantId: this.merchantId, platformProductId: { notIn: seen }, createdAt: { lt: startedAt } },
       data: { available: false },
     });
   }

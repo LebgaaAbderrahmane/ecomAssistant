@@ -138,6 +138,19 @@ describe('runAgentBridge error paths', () => {
     assert.equal(delivered, 0);
   });
 
+  it('escalate decision with a text: the customer is told first', async () => {
+    const calls: string[] = [];
+    const deps = makeDeps({
+      callAgent: async () => ({ decision: 'DECISION_ESCALATE', text: 'Une personne va vous répondre.' }),
+      deliverReply: async (_id, text) => void calls.push(text),
+      escalate: async () => void calls.push('escalate'),
+    });
+
+    await runAgentBridge('m1', deps);
+
+    assert.deepEqual(calls, ['Une personne va vous répondre.', 'escalate']);
+  });
+
   it('unavailable decision: escalates to a human as well', async (t) => {
     let escalated = 0;
     const deps = makeDeps({

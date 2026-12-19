@@ -40,6 +40,8 @@ export interface OrderMessageInput {
 /** The merchant's own template wins over the default one. It asks for a confirmation, so it is only for that. */
 export const buildOrderMessage = (template: string | undefined, order: OrderMessageInput): string =>
   (order.waitsForAnswer ? template || DEFAULT_TEMPLATE : CONFIRMED_TEMPLATE)
+    // The dashboard's default template has "DA" in its text.
+    .replace(/\{totalAmount\} (DA|DZD|دج)/g, '{totalAmount} {currency}')
     .replace(/\{clientName\}/g, order.clientName || 'Client')
     .replace(/\{orderId\}/g, order.orderId)
     .replace(/\{productName\}/g, order.productName)

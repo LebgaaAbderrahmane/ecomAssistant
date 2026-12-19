@@ -117,6 +117,8 @@ export const runAgentBridge = async (
   }
 
   console.log(`[message] ${messageId} -> agent decision ${response.decision}, escalating to human`);
+  // "Someone will answer you soon". Before the escalation: a human's chat gets no automatic message.
+  if (response.text.trim()) await deps.deliverReply(conversation.id, response.text);
   await deps.escalate(conversation, customer);
   console.log(`[message] ${messageId} -> conversation handed to human`);
 };

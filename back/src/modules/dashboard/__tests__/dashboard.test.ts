@@ -61,6 +61,7 @@ const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelati
   createdAt: secondsAgo(300),
   updatedAt: secondsAgo(100),
   customer: { id: 'cus-1', name: 'Karim', phone: '+213555000222' },
+  product: { currency: 'DZD' },
   conversation: null,
   ...overrides,
 });

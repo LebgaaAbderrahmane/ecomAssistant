@@ -343,7 +343,7 @@ export function Catalog() {
       sortKey: 'price',
       render: (product) => (
         <span className="font-mono text-sm font-medium tabular">
-          {formatCurrency(product.price, i18n.language)}
+          {formatCurrency(product.price, i18n.language, product.currency)}
         </span>
       ),
     },
@@ -545,7 +545,7 @@ export function Catalog() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2 ps-7">
                     <span className="font-mono text-sm font-medium tabular text-ink">
-                      {formatCurrency(product.price, i18n.language)}
+                      {formatCurrency(product.price, i18n.language, product.currency)}
                     </span>
                     <span className={`font-mono text-xs font-medium tabular ${stockTone(totalStock)}`}>
                       {totalStock} {t('columns.stockQty')}
@@ -758,7 +758,7 @@ export function Catalog() {
                   </DetailRow>
                   <DetailRow label={t('columns.price')}>
                     <span className="font-mono tabular">
-                      {formatCurrency(selectedProduct.price, i18n.language)}
+                      {formatCurrency(selectedProduct.price, i18n.language, selectedProduct.currency)}
                     </span>
                   </DetailRow>
                   <DetailRow label={t('columns.stock')}>

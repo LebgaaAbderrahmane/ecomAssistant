@@ -49,6 +49,10 @@ class TriggerFailed(RuntimeError):
     """Nothing is counted or saved: back must send the trigger again."""
 
 
+class WriteUnsure(ToolFailed):
+    """back may have changed the order before the call failed."""
+
+
 class TurnUnanswered(RuntimeError):
     """A Failed Turn of a customer message. The Session keeps the message, and back must send it again."""
 
@@ -129,7 +133,7 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
                 # No customer waits for this. back sends the trigger again, so the Session stays as it is.
                 raise TriggerFailed(f"{turn.trigger} for conversation={turn.conversation_id}") from exc
             language = first.language if isinstance(first, Understood) else None
-            return _fail(turn, before, language, deps, budget)
+            return _fail(turn, before, language, deps, budget, unsure=isinstance(exc, WriteUnsure))
     _close(turn, session, deps)
     # The Session keeps the customer's own language: LLM 1 reads the next message with it, and "auto" goes back to it.
     language = reply_language(turn.shop.language, session.language)
@@ -192,15 +196,22 @@ def _quick_understood(turn: TurnInput, session: Session, deps: TurnDeps, budget:
 
 
 def _fail(
-    turn: TurnInput, before: Session, language: Language | None, deps: TurnDeps, budget: TurnBudget,
+    turn: TurnInput, before: Session, language: Language | None, deps: TurnDeps, budget: TurnBudget, unsure: bool = False,
 ) -> TurnResult:
     """Keeps the last saved Session, and the message as unread. back sends it again, until the limit."""
     saved = deps.store.load(turn.conversation_id).model_copy(update={"failed_turns": before.failed_turns})
     # A write worked, then the Turn failed: reading the message again could do the write twice.
-    half_done = saved != before
-    session, replies, escalation = _run_effects(saved, TurnFailed(limit=turn.shop.failed_turn_limit), deps, budget, "")
-    if not (escalation or half_done):
-        session.unread = _unread(turn, before)
+    read_again = not unsure and saved == before
+    unread = _unread(turn, before)
+    if read_again and unread[0].id != turn.message_id:
+        # One outage fails every message of a burst. Only the tries of the oldest one count.
+        session, replies, escalation = saved, [], None
+    else:
+        session, replies, escalation = _run_effects(
+            saved, TurnFailed(limit=turn.shop.failed_turn_limit), deps, budget, "",
+        )
+    if read_again and not escalation:
+        session.unread = unread
         deps.store.save(session)
         raise TurnUnanswered(f"message={turn.message_id} conversation={turn.conversation_id}")
     _close(turn, session, deps)
@@ -304,6 +315,9 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
                 changed = tools.modify_order(quantity=quantity, address=address, timeout=timeout)
             except CommuneUnknown:
                 return CommuneRejected(request=effect)
+            except ToolFailed as exc:
+                # "zid wa7ed" read twice would add two. The other writes are safe to repeat.
+                raise WriteUnsure(str(exc)) from exc
             return ModifyResult(request=effect, refused=not changed)
         case _:
             assert_never(effect)

@@ -64,9 +64,9 @@ def test_the_language_setting_holds_when_every_llm_is_down(make_deps):
 def test_the_failed_turn_limit_decides_when_a_human_takes_over(make_deps):
     shop = ShopSettings(failed_turn_limit=2)
 
-    goes_unanswered(customer_says("salam", shop=shop), make_deps(down(), down()))
+    goes_unanswered(customer_says("salam", message_id="m1", shop=shop), make_deps(down(), down()))
 
-    assert run_turn(customer_says("salam", shop=shop), make_deps(down(), down())).escalation == "stuck"
+    assert run_turn(customer_says("salam", message_id="m1", shop=shop), make_deps(down(), down())).escalation == "stuck"
 
 
 def test_the_language_setting_holds_when_the_quick_check_hands_over(make_deps):

@@ -13,6 +13,7 @@ interface ResultRow {
   label: string
   sub?: string
   price?: number
+  currency?: string
 }
 
 interface SearchGroup {
@@ -86,6 +87,7 @@ export function CommandPalette({
             id: product.id,
             label: product.name || product.id,
             price: product.price,
+            currency: product.currency,
           })),
         },
       ].filter((group) => group.rows.length > 0) as SearchGroup[]
@@ -167,7 +169,7 @@ export function CommandPalette({
                           <span className="min-w-0 flex-1 truncate text-ink">{row.label}</span>
                           {(row.price !== undefined || row.sub) && (
                             <span className="truncate text-xs text-ink-faint">
-                              {row.price !== undefined ? formatCurrency(row.price, i18n.language) : row.sub}
+                              {row.price !== undefined ? formatCurrency(row.price, i18n.language, row.currency) : row.sub}
                             </span>
                           )}
                         </button>

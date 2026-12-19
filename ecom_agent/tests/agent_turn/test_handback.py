@@ -8,7 +8,7 @@ from turn.core.session import ConfirmCodOrder, DeliveryAddress, PlacedOrder, Sta
 from turn.infra.back import BackTools
 from turn.run import TriggerFailed, run_turn
 
-from .helpers import customer_says, handback, phrases, understands
+from .helpers import customer_says, down, goes_unanswered, handback, phrases, understands
 from .test_chat_order import fill_draft, op, ordered, say
 
 
@@ -220,3 +220,11 @@ def test_a_handback_does_not_reset_or_count_as_a_customer_turn(make_deps, shop, 
     hand_back(make_deps)
 
     assert store.load("c1").failed_turns == 0
+
+
+def test_a_handback_forgets_the_unread_messages(make_deps, shop, store):
+    goes_unanswered(customer_says("ih"), make_deps(down(), phrases("...")))
+
+    run_turn(handback(), make_deps(down(), phrases("...")))
+
+    assert store.load("c1").unread == []

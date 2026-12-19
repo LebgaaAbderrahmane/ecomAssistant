@@ -216,6 +216,8 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
             session.asked_delivery_place = False
             return session, []
         case HandbackReceived():
+            # The merchant answered them.
+            session.unread = []
             session.asked_delivery_place = False
             return session, [ReadOrder(purpose="handback")]
         case OrderRead(request=ReadOrder(purpose="handback"), order=order):
@@ -369,7 +371,8 @@ def _keeps_question(msg: Understood) -> bool:
 
 
 def _asked_effects(session: Session, msg: Understood) -> list[Effect]:
-    if msg.search:
+    # LLM 1 often names the ordered product too: the question still is about the delivery or the order.
+    if msg.search and msg.question not in ("delivery", "order_status"):
         return [SearchProducts(query=msg.search, details=msg.question == "details")]
     match msg.question:
         case "delivery":

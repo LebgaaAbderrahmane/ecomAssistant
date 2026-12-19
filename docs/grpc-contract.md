@@ -245,7 +245,7 @@ The agent runs a Turn for `TRIGGER_ORDER_CREATED` and for `TRIGGER_HANDBACK` and
 | Decision | Meaning |
 | --- | --- |
 | `DECISION_REPLY` | Agent produced `text`; backend sends it to the customer and persists it. With `image_url`, the text is the caption of this photo. An empty `text` means a later message already got the answer: backend sends nothing. |
-| `DECISION_ESCALATE` | Agent wants a human (or `run_turn()` crashed); backend sets `takenOverByHuman`. The agent also sets `escalate_reason` (`refund`, `angry`, `asked_human`, `stuck`) and a short `text` for the customer; `back` ignores both today. |
+| `DECISION_ESCALATE` | Agent wants a human (or `run_turn()` crashed); backend sets `takenOverByHuman`. The agent also sets `escalate_reason` (`refund`, `angry`, `asked_human`, `stuck`) and a short `text` for the customer; `back` sends the text, then hands the chat over, and ignores the reason. |
 
 Auth failure → `UNAUTHENTICATED` (code 16); a customer message with an empty `message_id` → `NOT_FOUND` (5).
 

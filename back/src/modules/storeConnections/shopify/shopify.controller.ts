@@ -319,10 +319,9 @@ export async function syncStore(req: AuthenticatedRequest, res: Response): Promi
     const connection =
       await StoreConnectionFactory.createForMerchant(merchantId);
 
-    const [productsResult, ordersResult] = await Promise.allSettled([
-      connection.syncProducts(),
-      connection.syncOrders(),
-    ]);
+    // One after the other: both could refresh the same token, and Shopify takes it once.
+    const [productsResult] = await Promise.allSettled([connection.syncProducts()]);
+    const [ordersResult] = await Promise.allSettled([connection.syncOrders()]);
 
     const response = {
       products:

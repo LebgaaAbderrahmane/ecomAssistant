@@ -51,6 +51,7 @@ const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelati
   createdAt: new Date('2026-12-16T09:00:00.000Z'),
   updatedAt: new Date('2026-12-17T10:00:00.000Z'),
   customer: { id: 'cus-1', name: 'Amina', phone: '+213555000111' },
+  product: { currency: 'DZD' },
   conversation: { takenOverByHuman: true },
   ...overrides,
 });

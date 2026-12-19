@@ -95,8 +95,11 @@ async function findOrCreateByPhone(merchantId: string, from: string, phone: stri
   const known = await prisma.customer.findFirst({ where: { merchantId, phone: { in: [`+${phone}`, phone] } } });
   if (known || !/@(c\.us|s\.whatsapp\.net)$/i.test(from)) return known;
   // "+" like Shopify, so a website order of this person finds the same customer.
-  return prisma.customer.create({
-    data: { merchantId, phone: `+${phone}`, name: pushName || `WhatsApp ${phone.slice(-6)}` },
+  // Upsert: two quick first messages must not fail on each other.
+  return prisma.customer.upsert({
+    where: { merchantId_phone: { merchantId, phone: `+${phone}` } },
+    update: {},
+    create: { merchantId, phone: `+${phone}`, name: pushName || `WhatsApp ${phone.slice(-6)}` },
   });
 }
 
@@ -595,6 +598,11 @@ export async function getSessionStatus(
           data: updates,
         });
         if (updates.phoneNumber) waSession.phoneNumber = updates.phoneNumber;
+        if (isWhatsAppConnected(updates.status) && !isWhatsAppConnected(waSession.status)) {
+          sendMissedOrderNotifications(merchantId).catch((err) => {
+            console.error("[WhatsApp] Failed to send the missed order messages:", err);
+          });
+        }
       }
     } catch {
       currentStatus = "disconnected";
@@ -926,10 +934,10 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
 // Not a burst: WhatsApp can block a number that sends many messages at once.
 const MISSED_ORDER_PAUSE_MS = 3000;
 
-/** Website orders that came while WhatsApp was off, and still wait for an answer. */
+/** Website orders that came while WhatsApp was off. */
 export async function sendMissedOrderNotifications(merchantId: string): Promise<void> {
   const missed = await prisma.order.findMany({
-    where: { merchantId, notifyPending: true, status: "PENDING" },
+    where: { merchantId, notifyPending: true, status: { in: ["PENDING", "CONFIRMED"] } },
     orderBy: { createdAt: "asc" },
     select: { id: true },
   });
@@ -937,7 +945,12 @@ export async function sendMissedOrderNotifications(merchantId: string): Promise<
     // Claimed first, so two "connected" events never send the same order twice.
     const { count } = await prisma.order.updateMany({ where: { id, notifyPending: true }, data: { notifyPending: false } });
     if (count === 0) continue;
-    await sendOrderNotification({ id });
+    try {
+      await sendOrderNotification({ id });
+    } catch (err) {
+      console.error(`[WhatsApp] Missed order ${id} still waits:`, err);
+      await prisma.order.update({ where: { id }, data: { notifyPending: true } });
+    }
     await new Promise((resolve) => setTimeout(resolve, MISSED_ORDER_PAUSE_MS));
   }
 }

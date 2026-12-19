@@ -14,11 +14,11 @@ export function formatNumber(
   return new Intl.NumberFormat(localeFor(language), options).format(value)
 }
 
-export function formatCurrency(amount: number, language?: string): string {
+export function formatCurrency(amount: number, language?: string, currency = 'DZD'): string {
   return new Intl.NumberFormat(localeFor(language), {
     style: 'currency',
-    currency: 'DZD',
-    maximumFractionDigits: 0,
+    currency,
+    maximumFractionDigits: currency === 'DZD' ? 0 : 2,
   }).format(amount)
 }
 

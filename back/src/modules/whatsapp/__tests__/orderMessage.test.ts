@@ -41,6 +41,7 @@ describe('buildOrderMessage', () => {
   it('shows the real currency of the store', () => {
     assert.match(buildOrderMessage(undefined, order), /12\s500 DA/);
     assert.match(buildOrderMessage(undefined, { ...order, currency: 'USD' }), /12\s500 USD/);
+    assert.match(buildOrderMessage('Montant: {totalAmount} DA', { ...order, currency: 'USD' }), /12\s500 USD$/);
   });
 
   it("keeps the merchant's own template as written", () => {

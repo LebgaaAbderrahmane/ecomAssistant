@@ -24,17 +24,13 @@ const PICK_SCHEMA = {
 };
 
 const pickCommune: PlaceDeps['pickCommune'] = async (written, communes) => {
-  try {
-    const raw = await callLLM({
-      systemPrompt: PICK_PROMPT,
-      userMessage: JSON.stringify({ communes, customerWrote: written }),
-      responseSchema: PICK_SCHEMA,
-    });
-    return z.object({ commune: z.string().nullable() }).parse(JSON.parse(raw)).commune;
-  } catch (err) {
-    console.warn('[places] commune pick failed, asking the customer:', (err as Error).message);
-    return null;
-  }
+  // An AI that is down throws: the agent reads the message again later, and never calls a real commune unknown.
+  const raw = await callLLM({
+    systemPrompt: PICK_PROMPT,
+    userMessage: JSON.stringify({ communes, customerWrote: written }),
+    responseSchema: PICK_SCHEMA,
+  });
+  return z.object({ commune: z.string().nullable() }).parse(JSON.parse(raw)).commune;
 };
 
 const defaultDeps: PlaceDeps = {

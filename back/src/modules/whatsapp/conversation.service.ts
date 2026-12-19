@@ -117,8 +117,10 @@ export const conversationService = {
     if (existing) return existing;
     await assertUsageLimit(merchantId, "conversations");
 
-    return prisma.conversation.create({
-      data: {
+    return prisma.conversation.upsert({
+      where: { merchantId_customerId: { merchantId, customerId } },
+      update: {},
+      create: {
         merchantId,
         customerId,
         customerPhone,

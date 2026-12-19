@@ -767,7 +767,7 @@ export function Orders() {
       case 'total':
         return (
           <TableCell key={column} className={cn(cellClass, 'text-end font-medium tabular')}>
-            {formatCurrency(order.totalAmount, i18n.language)}
+            {formatCurrency(order.totalAmount, i18n.language, order.currency)}
           </TableCell>
         )
       case 'status':
@@ -1283,7 +1283,7 @@ export function Orders() {
                     <div className="min-w-0">
                       <p className="text-xs text-ink-faint">{t('columns.total')}</p>
                       <p className="font-medium tabular text-ink">
-                        {formatCurrency(order.totalAmount, i18n.language)}
+                        {formatCurrency(order.totalAmount, i18n.language, order.currency)}
                       </p>
                     </div>
                     {order.trackingNumber && (

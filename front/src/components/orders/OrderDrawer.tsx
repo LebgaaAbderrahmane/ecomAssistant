@@ -190,7 +190,7 @@ export function OrderDrawer({
                 </DetailRow>
                 <DetailRow label={t('drawer.total')}>
                   <span className="font-semibold tabular">
-                    {formatCurrency(order.totalAmount, i18n.language)}
+                    {formatCurrency(order.totalAmount, i18n.language, order.currency)}
                   </span>
                 </DetailRow>
                 <DetailRow label={t('drawer.deliveryCost')}>

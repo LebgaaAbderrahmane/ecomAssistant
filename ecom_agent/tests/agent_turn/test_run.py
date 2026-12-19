@@ -214,8 +214,8 @@ def test_tool_failure_keeps_the_message_for_the_next_try(make_deps, store):
     )
 
 
-def _fail_a_turn(make_deps) -> None:
-    goes_unanswered(customer_says("..."), make_deps(down(), phrases("...")))
+def _fail_a_turn(make_deps, message_id: str = "m-failed") -> None:
+    goes_unanswered(customer_says("...", message_id=message_id), make_deps(down(), phrases("...")))
 
 
 def test_the_message_sent_again_gets_its_answer(make_deps):
@@ -248,7 +248,10 @@ def test_three_failed_turns_in_a_row_escalate_with_stuck(make_deps):
     _fail_a_turn(make_deps)
     _fail_a_turn(make_deps)
 
-    third = run_turn(customer_says("..."), make_deps(down(), phrases("...")))
+    # Other messages of the same outage do not count.
+    _fail_a_turn(make_deps, "m-other")
+
+    third = run_turn(customer_says("...", message_id="m-failed"), make_deps(down(), phrases("...")))
 
     assert third.escalation == "stuck"
     assert third.reply == "Wahed men l'boutique ghadi yjawbek dorka."
@@ -259,8 +262,8 @@ def test_a_good_turn_resets_the_failed_count(make_deps):
     _fail_a_turn(make_deps)
     run_turn(customer_says("3andkom Nike?"), make_deps(understands(search="Nike"), phrases("...")))
 
-    _fail_a_turn(make_deps)
-    _fail_a_turn(make_deps)
+    _fail_a_turn(make_deps, "m-later")
+    _fail_a_turn(make_deps, "m-later")
 
 
 def test_fallback_model_answers_when_the_main_model_fails(make_deps, shop):
