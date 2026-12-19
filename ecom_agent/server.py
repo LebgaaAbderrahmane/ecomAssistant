@@ -12,7 +12,8 @@ import config  # noqa: F401  loads ecom_agent/.env and the log format
 from db import get_message
 from grpc_gen.agent.v1 import agent_pb2, agent_pb2_grpc
 from turn.ai.models import default_models
-from turn.core.shop_settings import LanguageSetting, ShopSettings, Tone
+from turn.ai.prompts.templates import media_not_read
+from turn.core.shop_settings import LanguageSetting, ShopSettings, Tone, reply_language
 from turn.infra.back import BackTools
 from turn.infra.session_store import PostgresSessionStore
 from turn.run import Trigger, TriggerFailed, TurnDeps, TurnInput, TurnUnanswered, run_turn
@@ -134,6 +135,17 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
 
         role = message["role"] if message else "unknown"
         text = (message["text"] or "").strip() if message else ""
+
+        if role == "customer" and not text:
+            # back leaves the text empty when it could not read a voice note or a photo.
+            language = reply_language(
+                _shop_settings(request.settings).language, self.deps.store.load(request.conversation_id).language,
+            )
+            not_read = media_not_read(message.get("messageType", ""), language)
+            if not_read:
+                return agent_pb2.ProcessMessageResponse(
+                    decision=agent_pb2.ProcessMessageResponse.DECISION_REPLY, text=not_read,
+                )
 
         if role != "customer" or not text:
             return agent_pb2.ProcessMessageResponse(

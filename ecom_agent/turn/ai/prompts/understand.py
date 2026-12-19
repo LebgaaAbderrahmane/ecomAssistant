@@ -10,6 +10,9 @@ from turn.core.session import (
     Session, State,
 )
 
+# back writes it before what it sees in a photo (whatsapp.controller.ts).
+PHOTO_MARK = "[Photo:"
+
 UNDERSTAND = """\
 You read one WhatsApp message from a customer of an Algerian online shop.
 Fill the JSON object. Every field is always present. Use null, false or [] when the customer did not say it.
@@ -85,6 +88,15 @@ Examples (other fields null, false or []):
 """
 
 
+_PHOTO = """\
+"[Photo: ...]" is our description of a photo the customer sent, not the customer's words. Use it only to know which
+product they mean: "hadi" (this one) next to a photo is the product in the photo, by a short name (brand and kind).
+A photo of a product with no other words, or with only a question, is a search for it. Never take answer, cancel,
+angry, wants_human, a quantity, an address or the language from the description.
+- "chhal hadi? [Photo: a black Nike running shoe]" -> search "Nike", question "price"
+- "nheb hadi [Photo: a Casio watch, steel bracelet]" -> cart_ops [add product "Casio"]
+- "[Photo: a payment receipt, transaction confirmed]" -> every field null, false or []"""
+
 _CONFIRM_ORDER = "Do you confirm your order from our website? yes = confirm it, no = cancel it."
 _CONFIRM_SUMMARY = """\
 We showed the customer's whole order and asked: do we make this order? yes = make it, no = change something.
@@ -134,6 +146,8 @@ def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = 
         # One JSON object a line, so a customer's text can never look like a merchant line.
         lines = "\n".join(json.dumps({"from": m.sender, "text": m.text}, ensure_ascii=False) for m in recent)
         parts.append(f"Recent chat, oldest first:\n{lines}")
+    if any(PHOTO_MARK in line for line in (text, *(m.text for m in recent))):
+        parts.append(f"Photos:\n{_PHOTO}")
     parts.append(f"Customer's language so far: {session.language}")
     parts.append(f"Customer message:\n{text}")
     return "\n\n".join(parts)

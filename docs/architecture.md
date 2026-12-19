@@ -132,7 +132,7 @@ It runs with `tsx`. Tests use the built-in `node:test` runner.
 
 In this order:
 1. `cors()` with no options (allows any origin).
-2. `express.json()`. It also keeps the raw bytes in `req.rawBody`, which webhook checks need. The default 100 KB body limit still applies.
+2. `express.json()`. It also keeps the raw bytes in `req.rawBody`, which webhook checks need. The body limit is 25 MB on `/whatsapp/webhook` (media comes inside the JSON as base64) and the default 100 KB everywhere else. OpenWA leaves out files over 18 MB (`MEDIA_DOWNLOAD_MAX_BYTES` in `docker-compose.yml`), so a webhook always fits.
 3. `cookie-parser`.
 4. `passport.initialize()`.
 5. `csrfProtection` (see 4.5).
@@ -373,7 +373,7 @@ Rules the layer enforces:
 
 `OpenWA/` is a third-party bridge (v0.7.5), vendored into the repo. It has three local changes (a message-store key fix, a Node image pin, and resolving outbound phone JIDs to WhatsApp LIDs so Baileys sends successfully on accounts migrated to LID addressing).
 In this project it runs with `ENGINE_TYPE=baileys`. Baileys is an unofficial WhatsApp Web client. There is no Chromium.
-Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOSTS=back,host.docker.internal` and `RESOLVE_LID_TO_PHONE=true`, and maps `host.docker.internal` to the host gateway. When `back` runs bare on the host with local `OPENWA_URL` and `INTERNAL_URL`, `config/internal-url.ts` rewrites the webhook base to `host.docker.internal` so containerized OpenWA can reach it.
+Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOSTS=back,host.docker.internal`, `RESOLVE_LID_TO_PHONE=true` and `MEDIA_DOWNLOAD_MAX_BYTES=18874368` (18 MB), and maps `host.docker.internal` to the host gateway. When `back` runs bare on the host with local `OPENWA_URL` and `INTERNAL_URL`, `config/internal-url.ts` rewrites the webhook base to `host.docker.internal` so containerized OpenWA can reach it.
 
 ### 5.2 One session per merchant
 
@@ -396,7 +396,7 @@ Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOST
    - Unknown phone: ignore the message. A customer must exist first, from an order.
 5. Save media to disk. Map the WhatsApp type to `text`, `voice` or `image`.
 6. Create the `Message` row (`IN`, `CUSTOMER`) with the WhatsApp id in `whatsappMessageId`, and update `lastMessageAt`. A redelivered webhook (id already stored) is skipped.
-7. For voice, transcribe. For images, caption. Update the row. Skipped when the customer is blocked or the agent is off.
+7. For voice, the text becomes the transcript. For images, it becomes the customer's own text, then `[Photo: <description>]` on a new line. When the file is missing or cannot be read, `Message.text` is empty, also when the customer wrote something with the photo, and `content` keeps their words or a placeholder for the Inbox. Skipped when the customer is blocked or the agent is off.
 8. Enqueue a `message` job.
 
 Not handled: groups and messages from the merchant's own number are not filtered out. Video, documents, locations and reactions become a placeholder or empty text.
@@ -446,7 +446,7 @@ Tests: pytest (see 12.5). Evals: Pydantic Evals in `turn_evals/` (dev only, `req
 It has two RPCs.
 - `Health`: no auth. It always says `SERVING`.
 - `ProcessMessage(message_id, conversation_id, merchant_id, customer_id, trigger, settings)`: checks the bearer key. The shop name, tone, default language and failed turn limit in `settings` become `TurnInput.shop` (`ShopSettings`). An unknown tone or language uses the default.
-  - A customer message: it loads the `Message` row with `db.py::get_message`. If the message is not from a customer, or has no text, it replies with a fixed greeting (`server.py::GREETINGS`, by the language setting). Otherwise it runs `run_turn()`.
+  - A customer message: it loads the `Message` row with `db.py::get_message`. A voice note or a photo with no text is one `back` could not read: the fixed reply asks the customer to send it again or write it, in their language, and no LLM runs (`templates.py::media_not_read`). If the message is not from a customer, or has no text, it replies with a fixed greeting (`server.py::GREETINGS`, by the language setting). Otherwise it runs `run_turn()`.
   - `order_created` and `handback` run `run_turn()` with no message and no text. `follow_up` runs `run_turn()` too (see Follow-up below). A trigger number the stubs do not know is logged and gets an empty response.
 
 How `run_turn()` is called:
@@ -474,7 +474,7 @@ How `run_turn()` is called:
 
 ### 6.4 What the agent does not do
 
-- It only sees text. `back` turns voice notes into a transcript and images into a caption before the agent runs. The agent cannot look at an image or match it to the catalog. A message with no text at all, such as a shared location, gets the fixed greeting.
+- It only sees text. `back` turns voice notes into a transcript and images into a caption before the agent runs. LLM 1 has a rule for `[Photo: ...]`: it only says which product the customer means, never a yes, a quantity or an address. The Quick check skips these messages, and when a Turn holds only photos, code drops any answer, cancel, anger or request for a human (`run.py`). The agent cannot look at an image or match it to the catalog photos. A message with no text at all, such as a shared location, gets the fixed greeting.
 - It does not start conversations. `back` asks it for a Follow-up when one is due (section 8.6).
 - It does not check `AgentConfig.isActive` or `Customer.blocked`. `back` does, before it calls the agent: `runAgentBridge` stops for a blocked customer or an agent that is off, so there is no LLM call, no reply and no escalation. The webhook also skips the voice transcript and the image caption then. The order messages from `back` (confirmation, delivery status) are not sent either (`mayMessageCustomer`). `order_created` and `handback` still reach the agent: they run no LLM, and the Session must know the order when the agent is turned on again.
 

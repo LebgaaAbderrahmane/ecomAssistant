@@ -14,6 +14,7 @@ from turn.ai.budget import BudgetSpent, TurnBudget, budgeted
 from turn.ai.models import default_models, default_quick_check_model
 from turn.ai.phrase import phrase
 from turn.ai.quick_check import QUICK_CHECK_SECONDS, quick_check
+from turn.ai.prompts.understand import PHOTO_MARK
 from turn.ai.prompts.templates import human_will_reply, template_text
 from turn.ai.understand import understand
 from turn.core.address import ignore_street_numbers
@@ -160,6 +161,9 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
                 return quick
             recent = _recent_messages(turn, deps, budget)
             heard = understand(text, session, recent, budgeted(deps.understand_models or default_models(), budget))
+            if all(m.text.startswith(PHOTO_MARK) for m in unread):
+                # Only photos: the customer wrote nothing, so a receipt can never confirm or cancel an order.
+                heard = heard.model_copy(update={"answer": None, "cancel": False, "angry": False, "wants_human": False})
             return ignore_street_numbers(heard, text)
         case Trigger.ORDER_CREATED:
             return OrderCreated()
@@ -185,7 +189,8 @@ def _recent_messages(turn: TurnInput, deps: TurnDeps, budget: TurnBudget) -> lis
 def _quick_understood(turn: TurnInput, session: Session, deps: TurnDeps, budget: TurnBudget) -> Understood | None:
     """Any failure means LLM 1 reads the message, so it never makes a Failed Turn."""
     model = default_quick_check_model() if deps.quick_check_model == "default" else deps.quick_check_model
-    if model is None:
+    # Words seen in a photo (a receipt says "OK") are not the customer's yes: LLM 1 has a rule for photos.
+    if model is None or PHOTO_MARK in turn.text:
         return None
     try:
         timeout = min(QUICK_CHECK_SECONDS, budget.seconds_left())

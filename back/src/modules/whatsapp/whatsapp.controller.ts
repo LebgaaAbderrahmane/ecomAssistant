@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
+import type { Prisma } from "@prisma/client";
 import fs from "fs";
 import path from "path";
 import prisma from "../../config/db.config";
@@ -17,15 +18,8 @@ import { waitsForCodConfirmation } from "../orders/confirmationRules";
 import { mayMessageCustomer } from "../ai/agent.bridge";
 import { transcribeAudio } from "../ai/media/transcription.service";
 import { captionImage } from "../ai/media/imageCaption.service";
+import { ensureMediaDir, publicMediaUrl, resolveMediaPath } from "../../lib/uploads";
 import { extractQrBase64, isWhatsAppConnected, normalizeWhatsAppStatus } from "./whatsapp.helpers";
-
-const MEDIA_DIR = path.resolve("/app/uploads/media");
-
-function ensureMediaDir() {
-  if (!fs.existsSync(MEDIA_DIR)) {
-    fs.mkdirSync(MEDIA_DIR, { recursive: true });
-  }
-}
 
 function mimeToExt(mime: string): string {
   const base = mime.split(";")[0].trim().toLowerCase();
@@ -248,31 +242,28 @@ export async function handleWebhook(
         }
 
         if (media?.data && media.mimetype && !media.omitted) {
-          ensureMediaDir();
           const ext = mimeToExt(media.mimetype);
           const filename = `${conversation.id}-${Date.now()}${ext}`;
-          const fullPath = path.join(MEDIA_DIR, filename);
-          fs.writeFileSync(fullPath, Buffer.from(media.data, "base64"));
-          mediaUrl = `/uploads/media/${filename}`;
+          await fs.promises.writeFile(path.join(ensureMediaDir(), filename), Buffer.from(media.data, "base64"));
+          mediaUrl = publicMediaUrl(filename);
           mimeType = media.mimetype;
           filePath = mediaUrl;
+        }
 
-          // Prefer the media mimetype over data.type — OpenWA sometimes reports
-          // voice notes as type="voice"/"text" even though the media is audio.
-          const baseMime = media.mimetype.split(";")[0].trim().toLowerCase();
-          if (baseMime.startsWith("audio/")) {
-            messageType = "voice";
-          } else if (baseMime.startsWith("image/")) {
-            messageType = "image";
-          } else if (msgType === "audio") {
-            messageType = "voice";
-          } else if (msgType === "image") {
-            messageType = "image";
-          }
+        // The mimetype first: OpenWA can report a voice note as "text". With no file, the type is all we have.
+        const baseMime = (media?.mimetype ?? "").split(";")[0].trim().toLowerCase();
+        if (baseMime.startsWith("audio/")) {
+          messageType = "voice";
+        } else if (baseMime.startsWith("image/")) {
+          messageType = "image";
+        } else if (msgType === "audio") {
+          messageType = "voice";
+        } else if (msgType === "image") {
+          messageType = "image";
         }
 
         // Use body if present, otherwise use a placeholder for media messages
-        let content = body || (msgType === "text" ? "" : `[${msgType} message]`);
+        const content = body || (msgType === "text" ? "" : `[${msgType} message]`);
 
         const savedMessage = await conversationService.addMessage(conversation.id, "customer", content, {
           contentType: msgType,
@@ -290,55 +281,28 @@ export async function handleWebhook(
         // A failed check must not lose the message: it is saved, so a second webhook would be skipped.
         const readMedia = messageType !== "text" && (await mayMessageCustomer(conversation).catch(() => true));
 
-        // ─── Voice: transcribe via Gemini, update content ──────────────
-        if (readMedia && messageType === "voice" && filePath) {
-          const fullPath = path.resolve("/app", filePath.slice(1)); // strip leading /
+        if (readMedia) {
+          // Empty text means "not read": the agent asks to send it again or write it.
+          let update: Prisma.MessageUpdateInput = { text: "" };
           try {
-            const transcript = await transcribeAudio(fullPath, mimeType!);
-            await prisma.message.update({
-              where: { id: savedMessage.id },
-              data: { content: transcript, text: transcript },
-            });
-            content = transcript;
-            console.log(`[WhatsApp] Voice transcribed: "${transcript.substring(0, 80)}"`);
+            if (filePath && messageType === "voice") {
+              const transcript = await transcribeAudio(resolveMediaPath(filePath), mimeType!);
+              if (transcript) update = { content: transcript, text: transcript };
+            } else if (filePath) {
+              const photo = await captionImage(resolveMediaPath(filePath), mimeType!);
+              if (photo.description) {
+                const text = [body, `[Photo: ${photo.description}]`].filter(Boolean).join("\n");
+                update = {
+                  content: text,
+                  text,
+                  entities: { imageCategory: photo.category, productName: photo.productName },
+                };
+              }
+            }
           } catch (err) {
-            console.error("[WhatsApp] Voice transcription failed:", err);
-            const fallback = "[voice message - transcription failed]";
-            await prisma.message.update({
-              where: { id: savedMessage.id },
-              data: { content: fallback, text: fallback },
-            });
-            content = fallback;
+            console.error(`[WhatsApp] Reading the ${messageType} failed:`, err);
           }
-        }
-
-        // ─── Image: caption via Gemini, update content + entities ─────
-        if (readMedia && messageType === "image" && filePath) {
-          const fullPath = path.resolve("/app", filePath.slice(1));
-          try {
-            const result = await captionImage(fullPath, mimeType!);
-            await prisma.message.update({
-              where: { id: savedMessage.id },
-              data: {
-                content: result.description,
-                text: result.description,
-                entities: {
-                  imageCategory: result.category,
-                  productName: result.productName,
-                } as any,
-              },
-            });
-            content = result.description;
-            console.log(`[WhatsApp] Image captioned: category=${result.category}, product=${result.productName ?? "none"}`);
-          } catch (err) {
-            console.error("[WhatsApp] Image captioning failed:", err);
-            const fallback = "[image - could not process]";
-            await prisma.message.update({
-              where: { id: savedMessage.id },
-              data: { content: fallback, text: fallback },
-            });
-            content = fallback;
-          }
+          await prisma.message.update({ where: { id: savedMessage.id }, data: update });
         }
 
         inboxEvents.emitMessage({
@@ -448,7 +412,8 @@ export async function handleWebhook(
             pushName: (data.contact as { pushName?: string } | undefined)?.pushName,
             createdAt: timestamp ? new Date(timestamp * 1000) : new Date(),
           },
-          data,
+          // Without the file: it can be 18 MB, and every chat read loads this row.
+          data.media ? { ...data, media: { ...(data.media as object), data: undefined } } : data,
         );
 
         return res.status(200).json({ status: result });
