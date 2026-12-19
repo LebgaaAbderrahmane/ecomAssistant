@@ -1,4 +1,5 @@
 // src/modules/order/order.service.ts
+import { findDeliveryCost } from '../ai/tools/places';
 import prisma  from '../../config/db.config';
 import { PaginatedResult } from '../../types/pagination.types';
 import { Order } from '@prisma/client';
@@ -158,9 +159,7 @@ export const ingestOrder = async (input: FakeOrderInput) => {
   // amount for a COD order, even a simulated one. Falls back to 0 with a
   // warning if the merchant hasn't configured this wilaya yet, rather than
   // blocking order creation entirely.
-  const deliveryCost = await prisma.wilayaDeliveryCost.findFirst({
-    where: { merchantId: input.merchantId, wilaya: { equals: input.wilaya, mode: 'insensitive' } },
-  });
+  const deliveryCost = await findDeliveryCost(input.merchantId, input.wilaya);
   if (!deliveryCost) {
     console.warn(`[orders] no delivery cost configured for wilaya "${input.wilaya}" — defaulting to 0`);
   }

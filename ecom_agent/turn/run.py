@@ -24,7 +24,7 @@ from turn.core.session import Session
 from turn.core.shop_settings import ShopSettings, reply_language
 from turn.core.transition import (
     READ_EFFECTS, CancelOrder, CancelResult, CommuneRejected, ConfirmOrder, ConfirmResult, CreateOrder, Escalate, EscalationReason,
-    CalculateShipping, Event, FollowUpDue, HandbackReceived, ModifyOrder, ModifyResult, OrderCreated, OrderLocked, OrderMade, OrderRead, ProductGone,
+    CalculateShipping, CheckCommune, CommuneFound, Event, FollowUpDue, HandbackReceived, ModifyOrder, ModifyResult, OrderCreated, OrderLocked, OrderMade, OrderRead, ProductGone,
     ReadOrder, Say, SearchProducts, SearchResult, ShippingFound, ToolCall, TurnFailed, transition,
 )
 from turn.core.understood import Language, Understood
@@ -34,8 +34,8 @@ from turn_guard import TurnGuard, TurnResult
 
 logger = logging.getLogger(__name__)
 
-# Q&A needs at most 2 reads (#124). A yes to the Summary needs 2 writes: createOrder, confirmOrder.
-MAX_READS = 2
+# The most reads: the order, a product search, then the commune check. A yes to the Summary needs 2 writes: createOrder, confirmOrder.
+MAX_READS = 3
 MAX_WRITES = 2
 # A read from back's own database: it must leave the Turn time for LLM 1 and LLM 2.
 RECENT_CHAT_SECONDS = 2.0
@@ -242,6 +242,12 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
                 return ProductGone(request=effect)
         case CalculateShipping(wilaya=wilaya):
             return ShippingFound(request=effect, cost=tools.shipping_cost(wilaya, timeout=timeout))
+        case CheckCommune(wilaya=wilaya, commune=commune):
+            try:
+                wilaya, commune = tools.check_commune(wilaya, commune, timeout=timeout)
+            except CommuneUnknown:
+                return CommuneRejected(request=effect)
+            return CommuneFound(request=effect, wilaya=wilaya, commune=commune)
         case ReadOrder():
             return OrderRead(request=effect, order=tools.current_order(timeout=timeout))
         case ConfirmOrder():

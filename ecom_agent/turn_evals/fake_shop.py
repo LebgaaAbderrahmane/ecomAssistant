@@ -140,6 +140,11 @@ class FakeShop:
             return _not_found("No delivery cost configured for this wilaya")
         return json.dumps({"wilaya": hit[0], "cost": hit[1]}, ensure_ascii=False)
 
+    def _checkCommune(self, entities: dict, _key: str | None) -> str:
+        return _unknown_commune(entities) or json.dumps(
+            {"wilaya": entities["wilaya"], "commune": entities["commune"]}, ensure_ascii=False,
+        )
+
     def _createOrder(self, entities: dict, key: str | None) -> str:
         made = next((o for o in self.orders.values() if key and o.get("key") == key), None)
         if made:

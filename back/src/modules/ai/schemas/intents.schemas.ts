@@ -18,6 +18,7 @@ export const ReadToolNameSchema = z.enum([
   'getProductDetails',
   'suggestProducts',
   'calculateShipping',
+  'checkCommune',
   'getOrderStatus',
 ]);
 export type ReadToolName = z.infer<typeof ReadToolNameSchema>;
@@ -165,6 +166,12 @@ export const CalculateShippingArgsSchema = z.object({
   ...InjectedMerchantId,
 });
 
+export const CheckCommuneArgsSchema = z.object({
+  wilaya: z.string().min(1),
+  commune: z.string().min(1),
+  ...InjectedMerchantId,
+});
+
 export const GetOrderStatusArgsSchema = z.object({
   orderId: z.string().min(1),
   ...InjectedMerchantId,
@@ -188,6 +195,7 @@ export const toolSchemas: Record<ToolName, z.ZodType<unknown>> = {
   getProductDetails: GetProductDetailsArgsSchema,
   suggestProducts: SuggestProductsArgsSchema,
   calculateShipping: CalculateShippingArgsSchema,
+  checkCommune: CheckCommuneArgsSchema,
   getOrderStatus: GetOrderStatusArgsSchema,
   createOrder: CreateOrderArgsSchema,
   confirmOrder: ConfirmOrderArgsSchema,

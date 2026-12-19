@@ -1673,14 +1673,11 @@ const communes: CommuneData[] = [
 async function main() {
   console.log('Seeding communes...');
 
-  // Clear existing communes
-  await prisma.commune.deleteMany();
-
-  // Insert all communes
-  const result = await prisma.commune.createMany({
-    data: communes,
-    skipDuplicates: true,
-  });
+  // One transaction: the table is never empty while the app reads it.
+  const [, result] = await prisma.$transaction([
+    prisma.commune.deleteMany(),
+    prisma.commune.createMany({ data: communes, skipDuplicates: true }),
+  ]);
 
   console.log(`Seeded ${result.count} communes.`);
 }

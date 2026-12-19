@@ -7,6 +7,7 @@ import {
   SearchProductsArgsSchema,
   GetOrderStatusArgsSchema,
   CalculateShippingArgsSchema,
+  CheckCommuneArgsSchema,
   ConfirmOrderArgsSchema,
   CancelOrderArgsSchema,
   CreateOrderArgsSchema,
@@ -16,6 +17,7 @@ import {
   ModifyOrderArgsSchema,
   EscalateConversationArgsSchema,
 } from '../schemas/intents.schemas';
+import { findDeliveryCost, resolveCommune } from './places';
 import { createOrderOnce } from './createOrderOnce';
 import { assertUsageLimit } from '../../billing/billing.quota';
 import { CHANGEABLE_ORDER_FILTER, judgeCancel, judgeConfirm, judgeModify } from './orderRules';
@@ -33,49 +35,11 @@ import {
   type PreferenceEntities,
 } from './suggestionHelpers';
 
-interface CommuneValidation {
-  valid: boolean;
-  commune?: string;
-  wilaya?: string;
-  suggestions?: string[];
-}
-
-async function validateCommune(name: string, wilaya?: string): Promise<CommuneValidation> {
-  // Exact match (case-insensitive)
-  const where: Record<string, unknown> = { name: { equals: name, mode: 'insensitive' } };
-  if (wilaya) where.wilaya = { equals: wilaya, mode: 'insensitive' };
-
-  const exact = await prisma.commune.findFirst({ where });
-  if (exact) {
-    return { valid: true, commune: exact.name, wilaya: exact.wilaya };
-  }
-
-  // Fuzzy match: ILIKE with wildcards
-  const fuzzyWhere: Record<string, unknown> = { name: { contains: name, mode: 'insensitive' } };
-  if (wilaya) fuzzyWhere.wilaya = { equals: wilaya, mode: 'insensitive' };
-
-  const fuzzy = await prisma.commune.findMany({ where: fuzzyWhere, take: 3 });
-  if (fuzzy.length > 0) {
-    return {
-      valid: false,
-      suggestions: fuzzy.map((c) => wilaya ? `${c.name}` : `${c.name} (${c.wilaya})`),
-    };
-  }
-
-  // Last resort: search all communes with similar name
-  const allSimilar = await prisma.commune.findMany({
-    where: { name: { contains: name, mode: 'insensitive' } },
-    take: 3,
-  });
-  if (allSimilar.length > 0) {
-    return {
-      valid: false,
-      suggestions: allSimilar.map((c) => `${c.name} (${c.wilaya})`),
-    };
-  }
-
-  return { valid: false };
-}
+const unknownCommune = (commune: string, wilaya: string): ToolResult & { success: false } => ({
+  success: false,
+  errorCode: 'UNKNOWN_COMMUNE',
+  error: `No commune "${commune}" in the wilaya ${wilaya}`,
+});
 
 // Outcome refines `success`. It lets downstream code treat two very different
 // failures distinctly:
@@ -208,9 +172,7 @@ const calculateShipping: ToolHandler = async (entities) => {
     return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'No wilaya provided to calculate shipping for' };
   }
 
-  const cost = await prisma.wilayaDeliveryCost.findFirst({
-    where: { merchantId: parsedArgs.data.merchantId, wilaya: { equals: parsedArgs.data.wilaya, mode: 'insensitive' } },
-  });
+  const cost = await findDeliveryCost(parsedArgs.data.merchantId, parsedArgs.data.wilaya);
 
   if (!cost) {
     return {
@@ -222,6 +184,16 @@ const calculateShipping: ToolHandler = async (entities) => {
   }
 
   return { success: true, data: { wilaya: cost.wilaya, cost: cost.cost } };
+};
+
+const checkCommune: ToolHandler = async (entities) => {
+  const parsedArgs = CheckCommuneArgsSchema.safeParse(entities);
+  if (!parsedArgs.success) {
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'No wilaya or commune provided to check' };
+  }
+  const { commune, wilaya } = parsedArgs.data;
+  const place = await resolveCommune(commune, wilaya);
+  return place ? { success: true, data: { ...place } } : unknownCommune(commune, wilaya);
 };
 
 // The guarded write found no row: the order changed after the read. Look again to say why.
@@ -492,7 +464,7 @@ const createOrder: ToolHandler = async (entities, ctx) => {
     return { success: false, errorCode: 'INVALID_ARGUMENT', error: `Missing required fields: ${missing}` };
   }
 
-  const { productId, quantity, wilaya, address, merchantId, customerId, conversationId } = parsedArgs.data;
+  const { productId, quantity, wilaya: wilayaInput, address, merchantId, customerId, conversationId } = parsedArgs.data;
   const communeInput = parsedArgs.data.commune;
 
   // With a key, the order id on the platform comes from the key: a repeated call finds the first order.
@@ -520,26 +492,9 @@ const createOrder: ToolHandler = async (entities, ctx) => {
         }
         throw err;
       }
-      // Validate commune exists
-      const communeCheck = await validateCommune(communeInput, wilaya);
-      if (!communeCheck.valid) {
-        if (communeCheck.suggestions?.length) {
-          const list = communeCheck.suggestions.join(', ');
-          return {
-            ok: false,
-            failure: {
-              success: false,
-              errorCode: 'UNKNOWN_COMMUNE',
-              error: `Baladia "${communeInput}" makanach. Chno khatrek? ${list}`,
-            },
-          };
-        }
-        return {
-          ok: false,
-          failure: { success: false, errorCode: 'UNKNOWN_COMMUNE', error: `Baladia "${communeInput}" makanach f l'wilaya dyal ${wilaya}.` },
-        };
-      }
-      const commune = communeCheck.commune!;
+      const place = await resolveCommune(communeInput, wilayaInput);
+      if (!place) return { ok: false, failure: unknownCommune(communeInput, wilayaInput) };
+      const { wilaya, commune } = place;
 
       const product = await prisma.product.findFirst({
         where: { id: productId, merchantId },
@@ -552,9 +507,7 @@ const createOrder: ToolHandler = async (entities, ctx) => {
         return { ok: false, failure: { success: false, errorCode: 'OUT_OF_STOCK', error: `Product "${product.name}" is out of stock` } };
       }
 
-      const deliveryCostRow = await prisma.wilayaDeliveryCost.findFirst({
-        where: { merchantId, wilaya: { equals: wilaya, mode: 'insensitive' } },
-      });
+      const deliveryCostRow = await findDeliveryCost(merchantId, wilaya);
       if (!deliveryCostRow) {
         console.warn(`[createOrder] no delivery cost configured for wilaya "${wilaya}" — defaulting to 0`);
       }
@@ -654,42 +607,26 @@ const modifyOrder: ToolHandler = async (entities) => {
     updateData.quantity = newQuantity;
   }
 
-  // Handle wilaya change
-  if (parsedArgs.data.wilaya) {
-    updateData.wilaya = parsedArgs.data.wilaya;
-  }
-
   if (parsedArgs.data.address) {
     updateData.address = parsedArgs.data.address;
   }
 
-  // Validate commune if provided
+  // Handle wilaya and commune change
+  let wilaya = parsedArgs.data.wilaya;
   if (parsedArgs.data.commune) {
-    const communeCheck = await validateCommune(parsedArgs.data.commune, parsedArgs.data.wilaya ?? order.wilaya);
-    if (!communeCheck.valid) {
-      if (communeCheck.suggestions?.length) {
-        const list = communeCheck.suggestions.join(', ');
-        return {
-          success: false,
-          errorCode: 'UNKNOWN_COMMUNE',
-          error: `Baladia "${parsedArgs.data.commune}" makanach. Chno khatrek? ${list}`,
-        };
-      }
-      return {
-        success: false,
-        errorCode: 'UNKNOWN_COMMUNE',
-        error: `Baladia "${parsedArgs.data.commune}" makanach f l'wilaya dyal ${parsedArgs.data.wilaya ?? order.wilaya}.`,
-      };
-    }
-    updateData.commune = communeCheck.commune!;
+    const place = await resolveCommune(parsedArgs.data.commune, wilaya ?? order.wilaya);
+    if (!place) return unknownCommune(parsedArgs.data.commune, wilaya ?? order.wilaya);
+    updateData.commune = place.commune;
+    wilaya = place.wilaya;
+  }
+  if (wilaya) {
+    updateData.wilaya = wilaya;
   }
 
   // Recalculate delivery cost if wilaya changed
   let deliveryCostValue = order.deliveryCost;
-  if (parsedArgs.data.wilaya) {
-    const deliveryCostRow = await prisma.wilayaDeliveryCost.findFirst({
-      where: { merchantId: parsedArgs.data.merchantId, wilaya: { equals: parsedArgs.data.wilaya, mode: 'insensitive' } },
-    });
+  if (wilaya && wilaya !== order.wilaya) {
+    const deliveryCostRow = await findDeliveryCost(parsedArgs.data.merchantId, wilaya);
     deliveryCostValue = deliveryCostRow?.cost ?? 0;
     updateData.deliveryCost = deliveryCostValue;
   }
@@ -716,8 +653,8 @@ const modifyOrder: ToolHandler = async (entities) => {
 
   // Update customer record for future orders
   const customerUpdate: Record<string, string | null> = {};
-  if (parsedArgs.data.wilaya) customerUpdate.wilaya = parsedArgs.data.wilaya;
-  if (parsedArgs.data.commune) customerUpdate.commune = parsedArgs.data.commune;
+  if (updateData.wilaya) customerUpdate.wilaya = updatedOrder.wilaya;
+  if (updateData.commune) customerUpdate.commune = updatedOrder.commune;
   if (Object.keys(customerUpdate).length > 0) {
     await prisma.customer.update({
       where: { id: parsedArgs.data.customerId },
@@ -796,6 +733,7 @@ export const readToolRegistry: Record<ReadToolName, ToolHandler> = {
   getProductDetails,
   suggestProducts,
   calculateShipping,
+  checkCommune,
   getOrderStatus,
 };
 

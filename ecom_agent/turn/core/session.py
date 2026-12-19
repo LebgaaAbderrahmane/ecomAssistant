@@ -107,5 +107,7 @@ class Session(BaseModel):
     order: PlacedOrder | None = None
     # Kept after `order` is cleared, so a handback does not take it for a new order.
     last_order_id: str | None = None
+    # The (wilaya, commune) back knows. Another one is checked before the Summary.
+    checked_place: tuple[str, str] | None = None
     # The next message names a place for the delivery cost, not the customer's address.
     asked_delivery_place: bool = False

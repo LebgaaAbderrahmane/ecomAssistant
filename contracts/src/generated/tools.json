@@ -105,6 +105,24 @@
       ]
     },
     {
+      "name": "checkCommune",
+      "description": "Find the official commune of a wilaya from what the customer wrote (UNKNOWN_COMMUNE when unsure)",
+      "args": [
+        {
+          "name": "wilaya",
+          "type": "string",
+          "required": true,
+          "description": "Delivery wilaya"
+        },
+        {
+          "name": "commune",
+          "type": "string",
+          "required": true,
+          "description": "Commune as the customer wrote it"
+        }
+      ]
+    },
+    {
       "name": "getOrderStatus",
       "description": "Return the status and tracking number of an order by its id",
       "args": [

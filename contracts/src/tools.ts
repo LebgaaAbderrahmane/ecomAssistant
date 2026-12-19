@@ -6,6 +6,7 @@ export const TOOL_NAMES = [
   'getProductDetails',
   'suggestProducts',
   'calculateShipping',
+  'checkCommune',
   'getOrderStatus',
   'createOrder',
   'confirmOrder',

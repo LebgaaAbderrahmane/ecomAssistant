@@ -82,6 +82,15 @@ class BackTools:
             return None
         raise ToolFailed(f"calculateShipping: {data.get('error') or data}")
 
+    def check_commune(self, wilaya: str, commune: str, *, timeout: float) -> tuple[str, str]:
+        """The official (wilaya, commune)."""
+        data = self._call("checkCommune", {"wilaya": wilaya, "commune": commune}, timeout)
+        if data.get("error_code") == _ErrorCode.ERROR_CODE_UNKNOWN_COMMUNE:
+            raise CommuneUnknown(commune)
+        if "commune" not in data:
+            raise ToolFailed(f"checkCommune: {data.get('error') or data}")
+        return str(data["wilaya"]), str(data["commune"])
+
     def current_order(self, *, timeout: float) -> BackOrder | None:
         try:
             order = self._get_context(timeout=timeout).current_order
