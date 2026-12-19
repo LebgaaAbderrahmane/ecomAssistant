@@ -14,8 +14,9 @@ from psycopg.types.json import Jsonb
 
 from tools.grpc import ToolCallError
 from turn import run
-from turn.core.session import (, UnreadMessage
+from turn.core.session import (
     CartItem, DeliveryAddress, NewOrderQuestion, PickProduct, PlacedOrder, Product, Session, State,
+    UnreadMessage,
 )
 from turn.core.transition import SearchProducts, TurnFailed
 from turn.core.understood import CartOp, Understood

@@ -161,9 +161,9 @@ describe('createOrder', () => {
       customer: { update: async () => ({}) },
       conversation: { update: async () => ({}) },
     };
-    fakeModel('commune', { findFirst: async () => ({ name: 'Es Senia', wilaya: 'Oran' }) });
+    fakeModel('commune', { findMany: async () => [{ name: 'Es Senia' }] });
     fakeModel('product', { findFirst: async () => ({ id: 'p1', name: 'Nike', price: 12000, stockStatus: 'in_stock' }) });
-    fakeModel('wilayaDeliveryCost', { findFirst: async () => ({ cost: 600 }) });
+    fakeModel('wilayaDeliveryCost', { findUnique: async () => ({ cost: 600 }) });
     fakeModel('subscription', {
       findUnique: async () => ({
         status: 'active',
@@ -190,9 +190,9 @@ describe('createOrder', () => {
   });
 
   it('refuses to create an order when the plan limit is reached', async () => {
-    fakeModel('commune', { findFirst: async () => ({ name: 'Es Senia', wilaya: 'Oran' }) });
+    fakeModel('commune', { findMany: async () => [{ name: 'Es Senia' }] });
     fakeModel('product', { findFirst: async () => ({ id: 'p1', name: 'Nike', price: 12000, stockStatus: 'in_stock' }) });
-    fakeModel('wilayaDeliveryCost', { findFirst: async () => ({ cost: 600 }) });
+    fakeModel('wilayaDeliveryCost', { findUnique: async () => ({ cost: 600 }) });
     fakeModel('subscription', {
       findUnique: async () => ({
         status: 'active',
