@@ -1,7 +1,6 @@
 import { getWilayaCode, getWilayaName, normalizeName } from '@ecomassistant/shared';
 import { z } from 'zod';
 import prisma from '../../../config/db.config';
-import { callLLM } from '../clients/llm.client';
 
 export interface Place {
   wilaya: string;
@@ -25,6 +24,8 @@ const PICK_SCHEMA = {
 
 const pickCommune: PlaceDeps['pickCommune'] = async (written, communes) => {
   // An AI that is down throws: the agent reads the message again later, and never calls a real commune unknown.
+  // Loaded here: the client throws without a key, and most callers only need the names.
+  const { callLLM } = await import('../clients/llm.client');
   const raw = await callLLM({
     systemPrompt: PICK_PROMPT,
     userMessage: JSON.stringify({ communes, customerWrote: written }),

@@ -1,7 +1,10 @@
 import type { Prisma, Product } from '@prisma/client';
 import prisma from '../../../config/db.config';
 import type { ConversationMemory } from '../memory.types';
-import { FOR_SALE, type CatalogEntry } from './searchHelpers';
+import type { CatalogEntry } from './searchHelpers';
+
+/** What the agent may show and sell. */
+export const FOR_SALE = { agentEnabled: true, available: true };
 
 // ─── suggestProducts context ─────────────────────────────────────────────
 // Pure helpers that turn explicit customer-signal entities into a

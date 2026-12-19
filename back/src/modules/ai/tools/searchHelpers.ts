@@ -2,11 +2,9 @@ import type { Product } from '@prisma/client';
 import { z } from 'zod';
 import prisma from '../../../config/db.config';
 import { callLLM } from '../clients/llm.client';
+import { FOR_SALE } from './suggestionHelpers';
 
 const CATALOG_LIMIT = 200;
-
-/** What the agent may show and sell. */
-export const FOR_SALE = { agentEnabled: true, available: true };
 
 export interface CatalogEntry {
   id: string;

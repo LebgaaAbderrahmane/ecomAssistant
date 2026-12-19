@@ -25,11 +25,11 @@ import type { ToolErrorCode } from './errorCodes';
 import {
   buildProductCatalog,
   fetchProductsByIds,
-  FOR_SALE,
   matchProductsWithLLM,
 } from './searchHelpers';
 import { TOOL_STATE_TRANSITIONS } from '../conversationState';
 import {
+  FOR_SALE,
   buildSuggestionPreferences,
   buildSuggestionCatalog,
   recentProducts,
