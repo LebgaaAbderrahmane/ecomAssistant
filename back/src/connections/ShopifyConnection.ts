@@ -23,6 +23,11 @@ const { SHOPIFY_API_KEY, SHOPIFY_API_SECRET, SHOPIFY_SCOPES, APP_URL } =
 const NONCE_TTL = 600;
 const API_VERSION = "2025-07";
 
+// A sync can run for minutes on one token.
+const REFRESH_BEFORE_MS = 5 * 60 * 1000;
+// Shopify takes a refresh token once, so calls at the same time share one refresh.
+const refreshes = new Map<string, Promise<TokenResult>>();
+
 export class ShopifyConnection extends AbstractStoreConnection {
   private shopDomain: string;
   private http = shopifyHttp(() => this.markLoginDead());
@@ -72,7 +77,15 @@ export class ShopifyConnection extends AbstractStoreConnection {
     // ShopifyConnection is cascade deleted via relation
   }
 
-  async refreshAccessToken(): Promise<TokenResult> {
+  refreshAccessToken(): Promise<TokenResult> {
+    const running = refreshes.get(this.storeConnectionId);
+    if (running) return running;
+    const refresh = this.refreshOnce().finally(() => refreshes.delete(this.storeConnectionId));
+    refreshes.set(this.storeConnectionId, refresh);
+    return refresh;
+  }
+
+  private async refreshOnce(): Promise<TokenResult> {
     const shopifyConn = await prisma.shopifyConnection.findUnique({
       where: { storeConnectionId: this.storeConnectionId },
     });
@@ -145,7 +158,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
     if (!shopifyConn) throw new Error("Shopify connection not found");
 
     const isExpired =
-      shopifyConn.tokenExpiresAt && shopifyConn.tokenExpiresAt <= new Date();
+      shopifyConn.tokenExpiresAt && shopifyConn.tokenExpiresAt.getTime() <= Date.now() + REFRESH_BEFORE_MS;
 
     if (isExpired) {
       const refreshed = await this.refreshAccessToken();
@@ -438,6 +451,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
             productName: firstItem.title,
             quantity: firstItem.quantity,
             totalAmount: parseFloat(o.total_price),
+            currency: o.currency ?? product.currency,
             status: mapShopifyOrderStatus(o.financial_status, defaultOrderStatus),
           },
         });

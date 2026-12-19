@@ -121,7 +121,7 @@ export async function getConversationDetail(merchantId: string, conversationId: 
     where: { id: conversationId, merchantId },
     include: {
       customer: true,
-      currentOrder: { include: { product: { select: { currency: true } } } },
+      currentOrder: true,
       messages: { orderBy: { createdAt: 'asc' } },
     },
   })
@@ -132,7 +132,6 @@ export async function getConversationDetail(merchantId: string, conversationId: 
   const [recentOrders, currentProduct, unreadCount] = await Promise.all([
     prisma.order.findMany({
       where: { merchantId, customerId: conversation.customerId },
-      include: { product: { select: { currency: true } } },
       orderBy: { createdAt: 'desc' },
       take: 5,
     }),

@@ -1,4 +1,4 @@
-import type { AgentSettings, ProcessMessageRequest, ProcessMessageResponse } from '../../grpc/agent.client';
+import type { AgentSettings, AgentTrigger, ProcessMessageRequest, ProcessMessageResponse } from '../../grpc/agent.client';
 
 interface BridgeCustomer {
   id: string;
@@ -155,14 +155,14 @@ export const runAgentEvent = async (event: AgentEvent, deps: AgentEventDeps): Pr
     console.log(`[agent-event] ${trigger} ${conversationId} -> human owns conversation, skipping agent`);
     return;
   }
-  let sent = trigger;
+  let sent: AgentTrigger = trigger;
   if (trigger === 'TRIGGER_ORDER_CREATED' && conversation.currentOrderStatus !== 'PENDING') {
     if (conversation.currentOrderStatus !== 'CONFIRMED') {
       console.log(`[agent-event] ${trigger} ${conversationId} -> no open order, skipping agent`);
       return;
     }
-    // Paid: nothing to confirm, but the agent must know the order. A handback makes it read the order from back.
-    sent = 'TRIGGER_HANDBACK';
+    // Paid: nothing to confirm, but the agent must know the order.
+    sent = 'TRIGGER_ORDER_CONFIRMED';
   }
 
   await deps.callAgent({

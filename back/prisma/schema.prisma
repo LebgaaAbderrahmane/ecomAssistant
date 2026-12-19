@@ -209,6 +209,8 @@ model Order {
   productName      String
   quantity         Int         @default(1)
   totalAmount      Float
+  // The store's currency on the day of the order.
+  currency         String      @default("DZD")
   deliveryCost     Float       @default(0)
   status           OrderStatus @default(PENDING)
   trackingNumber   String?

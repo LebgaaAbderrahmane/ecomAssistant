@@ -225,7 +225,8 @@ are missing.
 | `TRIGGER_UNSPECIFIED` | Never. Callers from before the field. The agent reads it as a customer message. | As below. |
 | `TRIGGER_CUSTOMER_MESSAGE` | A customer message arrives. | Uses `decision` (next table). |
 | `TRIGGER_FOLLOW_UP` | Never yet (no follow-ups). | Not defined yet. |
-| `TRIGGER_ORDER_CREATED` | A website order (Shopify webhook or `simulate-order`) is `PENDING`, so it needs COD confirmation. For a `CONFIRMED` one `back` sends `TRIGGER_HANDBACK` instead. Not sent while WhatsApp is not connected. Chat orders do not send it. | Ignores it. `back` sends the confirmation message itself. |
+| `TRIGGER_ORDER_CREATED` | A website order (Shopify webhook or `simulate-order`) is `PENDING`, so it needs COD confirmation. For a `CONFIRMED` one `back` sends `TRIGGER_ORDER_CONFIRMED` instead. Not sent while WhatsApp is not connected. Chat orders do not send it. | Ignores it. `back` sends the confirmation message itself. |
+| `TRIGGER_ORDER_CONFIRMED` | A website order came in already `CONFIRMED` (paid). | Ignores it. The agent reads the current order, like a handback, but keeps its unread messages. |
 | `TRIGGER_HANDBACK` | The merchant gives a held Conversation back to the agent: resolves its escalation (`POST /escalations/:id/resolve` or `resolve-all`), or resumes it (`PATCH /orders/bulk-hold` with `hold: false`). | Ignores it. The customer gets no message. The agent reads the current order and sets its Session from it. |
 
 The two event triggers (`ORDER_CREATED`, `HANDBACK`):

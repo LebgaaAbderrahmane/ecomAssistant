@@ -131,27 +131,8 @@ export const conversationService = {
     customerId: string,
     customerPhone: string,
   ) => {
-    const existing = await prisma.conversation.findUnique({
-      where: { merchantId_customerId: { merchantId, customerId } },
-    });
-    if (existing) {
-      await prisma.conversation.update({
-        where: { id: existing.id },
-        data: { currentOrderId: orderId },
-      });
-      return existing;
-    }
-    await assertUsageLimit(merchantId, "conversations");
-
-    return prisma.conversation.create({
-      data: {
-        merchantId,
-        customerId,
-        customerPhone,
-        currentOrderId: orderId,
-        status: "ACTIVE",
-      },
-    });
+    const { id } = await conversationService.findOrCreateByCustomer(merchantId, customerId, customerPhone);
+    return prisma.conversation.update({ where: { id }, data: { currentOrderId: orderId } });
   },
 
   list: async (params: {

@@ -67,7 +67,7 @@ describe('runAgentEvent', () => {
 
     await runAgentEvent({ conversationId: 'conv-1', trigger: 'TRIGGER_ORDER_CREATED' }, deps);
 
-    assert.deepEqual(requests.map((r) => r.trigger), ['TRIGGER_HANDBACK']);
+    assert.deepEqual(requests.map((r) => r.trigger), ['TRIGGER_ORDER_CONFIRMED']);
   });
 
   it('order_created: stays quiet when no order is open', async () => {

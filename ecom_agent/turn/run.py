@@ -34,8 +34,8 @@ from turn_guard import TurnGuard, TurnResult
 
 logger = logging.getLogger(__name__)
 
-# The most reads: the order, a product search, then the commune check. A yes to the Summary needs 2 writes: createOrder, confirmOrder.
-MAX_READS = 3
+# The most reads: two product searches, each with its commune check. A yes to the Summary needs 2 writes: createOrder, confirmOrder.
+MAX_READS = 4
 MAX_WRITES = 2
 # A read from back's own database: it must leave the Turn time for LLM 1 and LLM 2.
 RECENT_CHAT_SECONDS = 2.0
@@ -63,6 +63,7 @@ class Trigger(StrEnum):
     CUSTOMER_MESSAGE = "customer_message"
     FOLLOW_UP = "follow_up"
     ORDER_CREATED = "order_created"
+    ORDER_CONFIRMED = "order_confirmed"
     HANDBACK = "handback"
 
 
@@ -162,7 +163,7 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
             return ignore_street_numbers(heard, text)
         case Trigger.ORDER_CREATED:
             return OrderCreated()
-        case Trigger.HANDBACK:
+        case Trigger.HANDBACK | Trigger.ORDER_CONFIRMED:
             return HandbackReceived()
         case Trigger.FOLLOW_UP:
             return FollowUpDue()
@@ -230,7 +231,8 @@ def _unread(turn: TurnInput, session: Session) -> list[UnreadMessage]:
 
 def _close(turn: TurnInput, session: Session, deps: TurnDeps) -> None:
     """Saves the Session of a Turn that ends well, and marks the older messages it read as handled."""
-    unread = session.unread if turn.trigger == Trigger.CUSTOMER_MESSAGE else []
+    # On a handback the merchant answered them. Another event answers nobody.
+    unread = session.unread if turn.trigger in (Trigger.CUSTOMER_MESSAGE, Trigger.HANDBACK) else []
     for message in unread:
         if message.id != turn.message_id:
             deps.guard.mark_handled(turn.conversation_id, message.id)

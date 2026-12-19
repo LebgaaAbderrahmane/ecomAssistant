@@ -267,6 +267,38 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     assert.deepEqual(made.map((c) => c.phone), ['+213661000111']);
   });
 
+  it('an old Shopify token is refreshed once, also when two calls need it together', async () => {
+    const { prisma } = load;
+    const { merchantId } = shop;
+    const { encryptToken } = await import('../lib/crypto');
+    const { ShopifyConnection } = await import('../connections/ShopifyConnection');
+    const store = await prisma.storeConnection.create({
+      data: {
+        merchantId, source: 'SHOPIFY', storeName: 's', storeUrl: 's',
+        shopifyConnection: {
+          create: { shopDomain: 's', accessToken: encryptToken('old'), refreshToken: encryptToken('r1'), tokenExpiresAt: new Date() },
+        },
+      },
+    });
+    let refreshes = 0;
+    const open = () =>
+      Object.assign(new ShopifyConnection(merchantId, store.id, 's') as any, {
+        http: {
+          post: async () => {
+            refreshes++;
+            return { data: { access_token: 'new', refresh_token: 'r2', expires_in: 3600 } };
+          },
+          get: async (_url: string, { headers }: { headers: Record<string, string> }) => ({
+            data: { shop: headers['X-Shopify-Access-Token'] },
+          }),
+        },
+      });
+
+    const tokens = await Promise.all([open().getShopInfo(), open().getShopInfo()]);
+
+    assert.deepEqual([tokens, refreshes], [['new', 'new'], 1]);
+  });
+
   it('shop name, tone, language and failed turn limit reach the agent', async () => {
     await call('PATCH', '/auth/me', { shopName: 'Dar Sneakers' });
     await call('PUT', '/agent-config', { tone: 'formal', defaultLanguage: 'french', escalationThreshold: 5 });

@@ -49,6 +49,7 @@ def _authorized(metadata) -> bool:
 _EVENT_TRIGGERS = {
     agent_pb2.ProcessMessageRequest.TRIGGER_ORDER_CREATED: Trigger.ORDER_CREATED,
     agent_pb2.ProcessMessageRequest.TRIGGER_HANDBACK: Trigger.HANDBACK,
+    agent_pb2.ProcessMessageRequest.TRIGGER_ORDER_CONFIRMED: Trigger.ORDER_CONFIRMED,
     agent_pb2.ProcessMessageRequest.TRIGGER_FOLLOW_UP: Trigger.FOLLOW_UP,
 }
 

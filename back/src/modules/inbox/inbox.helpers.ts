@@ -115,14 +115,14 @@ export function serializeCustomer(customer: Customer) {
   }
 }
 
-export function serializeContextOrder(order: Order & { product: { currency: string } }) {
+export function serializeContextOrder(order: Order) {
   return {
     id: order.id,
     platformOrderId: order.platformOrderId,
     productName: order.productName,
     quantity: order.quantity,
     totalAmount: order.totalAmount,
-    currency: order.product.currency,
+    currency: order.currency,
     deliveryCost: order.deliveryCost,
     status: order.status,
     wilaya: order.wilaya,

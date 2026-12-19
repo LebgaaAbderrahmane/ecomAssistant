@@ -106,7 +106,7 @@ class OrderCreated:
 
 @dataclass(frozen=True)
 class HandbackReceived:
-    """The merchant gave the chat back. The agent sends nothing."""
+    """Read the real order again: the merchant gave the chat back, or a paid order came in. The agent sends nothing."""
 
 
 @dataclass(frozen=True)
@@ -216,8 +216,6 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
             session.asked_delivery_place = False
             return session, []
         case HandbackReceived():
-            # The merchant answered them.
-            session.unread = []
             session.asked_delivery_place = False
             return session, [ReadOrder(purpose="handback")]
         case OrderRead(request=ReadOrder(purpose="handback"), order=order):

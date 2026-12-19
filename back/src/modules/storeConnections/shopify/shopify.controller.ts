@@ -65,8 +65,9 @@ export async function handleOrderWebhook(
     console.log("New order saved:", order.id);
 
     for (const saved of savedOrders) {
-      sendOrderNotification(saved).catch((err) => {
-        console.error("[Shopify] Order notification failed:", err);
+      sendOrderNotification(saved).catch(async (err) => {
+        console.error("[Shopify] Order notification failed, it waits for the next WhatsApp connection:", err);
+        await prisma.order.update({ where: { id: saved.id }, data: { notifyPending: true } }).catch(() => {});
       });
       ordersService.emitOrderCreated({ merchantId: saved.merchantId, orderId: saved.id });
     }

@@ -555,6 +555,7 @@ const createOrder: ToolHandler = async (entities, ctx) => {
             productName: product.name,
             quantity,
             totalAmount,
+            currency: product.currency,
             deliveryCost: deliveryCostValue,
           },
         });
@@ -618,14 +619,6 @@ const modifyOrder: ToolHandler = async (entities) => {
     return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'No order found that can still be changed' };
   }
 
-  // Resolve the product to get current price for total recalculation
-  const product = await prisma.product.findFirst({
-    where: { id: order.productId, merchantId: parsedArgs.data.merchantId },
-  });
-  if (!product) {
-    return { success: false, errorCode: 'NOT_FOUND', error: 'Product for this order no longer exists' };
-  }
-
   const updateData: Record<string, string | number> = {};
 
   // Handle quantity change
@@ -653,13 +646,14 @@ const modifyOrder: ToolHandler = async (entities) => {
   // Recalculate delivery cost if wilaya changed
   let deliveryCostValue = order.deliveryCost;
   if (wilaya && wilaya !== order.wilaya) {
-    const deliveryCostRow = product.currency === 'DZD' ? await findDeliveryCost(parsedArgs.data.merchantId, wilaya) : null;
+    const deliveryCostRow = order.currency === 'DZD' ? await findDeliveryCost(parsedArgs.data.merchantId, wilaya) : null;
     deliveryCostValue = deliveryCostRow?.cost ?? 0;
     updateData.deliveryCost = deliveryCostValue;
   }
 
-  // Recalculate total: price * quantity + delivery cost
-  const newTotal = product.price * newQuantity + deliveryCostValue;
+  // The price the customer ordered at, not the product's price today.
+  const unitPrice = (order.totalAmount - order.deliveryCost) / order.quantity;
+  const newTotal = Math.round((unitPrice * newQuantity + deliveryCostValue) * 100) / 100;
 
   let updatedOrder;
   try {

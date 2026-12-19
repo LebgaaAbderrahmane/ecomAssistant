@@ -1,4 +1,5 @@
 """trigger = handback: the merchant gives the chat back. The agent reads the order from back and sends nothing."""
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -6,7 +7,7 @@ import pytest
 from tools.grpc import ToolCallError
 from turn.core.session import ConfirmCodOrder, DeliveryAddress, PlacedOrder, State
 from turn.infra.back import BackTools
-from turn.run import TriggerFailed, run_turn
+from turn.run import Trigger, TriggerFailed, run_turn
 
 from .helpers import customer_says, down, goes_unanswered, handback, phrases, understands
 from .test_chat_order import fill_draft, op, ordered, say
@@ -222,9 +223,23 @@ def test_a_handback_does_not_reset_or_count_as_a_customer_turn(make_deps, shop, 
     assert store.load("c1").failed_turns == 0
 
 
-def test_a_handback_forgets_the_unread_messages(make_deps, shop, store):
-    goes_unanswered(customer_says("ih"), make_deps(down(), phrases("...")))
+def test_after_a_handback_a_failed_message_sent_again_gets_no_answer(make_deps, shop, store):
+    failed = customer_says("zid wa7ed", message_id="m1")
+    goes_unanswered(failed, make_deps(down(), phrases("...")))
 
     run_turn(handback(), make_deps(down(), phrases("...")))
 
     assert store.load("c1").unread == []
+    # The merchant answered it, so the LLM is not called.
+    assert run_turn(failed, make_deps(down(), phrases("..."))).reply is None
+
+
+def test_a_paid_order_keeps_the_unread_message(make_deps, shop, store):
+    shop.orders["o1"]["status"] = "CONFIRMED"
+    failed = customer_says("3andkom Nike?", message_id="m1")
+    goes_unanswered(failed, make_deps(down(), phrases("...")))
+
+    run_turn(replace(handback(), trigger=Trigger.ORDER_CONFIRMED), make_deps(down(), phrases("...")))
+
+    assert (store.load("c1").state, store.load("c1").order.id) == (State.ORDERED, "o1")
+    assert run_turn(failed, make_deps(understands(search="Nike"), phrases("3andna Nike."))).reply == "3andna Nike."

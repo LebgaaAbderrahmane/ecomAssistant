@@ -352,7 +352,7 @@ async function getConversationContextHandler(
     // a mismatched merchant/customer is rejected (cross-tenant safety).
     const conversation = await prisma.conversation.findUnique({
       where: { id: identity.conversationId },
-      include: { customer: true, currentOrder: { include: { product: { select: { currency: true } } } } },
+      include: { customer: true, currentOrder: true },
     });
     if (!conversation) {
       finish({ code: grpc.status.NOT_FOUND, message: `Conversation "${identity.conversationId}" not found` } as grpc.ServiceError);
@@ -402,7 +402,7 @@ async function getConversationContextHandler(
             commune: order.commune,
             address: order.address ?? '',
             trackingNumber: order.trackingNumber ?? '',
-            currency: order.product.currency,
+            currency: order.currency,
           }
         : null,
       currentProduct: product

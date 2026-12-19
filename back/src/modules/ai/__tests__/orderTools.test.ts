@@ -21,7 +21,7 @@ const fakeModel = (name: string, methods: unknown) => {
 const fakeOrder = (row: Row | null) => {
   const orderRow = row && {
     ...row, merchantId: 'm1', customerId: 'c1', productId: 'p1', productName: 'Nike', quantity: 1,
-    wilaya: 'Oran', commune: 'Es Senia', address: 'x', deliveryCost: 600, totalAmount: 12600,
+    wilaya: 'Oran', commune: 'Es Senia', address: 'x', deliveryCost: 600, totalAmount: 12600, currency: 'DZD',
   };
   const updates: unknown[] = [];
   fakeModel('order', {
@@ -32,7 +32,6 @@ const fakeOrder = (row: Row | null) => {
     },
   });
   fakeModel('conversation', { update: async () => ({}) });
-  fakeModel('product', { findFirst: async () => ({ id: 'p1', price: 12000, currency: 'DZD' }) });
   fakeModel('customer', { update: async () => ({}) });
   return { updates };
 };
@@ -228,6 +227,19 @@ describe('modifyOrder', () => {
       assert.equal(db.updates.length, 1);
     });
   }
+
+  it('keeps the price the customer ordered at', async () => {
+    const db = fakeOrder({ id: 'o1', status: 'PENDING', trackingNumber: null });
+    const street = { orderId: 'o1', merchantId: 'm1', customerId: 'c1', address: 'rue 5' };
+
+    await executeTool('modifyOrder', street);
+    await executeTool('modifyOrder', args);
+
+    assert.deepEqual(db.updates, [
+      { address: 'rue 5', totalAmount: 12600 },
+      { quantity: 3, totalAmount: 36600 },
+    ]);
+  });
 
   it('refuses a CONFIRMED order that has a parcel', async () => {
     const db = fakeOrder({ id: 'o1', status: 'CONFIRMED', trackingNumber: 'T1' });

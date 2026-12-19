@@ -20,7 +20,8 @@ export type AgentTrigger =
   | 'TRIGGER_CUSTOMER_MESSAGE'
   | 'TRIGGER_FOLLOW_UP'
   | 'TRIGGER_ORDER_CREATED'
-  | 'TRIGGER_HANDBACK';
+  | 'TRIGGER_HANDBACK'
+  | 'TRIGGER_ORDER_CONFIRMED';
 
 export interface AgentSettings {
   failedTurnLimit?: number;

@@ -29,6 +29,8 @@ message ProcessMessageRequest {
     TRIGGER_ORDER_CREATED = 3;
     // The merchant gave the chat back to the agent.
     TRIGGER_HANDBACK = 4;
+    // A website order came in already confirmed (paid).
+    TRIGGER_ORDER_CONFIRMED = 5;
   }
   // Empty when the trigger is not a customer message.
   string message_id = 1;

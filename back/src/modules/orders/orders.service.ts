@@ -182,6 +182,7 @@ export const ingestOrder = async (input: FakeOrderInput) => {
         productName: product.name, // snapshot at order time — product name/price can change later
         quantity: input.quantity,
         totalAmount,
+        currency: product.currency,
         deliveryCost: deliveryCostValue,
       },
     });

@@ -871,9 +871,12 @@ export async function requestPairingCode(
   }
 }
 
+// Once only: WhatsApp may have sent the message and still answered with an error.
+const SEND_AGAIN_MS = 20_000;
+
 /** The first message of a website order. When it can't go out, it waits for WhatsApp to be connected again. */
 export async function sendOrderNotification({ id }: { id: string }): Promise<void> {
-  const order = await prisma.order.findUniqueOrThrow({ where: { id }, include: { customer: true, product: true } });
+  const order = await prisma.order.findUniqueOrThrow({ where: { id }, include: { customer: true } });
   const { merchantId, customerId, platformOrderId } = order;
   const phone = order.customer.phone;
 
@@ -917,13 +920,18 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
     orderId: platformOrderId,
     productName: order.productName,
     totalAmount: order.totalAmount,
-    currency: order.product.currency,
+    currency: order.currency,
     wilaya: order.wilaya,
     waitsForAnswer: waitsForCodConfirmation(order.status),
   });
 
+  const send = () => openwaService.sendText(waSession.sessionId, phone, text);
   try {
-    const { messageId } = await openwaService.sendText(waSession.sessionId, phone, text);
+    const { messageId } = await send().catch(async (err) => {
+      console.warn(`[WhatsApp] Order ${platformOrderId} not sent, trying once more:`, err);
+      await new Promise((resolve) => setTimeout(resolve, SEND_AGAIN_MS));
+      return send();
+    });
     await conversationService.addMessage(conversation.id, "agent", text, { whatsappMessageId: messageId });
     console.log(`[WhatsApp] Order confirmation sent for order ${platformOrderId}`);
   } catch (err) {
