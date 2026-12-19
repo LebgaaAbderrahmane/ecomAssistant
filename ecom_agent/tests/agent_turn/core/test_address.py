@@ -3,15 +3,22 @@ import pytest
 from turn.core.address import ignore_street_numbers
 from turn.core.reply import AskCommune, AskProduct, AskStreet, AskWilaya, Summary
 from turn.core.session import CartItem, DeliveryAddress, Draft, Product, Session, State
-from turn.core.transition import Say, SearchProducts, SearchResult, transition as _transition
+from turn.core.transition import (
+    CheckCommune, CommuneFound, Say, SearchProducts, SearchResult, transition as _transition,
+)
 from turn.core.understood import CartOp, Understood
 
 NIKE = Product(id="p1", name="Nike Air Max", price=12000, currency="DZD", stock_status="in_stock")
 
 
 def transition(session: Session, event) -> tuple[Session, list]:
-    """A new Draft takes the id run.py would pass in."""
-    return _transition(session, event, new_draft_id="d-new")
+    """A new Draft takes the id run.py would pass in. back knows every commune here."""
+    session, effects = _transition(session, event, new_draft_id="d-new")
+    if effects and isinstance(effects[-1], CheckCommune):
+        check = effects.pop()
+        session, more = _transition(session, CommuneFound(request=check, wilaya=check.wilaya, commune=check.commune))
+        effects += more
+    return session, effects
 
 
 def heard(**fields) -> Understood:
