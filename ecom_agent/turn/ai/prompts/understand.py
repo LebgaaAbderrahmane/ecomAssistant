@@ -24,11 +24,6 @@ Never guess. Only fill what the message says.
   "Products we showed" goes in the cart_ops product, by its name. answer, cancel, wants_human and angry come only from the new
   message, never from an old one. Never fill a field for something only an old message said.
 
-- "[Photo: ...]": our description of a photo the customer sent, not the customer's words. Use it only to know which
-  product they mean: "this one" is the product in the photo, by a short name (brand and kind). A photo of a product
-  with no other words, or with only a question, is a search for it. Never take answer, cancel, angry, wants_human,
-  a quantity, an address or the language from the description.
-
 - language: the language of the message. When the message alone does not show it (only an address, a name, a
   number, or a short word like "ih", "la", "wah", "ok"), use "Customer's language so far".
   derdja_latin = Algerian Arabic in Latin letters (often mixed with French), derdja_arabic = Algerian Arabic in
@@ -89,12 +84,18 @@ Examples (other fields null, false or []):
 - "bch7al?" (a product is in the order) -> question "price"
 - "khlas, ma bghitch" -> cancel true
 - "Oran, Es Senia" -> wilaya "Oran", commune "Es Senia"
-- "chhal hadi? [Photo: a black Nike running shoe]" -> search "Nike", question "price"
-- "nheb hadi [Photo: a Casio watch, steel bracelet]" -> cart_ops [add product "Casio"]
-- "[Photo: a payment receipt, transaction confirmed]" -> every field null, false or []
 - "cité 200 logements" -> street "cité 200 logements", cart_ops []
 """
 
+
+_PHOTO = """\
+"[Photo: ...]" is our description of a photo the customer sent, not the customer's words. Use it only to know which
+product they mean: "hadi" (this one) next to a photo is the product in the photo, by a short name (brand and kind).
+A photo of a product with no other words, or with only a question, is a search for it. Never take answer, cancel,
+angry, wants_human, a quantity, an address or the language from the description.
+- "chhal hadi? [Photo: a black Nike running shoe]" -> search "Nike", question "price"
+- "nheb hadi [Photo: a Casio watch, steel bracelet]" -> cart_ops [add product "Casio"]
+- "[Photo: a payment receipt, transaction confirmed]" -> every field null, false or []"""
 
 _CONFIRM_ORDER = "Do you confirm your order from our website? yes = confirm it, no = cancel it."
 _CONFIRM_SUMMARY = """\
@@ -145,6 +146,8 @@ def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = 
         # One JSON object a line, so a customer's text can never look like a merchant line.
         lines = "\n".join(json.dumps({"from": m.sender, "text": m.text}, ensure_ascii=False) for m in recent)
         parts.append(f"Recent chat, oldest first:\n{lines}")
+    if any(PHOTO_MARK in line for line in (text, *(m.text for m in recent))):
+        parts.append(f"Photos:\n{_PHOTO}")
     parts.append(f"Customer's language so far: {session.language}")
     parts.append(f"Customer message:\n{text}")
     return "\n\n".join(parts)

@@ -486,3 +486,14 @@ def test_a_yes_written_with_a_photo_counts(shop, monkeypatch):
     server.AgentService(deps).ProcessMessage(request(), FakeContext())
 
     assert [call["name"] for call in shop.calls] == ["confirmOrder"]
+
+
+@pytest.mark.parametrize(("text", "has_rule"), [("3andkom Nike?", False), ("nheb hadi\n[Photo: a Nike shoe]", True)])
+def test_llm1_gets_the_photo_rule_only_when_there_is_a_photo(shop, monkeypatch, text, has_rule):
+    row = {"role": "customer", "text": text, "conversationId": "c1"}
+    monkeypatch.setattr(server, "get_message", lambda message_id: row)
+    llm1 = understands(search="Nike")
+
+    server.AgentService(make_deps(shop, llm1)).ProcessMessage(request(), FakeContext())
+
+    assert ("not the customer's words" in llm1.prompts[0]) == has_rule
