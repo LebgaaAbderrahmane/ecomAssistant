@@ -45,10 +45,10 @@ _SUMMARY_TOTAL: dict[Language, str] = {
     "arabic": "المجموع (دون التوصيل): {total}",
 }
 _SUMMARY_ASK: dict[Language, str] = {
-    "derdja_latin": "Ndirou la commande? Goul \"wah\" wela \"la\".",
-    "derdja_arabic": "نديرو الكوموند؟ قول «واه» ولا «لا».",
-    "french": "On passe la commande ? Répondez « oui » ou « non ».",
-    "arabic": "هل نسجّل الطلب؟ أجب بـ«نعم» أو «لا».",
+    "derdja_latin": "Ndirou la commande?",
+    "derdja_arabic": "نديرو الكوموند؟",
+    "french": "On passe la commande ?",
+    "arabic": "هل نسجّل الطلب؟",
 }
 
 _ORDER_CHANGED: dict[Language, str] = {
@@ -64,16 +64,16 @@ _DELIVERY_COST: dict[Language, str] = {
     "arabic": "تكلفة التوصيل إلى {wilaya}: {cost} {currency}.",
 }
 _ANSWER_COD_FIRST: dict[Language, str] = {
-    "derdja_latin": "Awel haja, jawbni 3la la commande ta3ek li rahi mazalha: t'confirmiha? \"wah\" wela \"la\".",
-    "derdja_arabic": "أول حاجة، جاوبني على الكوموند تاعك لي مازالها: تأكدها؟ «واه» ولا «لا».",
-    "french": "D'abord, répondez pour votre commande en attente : la confirmez-vous ? « oui » ou « non ».",
-    "arabic": "أولاً، أجبني عن طلبك المعلّق: هل تؤكده؟ «نعم» أو «لا».",
+    "derdja_latin": "Awel haja, jawbni 3la la commande ta3ek li rahi mazalha: t'confirmiha?",
+    "derdja_arabic": "أول حاجة، جاوبني على الكوموند تاعك لي مازالها: تأكدها؟",
+    "french": "D'abord, répondez pour votre commande en attente : la confirmez-vous ?",
+    "arabic": "أولاً، أجبني عن طلبك المعلّق: هل تؤكده؟",
 }
 _ANSWER_COD_FIRST_KEEP: dict[Language, str] = {
-    "derdja_latin": "Awel haja, jawbni 3la la commande ta3ek: nkhalliwha? \"wah\" bach nkhalliwha, \"la\" bach n'annuliwha.",
-    "derdja_arabic": "أول حاجة، جاوبني على الكوموند تاعك: نخليوها؟ «واه» باش نخليوها، «لا» باش نلغيوها.",
-    "french": "D'abord, répondez pour votre commande : la garde-t-on ? « oui » pour la garder, « non » pour l'annuler.",
-    "arabic": "أولاً، أجبني عن طلبك: هل نبقي عليه؟ «نعم» للإبقاء عليه، «لا» لإلغائه.",
+    "derdja_latin": "Awel haja, jawbni 3la la commande ta3ek: nkhalliwha?",
+    "derdja_arabic": "أول حاجة، جاوبني على الكوموند تاعك: نخليوها؟",
+    "french": "D'abord, répondez pour votre commande : la garde-t-on ?",
+    "arabic": "أولاً، أجبني عن طلبك: هل نبقي عليه؟",
 }
 _ORDER_STATUS: dict[Language, str] = {
     "derdja_latin": "La commande ta3ek ({quantity} x {product}): {status}.{tracking}",
@@ -88,10 +88,10 @@ _TRACKING: dict[Language, str] = {
     "arabic": " رقم التتبع: {number}",
 }
 _ASK_NEW_ORDER: dict[Language, str] = {
-    "derdja_latin": "3andek déjà commande ({current}) w qadra tetbedel. Thab commande jdida l {new}? Goul \"wah\" wela \"la\".",
-    "derdja_arabic": "عندك كوموند ({current}) وتقدر تتبدل. تحب كوموند جديدة ل {new}؟ قول «واه» ولا «لا».",
-    "french": "Vous avez déjà une commande ({current}) qui peut encore changer. Une nouvelle commande pour {new} ? Répondez « oui » ou « non ».",
-    "arabic": "لديك طلب ({current}) لا يزال قابلاً للتعديل. هل تريد طلبًا جديدًا لـ {new}؟ أجب بـ«نعم» أو «لا».",
+    "derdja_latin": "3andek déjà commande ({current}) w qadra tetbedel. Thab commande jdida l {new}?",
+    "derdja_arabic": "عندك كوموند ({current}) وتقدر تتبدل. تحب كوموند جديدة ل {new}؟",
+    "french": "Vous avez déjà une commande ({current}) qui peut encore changer. Une nouvelle commande pour {new} ?",
+    "arabic": "لديك طلب ({current}) لا يزال قابلاً للتعديل. هل تريد طلبًا جديدًا لـ {new}؟",
 }
 _THIS_PRODUCT: dict[Language, str] = {
     "derdja_latin": "had le produit",
@@ -133,16 +133,16 @@ _TEXT: dict[str, dict[Language, str]] = {
         "arabic": "عذرًا، لم أفهم.",
     },
     "ask_cod_confirm": {
-        "derdja_latin": "T'confirmi la commande ta3ek? Jawbni b \"wah\" wela \"la\".",
-        "derdja_arabic": "تأكد الكوموند تاعك؟ جاوبني ب«واه» ولا «لا».",
-        "french": "Confirmez-vous votre commande ? Répondez « oui » ou « non ».",
-        "arabic": "هل تؤكد طلبك؟ أجب بـ«نعم» أو «لا».",
+        "derdja_latin": "T'confirmi la commande ta3ek?",
+        "derdja_arabic": "تأكد الكوموند تاعك؟",
+        "french": "Confirmez-vous votre commande ?",
+        "arabic": "هل تؤكد طلبك؟",
     },
     "ask_keep_order": {
-        "derdja_latin": "Mt2akked? Nkhalliw la commande ta3ek? Goul \"wah\" bach nkhalliwha, wela \"la\" bach n'annuliwha.",
-        "derdja_arabic": "متأكد؟ نخليو الكوموند تاعك؟ قول «واه» باش نخليوها، ولا «لا» باش نلغيوها.",
-        "french": "Vous êtes sûr ? Voulez-vous garder votre commande ? Répondez « oui » pour la garder, « non » pour l'annuler.",
-        "arabic": "هل أنت متأكد؟ هل تريد الاحتفاظ بطلبك؟ أجب بـ«نعم» للاحتفاظ به، أو «لا» لإلغائه.",
+        "derdja_latin": "Nkhalliw la commande ta3ek?",
+        "derdja_arabic": "نخليو الكوموند تاعك؟",
+        "french": "Voulez-vous quand même garder votre commande ?",
+        "arabic": "هل تريد الاحتفاظ بطلبك رغم ذلك؟",
     },
     "order_confirmed": {
         "derdja_latin": "Saha! La commande ta3ek confirmée. Nab3atholek f a9rab wa9t.",
@@ -259,10 +259,10 @@ _TEXT: dict[str, dict[Language, str]] = {
         "arabic": "هل ما زلت معنا؟",
     },
     "one_moment": {
-        "derdja_latin": "Lahda bark, nwelilek.",
-        "derdja_arabic": "لحظة برك، نولّيلك.",
-        "french": "Un instant, je reviens vers vous.",
-        "arabic": "لحظة من فضلك، سأعود إليك.",
+        "derdja_latin": "Smahli, sra mochkil sghir. 3awed ktebli svp.",
+        "derdja_arabic": "سمحلي، صرا مشكل صغير. عاود كتبلي.",
+        "french": "Désolé, il y a eu un petit problème. Réécrivez-moi, s'il vous plaît.",
+        "arabic": "عذرًا، حدث خطأ بسيط. اكتب لي مرة أخرى من فضلك.",
     },
 }
 

@@ -11,7 +11,7 @@ const DEFAULT_TEMPLATE = [
   '',
   'Merci pour votre confiance !',
   '',
-  'Confirmez-vous cette commande, avec paiement à la livraison ? Répondez OUI ou NON.',
+  'Confirmez-vous cette commande, avec paiement à la livraison ?',
 ].join('\n');
 
 export interface OrderMessageInput {

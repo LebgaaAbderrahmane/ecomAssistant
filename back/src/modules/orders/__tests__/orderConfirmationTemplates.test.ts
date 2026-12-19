@@ -13,11 +13,11 @@ const order = {
 };
 
 const questions = [
-  ['auto', 'Tconfirmi la commande, w tkhalles ki toslek? Jawbni b "wah" ola "la".'],
-  ['ar-dz', 'Tconfirmi la commande, w tkhalles ki toslek? Jawbni b "wah" ola "la".'],
-  ['darija', 'Tconfirmi la commande, w tkhalles ki toslek? Jawbni b "wah" ola "la".'],
-  ['fr', 'Confirmez-vous cette commande, avec paiement à la livraison ? Répondez OUI ou NON.'],
-  ['ar', 'هل تؤكد هذا الطلب، مع الدفع عند الاستلام؟ أجب بـ«نعم» أو «لا».'],
+  ['auto', 'Tconfirmi la commande, w tkhalles ki toslek?'],
+  ['ar-dz', 'Tconfirmi la commande, w tkhalles ki toslek?'],
+  ['darija', 'Tconfirmi la commande, w tkhalles ki toslek?'],
+  ['fr', 'Confirmez-vous cette commande, avec paiement à la livraison ?'],
+  ['ar', 'هل تؤكد هذا الطلب، مع الدفع عند الاستلام؟'],
 ];
 
 describe('buildOrderConfirmationText', () => {

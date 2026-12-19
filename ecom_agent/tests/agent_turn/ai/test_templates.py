@@ -118,3 +118,11 @@ def test_llm2_gets_the_template_text_as_its_draft():
     replies = [ONE_OF_EACH[Summary]]
     prompt = phrase_prompt(replies, "french", ShopSettings())
     assert template_text(replies, "french") in prompt and '"kind":"summary"' in prompt
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+@pytest.mark.parametrize("reply", ONE_OF_EACH.values(), ids=lambda r: r.kind)
+def test_no_text_tells_the_customer_which_word_to_answer(reply, language):
+    text = template_reply(reply, language)
+
+    assert not any(word in text for word in ('"wah"', "«واه»", "« oui »", "«نعم»"))

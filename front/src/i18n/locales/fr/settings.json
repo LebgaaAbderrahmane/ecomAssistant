@@ -86,7 +86,7 @@
     "unsaved": "Modifications non enregistrées",
     "unsavedWarning": "Vous avez des modifications non enregistrées. Quitter cette page ?",
     "defaultTemplates": {
-      "orderConfirmation": "Bonjour {clientName},\n\nVotre commande #{orderId} pour \"{productName}\" a bien été reçue.\n\nMontant: {totalAmount} DA\nWilaya: {wilaya}\n\nMerci pour votre confiance !\n\nConfirmez-vous cette commande, avec paiement à la livraison ? Répondez OUI ou NON.",
+      "orderConfirmation": "Bonjour {clientName},\n\nVotre commande #{orderId} pour \"{productName}\" a bien été reçue.\n\nMontant: {totalAmount} DA\nWilaya: {wilaya}\n\nMerci pour votre confiance !\n\nConfirmez-vous cette commande, avec paiement à la livraison ?",
       "cartFollowUp": "Bonjour {clientName},\n\nJ'ai remarqué que vous étiez intéressé par \"{productName}\". Avez-vous des questions ?"
     }
   },

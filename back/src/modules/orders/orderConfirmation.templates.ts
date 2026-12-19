@@ -40,7 +40,7 @@ export function buildOrderConfirmationText(
     return [
       `Salam${name}, nta li dit 3lina ${quantity} ${productName}?`,
       `Total ja: ${totalAmount} ${currency} w la livraison l ${location}.`,
-      `Choufha mlih, ila kayn kch 7aja khasa ttbadel 9olli.\nTconfirmi la commande, w tkhalles ki toslek? Jawbni b "wah" ola "la".`,
+      `Choufha mlih, ila kayn kch 7aja khasa ttbadel 9olli.\nTconfirmi la commande, w tkhalles ki toslek?`,
     ];
   }
 
@@ -49,7 +49,7 @@ export function buildOrderConfirmationText(
     return [
       `Bonjour${name}, voici le récapitulatif de votre commande :`,
       `Produit : ${productName}\nQuantité : ${quantity}\nPrix total : ${totalAmount} ${currency}\nLivraison : ${location}`,
-      `Vérifiez les informations. S'il y a quelque chose à modifier, dites-le-moi.\nConfirmez-vous cette commande, avec paiement à la livraison ? Répondez OUI ou NON.`,
+      `Vérifiez les informations. S'il y a quelque chose à modifier, dites-le-moi.\nConfirmez-vous cette commande, avec paiement à la livraison ?`,
     ];
   }
 
@@ -57,6 +57,6 @@ export function buildOrderConfirmationText(
   return [
     `مرحباً${name}، هذا ملخص طلبك:`,
     `المنتج: ${productName}\nالكمية: ${quantity}\nالسعر الإجمالي: ${totalAmount} ${currency}\nمكان التوصيل: ${location}`,
-    `راجع المعلومات، وإذا كان هناك أي شيء يحتاج إلى تعديل أخبرني به.\nهل تؤكد هذا الطلب، مع الدفع عند الاستلام؟ أجب بـ«نعم» أو «لا».`,
+    `راجع المعلومات، وإذا كان هناك أي شيء يحتاج إلى تعديل أخبرني به.\nهل تؤكد هذا الطلب، مع الدفع عند الاستلام؟`,
   ];
 }

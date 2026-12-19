@@ -11,23 +11,23 @@ const SAMPLES: Record<PreviewLanguage, PreviewSample> = {
   french: {
     customer: 'Bonjour, je veux confirmer ma commande #1042.',
     friendly:
-      'Bonjour ! Merci pour votre commande #1042 chez {{shopName}}. Confirmez-vous le paiement à la livraison ? Répondez OUI ou NON 😊',
+      'Bonjour ! Merci pour votre commande #1042 chez {{shopName}}. Confirmez-vous le paiement à la livraison ? 😊',
     formal:
-      'Bonjour. Votre commande #1042 chez {{shopName}} est enregistrée. Confirmez-vous le paiement à la livraison ? Veuillez répondre OUI ou NON.',
+      'Bonjour. Votre commande #1042 chez {{shopName}} est enregistrée. Confirmez-vous le paiement à la livraison ?',
   },
   derdja: {
     customer: "Salam, nheb n'confirmi la commande ta3i #1042.",
     friendly:
-      'Saha ! Merci 3la la commande #1042 ta3ek 3and {{shopName}}. T\'confirmi le paiement à la livraison ? Jawb b OUI wela NON 😊',
+      'Saha ! Merci 3la la commande #1042 ta3ek 3and {{shopName}}. T\'confirmi le paiement à la livraison ? 😊',
     formal:
-      'Salam. La commande #1042 ta3ek 3and {{shopName}} tsajlat. T\'confirmi le paiement à la livraison ? Jawb b OUI wela NON.',
+      'Salam. La commande #1042 ta3ek 3and {{shopName}} tsajlat. T\'confirmi le paiement à la livraison ?',
   },
   arabic: {
     customer: 'مرحباً، أريد تأكيد طلبي رقم #1042.',
     friendly:
-      'مرحباً! شكراً على طلبك #1042 لدى {{shopName}}. هل تؤكد الدفع عند الاستلام؟ أجب بنعم أو لا 😊',
+      'مرحباً! شكراً على طلبك #1042 لدى {{shopName}}. هل تؤكد الدفع عند الاستلام؟ 😊',
     formal:
-      'مرحباً. تم تسجيل طلبك #1042 لدى {{shopName}}. هل تؤكد الدفع عند الاستلام؟ يرجى الإجابة بنعم أو لا.',
+      'مرحباً. تم تسجيل طلبك #1042 لدى {{shopName}}. هل تؤكد الدفع عند الاستلام؟',
   },
 }
 
