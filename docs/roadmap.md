@@ -13,7 +13,7 @@ How the system works is in [architecture.md](architecture.md).
 
 - [x] **Answer customer messages.** The agent reads a WhatsApp message and writes a reply.
 - [x] **Search products.** The customer asks for a product and gets matching products with prices.
-- [x] **Product details.** The agent gives price, stock, description and category.
+- [x] **Product details.** The agent gives price, stock, description and the product photo.
 - [x] **Remember the chosen product.** The customer picks a product and the agent keeps it in mind.
 - [x] **Collect missing order info.** The agent asks step by step for quantity, wilaya and commune.
 - [x] **Create, change, confirm and cancel an order.** The agent does this with tools in the backend.

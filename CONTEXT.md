@@ -83,4 +83,4 @@ A fast first look at a customer message that answers only closed questions (yes 
 _Avoid_: classifier, router
 
 **Failed Turn**:
-A Turn where a model or a tool failed, or the time ran out. The customer gets a "one moment" text. 3 in a row (or the merchant's own number) make an Escalation. A Turn that works resets the count.
+A Turn where a model or a tool failed, or the time ran out. The message stays unread: back sends it again a little later, and the next Turn reads it first. When the order already changed in that Turn, the customer is asked to write again. 3 in a row (or the merchant's own number) make an Escalation. A Turn that works resets the count.

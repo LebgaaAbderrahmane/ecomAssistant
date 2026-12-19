@@ -16,6 +16,7 @@ from tools.grpc import ToolCallError
 from turn import run
 from turn.core.session import (
     CartItem, DeliveryAddress, NewOrderQuestion, PickProduct, PlacedOrder, Product, Session, State,
+    UnreadMessage,
 )
 from turn.core.transition import SearchProducts, TurnFailed
 from turn.core.understood import CartOp, Understood
@@ -24,7 +25,7 @@ from turn.infra.session_store import InMemorySessionStore, PostgresSessionStore,
 from turn.run import run_turn
 from turn_guard import PostgresTurnResults, TurnGuard
 
-from .helpers import FakeLLM, customer_says, phrases, understands
+from .helpers import FakeLLM, customer_says, goes_unanswered, phrases, understands
 
 
 WAIT = 5
@@ -129,7 +130,7 @@ def test_the_session_is_saved_right_after_a_write(make_deps, shop, any_store, co
 
     out = run_turn(customer_says("3andkom Nike?", conversation_id), deps)
 
-    assert out.reply == "Lahda bark, nwelilek."
+    assert out.reply == "Smahli, sra mochkil sghir. 3awed ktebli svp."
     saved = any_store.load(conversation_id)
     assert [p.name for p in saved.shown_products] == ["Nike Air Max"]
     assert saved.failed_turns == 2
@@ -140,10 +141,11 @@ def test_a_failed_call_after_a_read_keeps_the_session_as_it_was(make_deps, shop,
     deps.store = any_store
     two_calls_and_the_second_fails(deps, shop, monkeypatch)
 
-    out = run_turn(customer_says("3andkom Nike?", conversation_id), deps)
+    goes_unanswered(customer_says("3andkom Nike?", conversation_id, message_id="m1"), deps)
 
-    assert out.reply == "Lahda bark, nwelilek."
-    assert any_store.load(conversation_id) == Session(conversation_id=conversation_id, failed_turns=1)
+    assert any_store.load(conversation_id) == Session(
+        conversation_id=conversation_id, failed_turns=1, unread=[UnreadMessage(id="m1", text="3andkom Nike?")],
+    )
 
 
 def test_two_turns_of_one_conversation_never_run_at_the_same_time(make_deps, shop, any_guard, conversation_id):

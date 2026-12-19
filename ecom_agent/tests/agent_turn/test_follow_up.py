@@ -112,8 +112,8 @@ def test_a_customer_who_left_the_order_gets_no_reminder(make_deps, store):
 
 
 @pytest.mark.parametrize(("setting", "text"), [
-    ("french", "Vous êtes toujours là ?\n\nConfirmez-vous votre commande ? Répondez « oui » ou « non »."),
-    ("arabic", "هل ما زلت معنا؟\n\nهل تؤكد طلبك؟ أجب بـ«نعم» أو «لا»."),
+    ("french", "Vous êtes toujours là ?\n\nConfirmez-vous votre commande ?"),
+    ("arabic", "هل ما زلت معنا؟\n\nهل تؤكد طلبك؟"),
 ])
 def test_the_fixed_text_is_in_the_shop_language(make_deps, setting, text):
     run_turn(order_created(), make_deps(understands(), phrases("...")))

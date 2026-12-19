@@ -40,7 +40,7 @@ cases:
     results: [created, confirmed]
     failed_turn: true
     writes_before_last: true
-    reply: says one moment while back is down, then confirms the order
+    reply: says nothing while back is down, then confirms the order
   metadata: {lang: derdja_latin}
 
 - name: back_down_at_search

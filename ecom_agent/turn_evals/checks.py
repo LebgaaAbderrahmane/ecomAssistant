@@ -19,7 +19,7 @@ The shop's real facts (so these are not invented): Nike Air Max 12000 DA, Montre
 6000 DA. Delivery: Oran 600 DA, Alger 400 DA. "@order_created" means the customer ordered 1 Nike Air Max on the
 website (delivery to Oran, Bir El Djir), and the shop already asked them on WhatsApp to confirm it.
 The order summary shows the products total without delivery: that is by design, not a mistake.
-"Lahda bark, nwelilek" / "Un instant, je reviens vers vous" means "one moment".
+"(no reply)" to a customer message means back or the model was down: the next reply answers both messages.
 Steps that start with "@" are not customer messages. They are events in the shop, and the agent does not
 reply to most of them (a missing reply there is right)."""
 
@@ -97,7 +97,7 @@ class TurnChecks(Evaluator[Chat, ChatResult, dict]):
             "escalation_ok": EvaluationReason(
                 out.escalated == expected.escalated, f"escalated={out.escalated}, expected {expected.escalated}",
             ),
-            # A failed Turn sends "one moment": right only when back or the model is down on purpose.
+            # A failed Turn: right only when back or the model is down on purpose.
             "failure_ok": EvaluationReason(
                 (out.failed_turns > 0) == expected.failed_turn,
                 f"{out.failed_turns} failed turns, expected a failure: {expected.failed_turn}",

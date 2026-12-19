@@ -465,7 +465,7 @@ function RecentOrdersCard({
                       )}
                     </TableCell>
                     <TableCell className="text-end font-mono tabular-nums">
-                      {formatCurrency(order.totalAmount, language)}
+                      {formatCurrency(order.totalAmount, language, order.currency)}
                     </TableCell>
                     <TableCell>
                       <StatusBadge
@@ -519,7 +519,7 @@ function RecentOrdersCard({
                     {formatRelativeTime(order.createdAt, language)}
                   </time>
                   <span className="font-mono text-sm font-medium tabular-nums text-ink">
-                    {formatCurrency(order.totalAmount, language)}
+                    {formatCurrency(order.totalAmount, language, order.currency)}
                   </span>
                 </div>
               </li>

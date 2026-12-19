@@ -21,6 +21,12 @@ class Product(BaseModel):
     price: Decimal
     currency: str
     stock_status: str
+    # Not saved in the Session and not sent to LLM 2 in a list: only ProductDetails shows them.
+    description: str = Field(default="", exclude=True)
+    image_url: str = Field(default="", exclude=True)
+
+    def sold_out(self) -> bool:
+        return self.stock_status.lower() == "out_of_stock"
 
 
 class CartItem(BaseModel):
@@ -93,6 +99,11 @@ class PlacedOrder(BaseModel):
     confirmed: bool = False
 
 
+class UnreadMessage(BaseModel):
+    id: str
+    text: str
+
+
 class Session(BaseModel):
     conversation_id: str
     state: State = State.BROWSING
@@ -100,6 +111,8 @@ class Session(BaseModel):
     shown_products: list[Product] = []
     open_question: OpenQuestion | None = None
     failed_turns: int = 0
+    # Customer messages of Failed Turns. The next Turn reads them first, so "la, wa7da bark" is never skipped.
+    unread: list[UnreadMessage] = []
     draft: Draft | None = None
     # Beside the Draft: a customer can give it before a product is picked.
     delivery_address: DeliveryAddress = DeliveryAddress()
@@ -107,5 +120,7 @@ class Session(BaseModel):
     order: PlacedOrder | None = None
     # Kept after `order` is cleared, so a handback does not take it for a new order.
     last_order_id: str | None = None
+    # The (wilaya, commune) back knows. Another one is checked before the Summary.
+    checked_place: tuple[str, str] | None = None
     # The next message names a place for the delivery cost, not the customer's address.
     asked_delivery_place: bool = False

@@ -106,7 +106,7 @@ export function serializeCustomer(customer: Customer) {
   return {
     id: customer.id,
     name: customer.name,
-    phone: customer.phone,
+    phone: customer.phone ?? '',
     blocked: customer.blocked,
     wilaya: customer.wilaya,
     commune: customer.commune,
@@ -122,6 +122,7 @@ export function serializeContextOrder(order: Order) {
     productName: order.productName,
     quantity: order.quantity,
     totalAmount: order.totalAmount,
+    currency: order.currency,
     deliveryCost: order.deliveryCost,
     status: order.status,
     wilaya: order.wilaya,

@@ -60,8 +60,18 @@ describe('runAgentEvent', () => {
     assert.equal(requests[0].trigger, 'TRIGGER_ORDER_CREATED');
   });
 
-  it('order_created: stays quiet for an order that needs no confirmation', async () => {
-    for (const currentOrderStatus of ['CONFIRMED', 'CANCELLED', null]) {
+  it('order_created: a paid order asks no confirmation, but the agent reads it', async () => {
+    const { deps, requests } = makeDeps({
+      findConversation: async () => ({ ...conversation, currentOrderStatus: 'CONFIRMED' }),
+    });
+
+    await runAgentEvent({ conversationId: 'conv-1', trigger: 'TRIGGER_ORDER_CREATED' }, deps);
+
+    assert.deepEqual(requests.map((r) => r.trigger), ['TRIGGER_ORDER_CONFIRMED']);
+  });
+
+  it('order_created: stays quiet when no order is open', async () => {
+    for (const currentOrderStatus of ['CANCELLED', null]) {
       const { deps, requests } = makeDeps({
         findConversation: async () => ({ ...conversation, currentOrderStatus }),
       });

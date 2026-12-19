@@ -19,12 +19,12 @@ from turn.ai.understand import understand
 from turn.core.address import ignore_street_numbers
 from turn.core.chat import ChatLine
 from turn.core.quick_check import quick_understood
-from turn.core.reply import Reply
-from turn.core.session import Session
+from turn.core.reply import ProductDetails, Reply
+from turn.core.session import Session, UnreadMessage
 from turn.core.shop_settings import ShopSettings, reply_language
 from turn.core.transition import (
     READ_EFFECTS, CancelOrder, CancelResult, CommuneRejected, ConfirmOrder, ConfirmResult, CreateOrder, Escalate, EscalationReason,
-    CalculateShipping, Event, FollowUpDue, HandbackReceived, ModifyOrder, ModifyResult, OrderCreated, OrderLocked, OrderMade, OrderRead, ProductGone,
+    CalculateShipping, CheckCommune, CommuneFound, Event, FollowUpDue, HandbackReceived, ModifyOrder, ModifyResult, OrderCreated, OrderLocked, OrderMade, OrderRead, ProductGone,
     ReadOrder, Say, SearchProducts, SearchResult, ShippingFound, ToolCall, TurnFailed, transition,
 )
 from turn.core.understood import Language, Understood
@@ -34,8 +34,8 @@ from turn_guard import TurnGuard, TurnResult
 
 logger = logging.getLogger(__name__)
 
-# Q&A needs at most 2 reads (#124). A yes to the Summary needs 2 writes: createOrder, confirmOrder.
-MAX_READS = 2
+# The most reads: the old order, then two product searches, each with its commune check. A yes to the Summary needs 2 writes: createOrder, confirmOrder.
+MAX_READS = 5
 MAX_WRITES = 2
 # A read from back's own database: it must leave the Turn time for LLM 1 and LLM 2.
 RECENT_CHAT_SECONDS = 2.0
@@ -49,12 +49,21 @@ class TriggerFailed(RuntimeError):
     """Nothing is counted or saved: back must send the trigger again."""
 
 
+class WriteUnsure(ToolFailed):
+    """back may have changed the order before the call failed."""
+
+
+class TurnUnanswered(RuntimeError):
+    """A Failed Turn of a customer message. The Session keeps the message, and back must send it again."""
+
+
 class Trigger(StrEnum):
     """Mirrors `trigger` in agent.proto."""
 
     CUSTOMER_MESSAGE = "customer_message"
     FOLLOW_UP = "follow_up"
     ORDER_CREATED = "order_created"
+    ORDER_CONFIRMED = "order_confirmed"
     HANDBACK = "handback"
 
 
@@ -76,6 +85,8 @@ class TurnOutput:
     # None: send nothing (after order_created back messages the customer; a handback sends nothing).
     reply: str | None
     escalation: EscalationReason | None = None
+    # A product photo to send with the reply.
+    image_url: str | None = None
 
 
 @dataclass
@@ -95,9 +106,11 @@ class TurnDeps:
 
 
 def run_turn(turn: TurnInput, deps: TurnDeps) -> TurnOutput:
-    """TurnBusy and database errors raise, so back sends the message again."""
+    """TurnBusy, TurnUnanswered and database errors raise, so back sends the message again."""
     result = deps.guard.run_once(turn.conversation_id, turn.message_id, lambda: _run_one(turn, deps))
-    return TurnOutput(reply=result.text or None, escalation=result.reason or None)
+    return TurnOutput(
+        reply=result.text or None, escalation=result.reason or None, image_url=result.image_url or None,
+    )
 
 
 def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
@@ -121,8 +134,8 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
                 # No customer waits for this. back sends the trigger again, so the Session stays as it is.
                 raise TriggerFailed(f"{turn.trigger} for conversation={turn.conversation_id}") from exc
             language = first.language if isinstance(first, Understood) else None
-            return _fail(turn, before, language, deps, budget)
-    deps.store.save(session)
+            return _fail(turn, before, language, deps, budget, unsure=isinstance(exc, WriteUnsure))
+    _close(turn, session, deps)
     # The Session keeps the customer's own language: LLM 1 reads the next message with it, and "auto" goes back to it.
     language = reply_language(turn.shop.language, session.language)
     if escalation:
@@ -132,21 +145,25 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
             raise RuntimeError("transition gave no reply to a customer message")
         return TurnResult(escalate=False)
     model = budgeted(deps.phrase_models or default_models(), budget)
-    return TurnResult(escalate=False, text=phrase(replies, language, turn.shop, model))
+    photo = next((r.image_url for r in replies if isinstance(r, ProductDetails)), "")
+    return TurnResult(escalate=False, text=phrase(replies, language, turn.shop, model), image_url=photo)
 
 
 def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: TurnBudget) -> Event:
     match turn.trigger:
         case Trigger.CUSTOMER_MESSAGE:
-            quick = _quick_understood(turn, session, deps, budget)
+            unread = _unread(turn, session)
+            text = "\n".join(m.text for m in unread)
+            # The Quick check knows one short answer only, not several messages.
+            quick = _quick_understood(turn, session, deps, budget) if len(unread) == 1 else None
             if quick:
                 return quick
             recent = _recent_messages(turn, deps, budget)
-            heard = understand(turn.text, session, recent, budgeted(deps.understand_models or default_models(), budget))
-            return ignore_street_numbers(heard, turn.text)
+            heard = understand(text, session, recent, budgeted(deps.understand_models or default_models(), budget))
+            return ignore_street_numbers(heard, text)
         case Trigger.ORDER_CREATED:
             return OrderCreated()
-        case Trigger.HANDBACK:
+        case Trigger.HANDBACK | Trigger.ORDER_CONFIRMED:
             return HandbackReceived()
         case Trigger.FOLLOW_UP:
             return FollowUpDue()
@@ -180,16 +197,48 @@ def _quick_understood(turn: TurnInput, session: Session, deps: TurnDeps, budget:
 
 
 def _fail(
-    turn: TurnInput, before: Session, language: Language | None, deps: TurnDeps, budget: TurnBudget,
+    turn: TurnInput, before: Session, language: Language | None, deps: TurnDeps, budget: TurnBudget, unsure: bool = False,
 ) -> TurnResult:
-    """Keeps the last saved Session. Only the failure count moves."""
+    """Keeps the last saved Session, and the message as unread. back sends it again, until the limit."""
     saved = deps.store.load(turn.conversation_id).model_copy(update={"failed_turns": before.failed_turns})
-    session, replies, escalation = _run_effects(saved, TurnFailed(limit=turn.shop.failed_turn_limit), deps, budget, "")
-    deps.store.save(session)
+    # A write worked, then the Turn failed: reading the message again could do the write twice.
+    read_again = not unsure and saved == before
+    unread = _unread(turn, before)
+    if read_again and unread[0].id != turn.message_id:
+        # One outage fails every message of a burst. Only the tries of the oldest one count.
+        session, replies, escalation = saved, [], None
+    else:
+        session, replies, escalation = _run_effects(
+            saved, TurnFailed(limit=turn.shop.failed_turn_limit), deps, budget, "",
+        )
+    if read_again and not escalation:
+        session.unread = unread
+        deps.store.save(session)
+        raise TurnUnanswered(f"message={turn.message_id} conversation={turn.conversation_id}")
+    _close(turn, session, deps)
     language = reply_language(turn.shop.language, language or session.language)
     if escalation:
         return _escalated(escalation, language)
     return TurnResult(escalate=False, text=template_text(replies, language))
+
+
+def _unread(turn: TurnInput, session: Session) -> list[UnreadMessage]:
+    """What this Turn must read, oldest first. A message sent again is in the list already."""
+    if any(m.id == turn.message_id for m in session.unread):
+        return session.unread
+    return [*session.unread, UnreadMessage(id=turn.message_id, text=turn.text)]
+
+
+def _close(turn: TurnInput, session: Session, deps: TurnDeps) -> None:
+    """Saves the Session of a Turn that ends well, and marks the older messages it read as handled."""
+    # On a handback the merchant answered them. Another event answers nobody.
+    unread = session.unread if turn.trigger in (Trigger.CUSTOMER_MESSAGE, Trigger.HANDBACK) else []
+    for message in unread:
+        if message.id != turn.message_id:
+            deps.guard.mark_handled(turn.conversation_id, message.id)
+    if unread:
+        session.unread = []
+    deps.store.save(session)
 
 
 def _escalated(reason: EscalationReason, language: Language) -> TurnResult:
@@ -232,7 +281,8 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
     timeout = budget.seconds_left()
     match effect:
         case SearchProducts(query=query):
-            return SearchResult(request=effect, products=tools.search_products(query, timeout=timeout))
+            products, more = tools.search_products(query, timeout=timeout)
+            return SearchResult(request=effect, products=products, more=more)
         case CreateOrder(draft_id=draft_id, item=item, delivery_address=address):
             try:
                 return OrderMade(order_id=tools.create_order(draft_id, item, address, timeout=timeout))
@@ -242,6 +292,12 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
                 return ProductGone(request=effect)
         case CalculateShipping(wilaya=wilaya):
             return ShippingFound(request=effect, cost=tools.shipping_cost(wilaya, timeout=timeout))
+        case CheckCommune(wilaya=wilaya, commune=commune):
+            try:
+                wilaya, commune = tools.check_commune(wilaya, commune, timeout=timeout)
+            except CommuneUnknown:
+                return CommuneRejected(request=effect)
+            return CommuneFound(request=effect, wilaya=wilaya, commune=commune)
         case ReadOrder():
             return OrderRead(request=effect, order=tools.current_order(timeout=timeout))
         case ConfirmOrder():
@@ -261,6 +317,9 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
                 changed = tools.modify_order(quantity=quantity, address=address, timeout=timeout)
             except CommuneUnknown:
                 return CommuneRejected(request=effect)
+            except ToolFailed as exc:
+                # "zid wa7ed" read twice would add two. The other writes are safe to repeat.
+                raise WriteUnsure(str(exc)) from exc
             return ModifyResult(request=effect, refused=not changed)
         case _:
             assert_never(effect)

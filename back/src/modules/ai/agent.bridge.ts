@@ -70,8 +70,8 @@ const defaultDeps: AgentBridgeDeps = {
       closeAgentClient(client);
     }
   },
-  deliverReply: async (conversationId, text) => {
-    await deliverAssistantReply(conversationId, text);
+  deliverReply: async (conversationId, text, imageUrl) => {
+    await deliverAssistantReply(conversationId, text, undefined, imageUrl);
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
       select: { id: true, merchantId: true },
@@ -108,8 +108,8 @@ export const mayMessageCustomer = async (conversation: { merchantId: string; cus
 /** What the Follow-up runner needs to ask the agent. */
 export const agentDeps = { callAgent: defaultDeps.callAgent, findShopSettings: defaultDeps.findShopSettings };
 
-export const handleMessageViaAgent = (messageId: string): Promise<void> =>
-  runAgentBridge(messageId, defaultDeps);
+export const handleMessageViaAgent = (messageId: string, lastTry = false): Promise<void> =>
+  runAgentBridge(messageId, defaultDeps, lastTry);
 
 const eventDeps: AgentEventDeps = {
   findConversation: async (conversationId) => {

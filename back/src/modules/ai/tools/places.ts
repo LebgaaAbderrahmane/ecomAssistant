@@ -1,0 +1,77 @@
+import { getWilayaCode, getWilayaName, normalizeName } from '@ecomassistant/shared';
+import { z } from 'zod';
+import prisma from '../../../config/db.config';
+
+export interface Place {
+  wilaya: string;
+  commune: string;
+}
+
+export interface PlaceDeps {
+  listCommunes: (wilayaCode: number) => Promise<string[]>;
+  pickCommune: (written: string, communes: string[]) => Promise<string | null>;
+}
+
+const PICK_PROMPT = `You match a commune written by a customer in Algeria to the official list of communes of one wilaya.
+Return the commune from the list that is the same place: another spelling, a short name, the old name or the Arabic name.
+Return null when you are not sure, when two communes fit, or when it is only a neighbourhood. Never guess.`;
+
+const PICK_SCHEMA = {
+  type: 'object',
+  properties: { commune: { type: 'string', nullable: true } },
+  required: ['commune'],
+};
+
+const pickCommune: PlaceDeps['pickCommune'] = async (written, communes) => {
+  // An AI that is down throws: the agent reads the message again later, and never calls a real commune unknown.
+  // Loaded here: the client throws without a key, and most callers only need the names.
+  const { callLLM } = await import('../clients/llm.client');
+  const raw = await callLLM({
+    systemPrompt: PICK_PROMPT,
+    userMessage: JSON.stringify({ communes, customerWrote: written }),
+    responseSchema: PICK_SCHEMA,
+  });
+  return z.object({ commune: z.string().nullable() }).parse(JSON.parse(raw)).commune;
+};
+
+const defaultDeps: PlaceDeps = {
+  listCommunes: async (wilayaCode) =>
+    (await prisma.commune.findMany({ where: { wilayaCode }, select: { name: true } })).map((c) => c.name),
+  pickCommune,
+};
+
+/** The official commune and wilaya, or null when nobody is sure: then the customer is asked. */
+export async function resolveCommune(
+  commune: string,
+  wilaya: string,
+  deps: PlaceDeps = defaultDeps,
+): Promise<Place | null> {
+  const wilayaCode = getWilayaCode(wilaya);
+  if (!wilayaCode) return null;
+  const communes = await deps.listCommunes(wilayaCode);
+  const find = (name: string) => communes.find((c) => normalizeName(c) === normalizeName(name));
+  let found = find(commune);
+  if (!found) {
+    const picked = await deps.pickCommune(commune, communes);
+    // The AI may only pick from the list.
+    found = picked ? find(picked) : undefined;
+  }
+  return found ? { wilaya: getWilayaName(wilayaCode)!, commune: found } : null;
+}
+
+export const findDeliveryCost = async (merchantId: string, wilaya: string) => {
+  const wilayaCode = getWilayaCode(wilaya);
+  return wilayaCode
+    ? prisma.wilayaDeliveryCost.findUnique({ where: { merchantId_wilayaCode: { merchantId, wilayaCode } } })
+    : null;
+};
+
+/** '' when the city is unknown, or when communes of several wilayas have this name. */
+export const wilayaOfCity = async (city: string): Promise<string> => {
+  if (!city) return '';
+  const wilayaCode = getWilayaCode(city);
+  if (wilayaCode) return getWilayaName(wilayaCode)!;
+  const communes = await prisma.commune.findMany({ select: { name: true, wilaya: true } });
+  const wilayas = new Set(communes.filter((c) => normalizeName(c.name) === normalizeName(city)).map((c) => c.wilaya));
+  return wilayas.size === 1 ? [...wilayas][0] : '';
+};

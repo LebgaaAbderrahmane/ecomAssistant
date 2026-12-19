@@ -60,15 +60,16 @@ class BackTools:
         with tool_grpc.tool_identity(conversation_id=conversation_id, merchant_id=merchant_id, customer_id=customer_id):
             yield
 
-    def search_products(self, query: str, *, timeout: float) -> list[Product]:
+    def search_products(self, query: str, *, timeout: float) -> tuple[list[Product], bool]:
+        """The products, and whether the shop has more."""
         data = self._call("searchProducts", {"product": query}, timeout)
         if "products" in data:
             try:
-                return [_product(p) for p in data["products"]]
+                return [_product(p) for p in data["products"]], bool(data.get("more"))
             except (KeyError, TypeError, ValueError) as exc:
                 raise ToolFailed(f"searchProducts: bad product list: {exc!r}") from exc
         if data.get("outcome") == tool_pb2.ExecuteToolResponse.OUTCOME_NOT_FOUND:
-            return []
+            return [], False
         raise ToolFailed(f"searchProducts: {data.get('error') or data}")
 
     def shipping_cost(self, wilaya: str, *, timeout: float) -> Decimal | None:
@@ -81,6 +82,15 @@ class BackTools:
         if data.get("outcome") == tool_pb2.ExecuteToolResponse.OUTCOME_NOT_FOUND:
             return None
         raise ToolFailed(f"calculateShipping: {data.get('error') or data}")
+
+    def check_commune(self, wilaya: str, commune: str, *, timeout: float) -> tuple[str, str]:
+        """The official (wilaya, commune)."""
+        data = self._call("checkCommune", {"wilaya": wilaya, "commune": commune}, timeout)
+        if data.get("error_code") == _ErrorCode.ERROR_CODE_UNKNOWN_COMMUNE:
+            raise CommuneUnknown(commune)
+        if "commune" not in data:
+            raise ToolFailed(f"checkCommune: {data.get('error') or data}")
+        return str(data["wilaya"]), str(data["commune"])
 
     def current_order(self, *, timeout: float) -> BackOrder | None:
         try:
@@ -173,6 +183,8 @@ def _product(raw: dict) -> Product:
         price=raw["price"],
         currency=raw.get("currency") or "DZD",
         stock_status=raw.get("stockStatus") or "",
+        description=raw.get("description") or "",
+        image_url=raw.get("imageUrl") or "",
     )
 
 
@@ -185,7 +197,7 @@ def _back_order(raw: BackendOrder) -> BackOrder:
     return BackOrder(
         id=raw.order_id,
         status=raw.status,
-        product=Product(id=raw.product_id, name=raw.product_name, price=price, currency="DZD", stock_status=""),
+        product=Product(id=raw.product_id, name=raw.product_name, price=price, currency=raw.currency or "DZD", stock_status=""),
         quantity=raw.quantity,
         delivery_address=DeliveryAddress(
             wilaya=raw.wilaya or None, commune=raw.commune or None, street=raw.address or None,

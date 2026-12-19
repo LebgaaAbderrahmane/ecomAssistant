@@ -64,6 +64,7 @@ interface OrderContext {
   commune: string;
   address: string;
   trackingNumber: string;
+  currency: string;
 }
 
 interface ProductContext {
@@ -401,6 +402,7 @@ async function getConversationContextHandler(
             commune: order.commune,
             address: order.address ?? '',
             trackingNumber: order.trackingNumber ?? '',
+            currency: order.currency,
           }
         : null,
       currentProduct: product

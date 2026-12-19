@@ -57,6 +57,8 @@ const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelati
   trackingNumber: null,
   deliveryProvider: null,
   noAnswerAt: null,
+  notifyPending: false,
+  currency: 'DZD',
   createdAt: secondsAgo(300),
   updatedAt: secondsAgo(100),
   customer: { id: 'cus-1', name: 'Karim', phone: '+213555000222' },

@@ -69,6 +69,13 @@ export const TOOL_META: Record<ToolName, ToolMeta> = {
       wilaya: { description: 'Wilaya (name or number) to calculate shipping for' },
     },
   },
+  checkCommune: {
+    description: 'Find the official commune of a wilaya from what the customer wrote (UNKNOWN_COMMUNE when unsure)',
+    args: {
+      wilaya: { description: 'Delivery wilaya' },
+      commune: { description: 'Commune as the customer wrote it' },
+    },
+  },
   getOrderStatus: {
     description: 'Return the status and tracking number of an order by its id',
     args: {

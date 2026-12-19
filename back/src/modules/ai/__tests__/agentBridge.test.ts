@@ -67,6 +67,39 @@ describe('runAgentBridge error paths', () => {
     await assert.rejects(() => runAgentBridge('m1', deps), /agent unreachable/);
   });
 
+  it('agent down on the last try: the chat goes to a human', async () => {
+    let escalated = 0;
+    const deps = makeDeps({
+      callAgent: async () => {
+        throw new Error('agent unreachable');
+      },
+      escalate: async () => {
+        escalated++;
+      },
+    });
+
+    await runAgentBridge('m1', deps, true);
+
+    assert.equal(escalated, 1);
+  });
+
+  it('an empty reply: a later message got the answer, so nothing is sent', async () => {
+    const calls: string[] = [];
+    const deps = makeDeps({
+      callAgent: async () => ({ decision: 'DECISION_REPLY', text: '' }),
+      deliverReply: async () => {
+        calls.push('reply');
+      },
+      escalate: async () => {
+        calls.push('escalate');
+      },
+    });
+
+    await runAgentBridge('m1', deps);
+
+    assert.deepEqual(calls, []);
+  });
+
   it('reply decision: agent text is delivered via deliverReply', async (t) => {
     const delivered: Array<[string, string]> = [];
     let escalated = 0;
@@ -103,6 +136,19 @@ describe('runAgentBridge error paths', () => {
 
     assert.equal(escalated, 1);
     assert.equal(delivered, 0);
+  });
+
+  it('escalate decision with a text: the customer is told first', async () => {
+    const calls: string[] = [];
+    const deps = makeDeps({
+      callAgent: async () => ({ decision: 'DECISION_ESCALATE', text: 'Une personne va vous répondre.' }),
+      deliverReply: async (_id, text) => void calls.push(text),
+      escalate: async () => void calls.push('escalate'),
+    });
+
+    await runAgentBridge('m1', deps);
+
+    assert.deepEqual(calls, ['Une personne va vous répondre.', 'escalate']);
   });
 
   it('unavailable decision: escalates to a human as well', async (t) => {

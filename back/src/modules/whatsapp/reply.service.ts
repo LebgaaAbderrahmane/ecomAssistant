@@ -16,11 +16,14 @@ export interface ReplyServiceDeps {
       content: string;
       text: string;
       role: string;
+      contentType?: string;
+      messageType?: string;
+      mediaUrl?: string;
     };
   }) => Promise<{ id: string } | undefined>;
   messageUpdate: (args: {
     where: { id: string };
-    data: { whatsappMessageId: string };
+    data: { whatsappMessageId?: string; deliveryStatus?: string; deliveryError?: string };
   }) => Promise<unknown>;
   conversationUpdate: (args: {
     where: { id: string };
@@ -34,6 +37,7 @@ export interface ReplyServiceDeps {
     phone: string,
     texts: string[],
   ) => Promise<string[]>;
+  sendImage: (sessionId: string, target: string, imageUrl: string, caption: string) => Promise<string>;
 }
 
 const defaultDeps: ReplyServiceDeps = {
@@ -46,6 +50,14 @@ const defaultDeps: ReplyServiceDeps = {
   sendMessagesSequentially: async (sessionId, phone, texts) => {
     const { openwaService } = await import('./whatsapp.service');
     return openwaService.sendMessagesSequentially(sessionId, phone, texts);
+  },
+  sendImage: async (sessionId, target, imageUrl, caption) => {
+    const { openwaService } = await import('./whatsapp.service');
+    const res = await fetch(imageUrl, { signal: AbortSignal.timeout(10_000) });
+    const mimetype = res.headers.get('content-type') ?? '';
+    if (!res.ok || !mimetype.startsWith('image/')) throw new Error(`product photo failed: ${res.status} ${mimetype}`);
+    const base64 = Buffer.from(await res.arrayBuffer()).toString('base64');
+    return (await openwaService.sendImage(sessionId, target, { base64, mimetype, caption })).messageId;
   },
 };
 
@@ -75,12 +87,13 @@ export function resolveDeliveryTarget(customer: {
  * WhatsApp when the merchant's session is connected (sequential, with typing
  * indicators). A human-owned conversation is never given an auto-reply.
  * Delivery problems are logged and swallowed so a failed send never fails the
- * message job. Returns true only when WhatsApp took the messages.
+ * message job. With imageUrl the text is the caption of the photo. Returns true only when WhatsApp took the messages.
  */
 export const deliverAssistantReply = async (
   conversationId: string,
   text: string | string[],
   deps: ReplyServiceDeps = defaultDeps,
+  imageUrl?: string,
 ): Promise<boolean> => {
   const texts = Array.isArray(text) ? text : [text];
   const conversation = await deps.conversationFindUnique({ where: { id: conversationId } });
@@ -105,6 +118,7 @@ export const deliverAssistantReply = async (
         content: t,
         text: t,
         role: 'assistant',
+        ...(imageUrl ? { contentType: 'image', messageType: 'image', mediaUrl: imageUrl } : {}),
       },
     });
     if (row) messageIds.push(row.id);
@@ -122,6 +136,7 @@ export const deliverAssistantReply = async (
   }
 
   let delivered = false;
+  let problem = 'WhatsApp is not connected';
   // ─── Send reply via WhatsApp (sequential with typing indicators) ─────
   try {
     const waSession = await deps.whatsAppSessionFindUnique({
@@ -130,11 +145,17 @@ export const deliverAssistantReply = async (
     if (waSession && (waSession.status === 'connected' || waSession.status === 'ready')) {
       const target = resolveDeliveryTarget(customer);
       if (target) {
-        const sentIds = await deps.sendMessagesSequentially(
-          waSession.sessionId,
-          target,
-          texts,
-        );
+        const { sessionId } = waSession;
+        const sendTexts = () => deps.sendMessagesSequentially(sessionId, target, texts);
+        const sentIds = imageUrl
+          ? await deps.sendImage(sessionId, target, imageUrl, texts.join('\n')).then(
+              (id) => [id],
+              (err) => {
+                console.error('[reply] Photo not sent, sending the text alone:', err);
+                return sendTexts();
+              },
+            )
+          : await sendTexts();
         delivered = true;
         // The ids OpenWA echoes back let the `message.sent` webhook tell our own
         // sends apart from messages the merchant typed on the linked phone.
@@ -146,6 +167,7 @@ export const deliverAssistantReply = async (
         }
         console.log(`[reply] Sent via WhatsApp to ${target} (${texts.length} messages)`);
       } else {
+        problem = 'The customer has no phone number';
         console.log(`[reply] No phone found for customer ${conversation.customerId}, reply not sent`);
       }
     } else {
@@ -153,6 +175,13 @@ export const deliverAssistantReply = async (
     }
   } catch (err) {
     console.error('[reply] Failed to send reply via WhatsApp:', err);
+    problem = (err as Error).message.slice(0, 500);
+  }
+  // The inbox shows these as not sent.
+  if (!delivered) {
+    for (const id of messageIds) {
+      await deps.messageUpdate({ where: { id }, data: { deliveryStatus: 'failed', deliveryError: problem } });
+    }
   }
   if (messageIds.length > 0) {
     inboxEvents.emitMessage({

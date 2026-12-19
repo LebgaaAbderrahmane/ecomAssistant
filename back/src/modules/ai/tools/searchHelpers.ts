@@ -2,6 +2,7 @@ import type { Product } from '@prisma/client';
 import { z } from 'zod';
 import prisma from '../../../config/db.config';
 import { callLLM } from '../clients/llm.client';
+import { FOR_SALE } from './suggestionHelpers';
 
 const CATALOG_LIMIT = 200;
 
@@ -65,7 +66,7 @@ const PRODUCT_MATCH_SCHEMA = {
 
 export async function buildProductCatalog(merchantId: string): Promise<CatalogEntry[]> {
   const products = await prisma.product.findMany({
-    where: { merchantId },
+    where: { merchantId, ...FOR_SALE },
     select: {
       id: true,
       name: true,
@@ -114,7 +115,7 @@ export async function fetchProductsByIds(
   if (ids.length === 0) return [];
 
   const products = await prisma.product.findMany({
-    where: { id: { in: ids }, merchantId },
+    where: { id: { in: ids }, merchantId, ...FOR_SALE },
   });
 
   // Preserve LLM rank order

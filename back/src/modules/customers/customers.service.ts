@@ -99,6 +99,7 @@ export const getCustomers = async (
 
   const data = customers.map((c) => ({
     ...c,
+    phone: c.phone ?? '',
     confirmedOrders: confirmedMap.get(c.id) || 0,
     cancelledOrders: cancelledMap.get(c.id) || 0,
   }));

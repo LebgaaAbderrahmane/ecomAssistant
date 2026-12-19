@@ -23,6 +23,7 @@ class BackendOrder(BaseModel):
     commune: str = ""
     address: str = ""
     tracking_number: str = ""
+    currency: str = ""
 
 
 class BackendProduct(BaseModel):

@@ -2,11 +2,12 @@ import json
 from itertools import count
 
 import anyio
+import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from turn.core.shop_settings import ShopSettings
-from turn.run import Trigger, TurnInput
+from turn.run import Trigger, TurnDeps, TurnInput, TurnUnanswered, run_turn
 
 NOT_SAID = dict(
     language="derdja_latin", answer=None, cancel=False, wants_human=False, angry=False, search=None,
@@ -78,6 +79,12 @@ def customer_says(
         conversation_id=conversation_id, message_id=message_id or f"m{next(_message_numbers)}",
         merchant_id="shop1", customer_id="cust1", text=text, shop=shop,
     )
+
+
+def goes_unanswered(turn: TurnInput, deps: TurnDeps) -> None:
+    """A Failed Turn: no text for the customer, and back must send the message again."""
+    with pytest.raises(TurnUnanswered):
+        run_turn(turn, deps)
 
 
 def order_created(conversation_id: str = "c1") -> TurnInput:

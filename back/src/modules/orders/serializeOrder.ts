@@ -10,6 +10,7 @@ export type OrderWithRelations = Prisma.OrderGetPayload<{ include: typeof orderI
 // One shape for every endpoint that returns an order row (list, detail, dashboard).
 export const serializeOrder = (order: OrderWithRelations) => ({
   ...order,
+  customer: order.customer && { ...order.customer, phone: order.customer.phone ?? '' },
   customerName: order.customer?.name ?? '',
   customerPhone: order.customer?.phone ?? '',
 });

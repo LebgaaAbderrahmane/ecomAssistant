@@ -2,7 +2,7 @@
 // Needs a throwaway database (`prisma db push`) and Redis: TEST_DATABASE_URL and TEST_REDIS_URL.
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as grpc from '@grpc/grpc-js';
@@ -63,6 +63,7 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
       DATABASE_URL: TEST_DATABASE_URL,
       REDIS_URL: TEST_REDIS_URL,
       JWT_SECRET: 'test',
+      SHOPIFY_API_SECRET: 'test',
       JWT_EXPIRES_IN: '1h',
       OPENWA_URL: await listen(whatsapp),
       AGENT_GRPC_ADDR: `127.0.0.1:${agentPort}`,
@@ -120,11 +121,11 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
   const allOrderMessages = async () => {
     const { merchantId, customer, order } = shop;
     const details = {
-      merchantId, customerId: customer.id, customerName: 'Client', customerPhone: customer.phone, productName: 'Nike',
+      merchantId, customerId: customer.id, customerName: 'Client', customerPhone: customer.phone!, productName: 'Nike',
       platformOrderId: order.platformOrderId, totalAmount: 12000, wilaya: 'Oran',
     };
     await load.sendOrderConfirmation(order.id);
-    await load.sendOrderNotification({ ...details, id: order.id });
+    await load.sendOrderNotification({ id: order.id });
     await load.sendDeliveryStatusNotification({
       ...details, orderId: order.id, trackingNumber: 'TRK1', status: 'shipped', provider: 'yalidine',
     });
@@ -169,6 +170,137 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
       assert.deepEqual(sent, ['agent reply']);
     });
   }
+
+  const post = (path: string, body: object, headers: Record<string, string> = {}) =>
+    fetch(`${process.env.TEST_API}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+
+  const until = async (check: () => boolean | Promise<boolean>) => {
+    for (let i = 0; i < 50; i++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail('waited 5 s');
+  };
+
+  const websiteOrder = async (order: object) => {
+    const { prisma } = load;
+    const { merchantId } = shop;
+    const shopDomain = `${merchantId}.myshopify.com`;
+    const product = await prisma.product.findFirstOrThrow({ where: { merchantId } });
+    if (!(await prisma.storeConnection.findFirst({ where: { merchantId } }))) {
+      await prisma.storeConnection.create({
+        data: {
+          merchantId, source: 'SHOPIFY', storeName: 's', storeUrl: 's',
+          shopifyConnection: { create: { shopDomain, accessToken: 'x' } },
+        },
+      });
+    }
+    const id = randomUUID();
+    const body = {
+      id, financial_status: 'pending', total_price: '12000', customer: { first_name: 'Ali', phone: null },
+      line_items: [{ product_id: product.platformProductId, title: 'Nike', quantity: 1 }], ...order,
+    };
+    const hmac = createHmac('sha256', 'test').update(JSON.stringify(body)).digest('base64');
+    const res = await post('/store-connection/shopify/webhooks/orders', body, {
+      'x-shopify-hmac-sha256': hmac, 'x-shopify-shop-domain': shopDomain,
+    });
+    assert.equal(res.status, 200);
+    return prisma.order.findFirstOrThrow({ where: { merchantId, platformOrderId: id }, include: { customer: true } });
+  };
+
+  it('website order with the phone in the delivery address only: the customer is asked', async () => {
+    const order = await websiteOrder({ shipping_address: { phone: '0550 11 22 33', city: 'Es Senia' } });
+
+    assert.equal(order.customer.phone, '+213550112233');
+    await until(() => sent.length === 1);
+    assert.match(sent[0], /Confirmez-vous/);
+  });
+
+  it('website orders with no phone and no address are kept, and the merchant is told', async () => {
+    await websiteOrder({});
+    await websiteOrder({});
+
+    const { merchantId } = shop;
+    await until(async () => (await load.prisma.notification.count({ where: { merchantId, type: 'order_without_phone' } })) === 2);
+    assert.deepEqual(sent, []);
+  });
+
+  it('paid website order: no question', async () => {
+    const order = await websiteOrder({
+      financial_status: 'paid', phone: '0550112233', total_shipping_price_set: { shop_money: { amount: '500.00' } },
+    });
+
+    assert.equal(order.status, 'CONFIRMED');
+    assert.deepEqual([order.totalAmount, order.deliveryCost], [12000, 500]);
+    await until(() => sent.length === 1);
+    assert.match(sent[0], /est confirmée/);
+    assert.doesNotMatch(sent[0], /Confirmez-vous/);
+  });
+
+  it('WhatsApp off: the question goes out once, when it is connected again', async () => {
+    const { prisma } = load;
+    const { merchantId } = shop;
+    const session = await prisma.whatsAppSession.update({ where: { merchantId }, data: { status: 'disconnected' } });
+    const { id } = await websiteOrder({ phone: '0550112233' });
+    await until(async () => (await prisma.order.findUniqueOrThrow({ where: { id } })).notifyPending);
+    assert.deepEqual(sent, []);
+
+    const connected = { event: 'session.status', sessionId: session.sessionId, data: { status: 'ready' } };
+    await Promise.all([post('/whatsapp/webhook', connected), post('/whatsapp/webhook', connected)]);
+
+    await until(() => sent.length > 0);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], /Confirmez-vous/);
+  });
+
+  it('first message of an unknown number: a customer is made, but not for a group', async () => {
+    const { merchantId } = shop;
+    const { sessionId } = await load.prisma.whatsAppSession.findUniqueOrThrow({ where: { merchantId } });
+    const write = async (from: string) =>
+      (await post('/whatsapp/webhook', { event: 'message.received', sessionId, data: { id: randomUUID(), from, body: 'salam', type: 'text' } })).json();
+
+    const together = await Promise.all(['a', 'b', 'c', 'd'].map(() => write('213661000111@c.us')));
+    assert.deepEqual(together, Array(4).fill({ status: 'received' }));
+    assert.deepEqual(await write('120363000000@g.us'), { status: 'ignored' });
+    const made = await load.prisma.customer.findMany({ where: { merchantId, id: { not: shop.customer.id } } });
+    assert.deepEqual(made.map((c) => c.phone), ['+213661000111']);
+  });
+
+  it('an old Shopify token is refreshed once, also when two calls need it together', async () => {
+    const { prisma } = load;
+    const { merchantId } = shop;
+    const { encryptToken } = await import('../lib/crypto');
+    const { ShopifyConnection } = await import('../connections/ShopifyConnection');
+    const store = await prisma.storeConnection.create({
+      data: {
+        merchantId, source: 'SHOPIFY', storeName: 's', storeUrl: 's',
+        shopifyConnection: {
+          create: { shopDomain: 's', accessToken: encryptToken('old'), refreshToken: encryptToken('r1'), tokenExpiresAt: new Date() },
+        },
+      },
+    });
+    let refreshes = 0;
+    const open = () =>
+      Object.assign(new ShopifyConnection(merchantId, store.id, 's') as any, {
+        http: {
+          post: async () => {
+            refreshes++;
+            return { data: { access_token: 'new', refresh_token: 'r2', expires_in: 3600 } };
+          },
+          get: async (_url: string, { headers }: { headers: Record<string, string> }) => ({
+            data: { shop: headers['X-Shopify-Access-Token'] },
+          }),
+        },
+      });
+
+    const tokens = await Promise.all([open().getShopInfo(), open().getShopInfo()]);
+
+    assert.deepEqual([tokens, refreshes], [['new', 'new'], 1]);
+  });
 
   it('shop name, tone, language and failed turn limit reach the agent', async () => {
     await call('PATCH', '/auth/me', { shopName: 'Dar Sneakers' });

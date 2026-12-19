@@ -154,6 +154,7 @@ def fetch_conversation_context(limit: int = 20, timeout: float = 5) -> BackendCo
             order_id=o.order_id, status=o.status, product_id=o.product_id, product_name=o.product_name,
             quantity=o.quantity, total_amount=o.total_amount, delivery_cost=o.delivery_cost, wilaya=o.wilaya,
             commune=o.commune, address=o.address, tracking_number=o.tracking_number,
+            currency=o.currency,
         ) if r.HasField("current_order") else None,
         current_product=BackendProduct(
             product_id=p.product_id, name=p.name, price=p.price, currency=p.currency, stock_status=p.stock_status,

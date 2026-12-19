@@ -8,7 +8,7 @@ from turn.core.session import DeliveryAddress, State
 from turn.core.understood import CartOp
 from turn.run import run_turn
 
-from .helpers import customer_says, phrases, understands
+from .helpers import customer_says, goes_unanswered, phrases, understands
 
 
 def op(kind: str, product: str | None = None, quantity: int | None = None) -> dict:
@@ -35,7 +35,7 @@ def test_a_full_draft_sends_the_summary(make_deps, shop, store):
     assert '"kind":"summary"' in sent
     assert '"items_total":"24000"' in sent
     assert store.load("c1").state == State.SUMMARY_SENT
-    assert [c["name"] for c in shop.calls] == ["searchProducts"]
+    assert [c["name"] for c in shop.calls] == ["searchProducts", "checkCommune"]
 
 
 def test_yes_makes_the_order_with_the_draft_id_then_confirms_it(make_deps, shop, store):
@@ -81,7 +81,8 @@ def test_a_failed_confirm_is_remembered_and_tried_again_next_turn(make_deps, sho
 
     out = run_turn(customer_says("wah"), deps)
 
-    assert out.reply == "Lahda bark, nwelilek."
+    # The order is made, so the same yes is not read again: the customer is asked to write.
+    assert out.reply == "Smahli, sra mochkil sghir. 3awed ktebli svp."
     session = store.load("c1")
     assert session.state == State.ORDERED
     assert not session.order.confirmed
@@ -205,12 +206,11 @@ def test_a_failed_create_is_tried_again_with_the_same_draft_id(make_deps, shop, 
     deps = make_deps(understands(answer="yes"), phrases("..."))
     deps.tools = failing(shop, "createOrder")
 
-    out = run_turn(customer_says("wah"), deps)
+    goes_unanswered(customer_says("wah", message_id="yes"), deps)
 
-    assert out.reply == "Lahda bark, nwelilek."
     assert store.load("c1").state == State.SUMMARY_SENT
 
-    say(make_deps, "wah", answer="yes")
+    say(make_deps, "wah", message_id="yes", answer="yes")
 
     assert [c["name"] for c in shop.calls] == ["createOrder", "createOrder", "confirmOrder"]
     assert [c["key"] for c in shop.calls[:2]] == [draft_id, draft_id]
@@ -324,13 +324,11 @@ def test_a_change_after_shipping_says_it_is_too_late(make_deps, shop, store):
 
 def test_an_unknown_commune_asks_it_again_and_keeps_the_street(make_deps, shop, store):
     say(make_deps, "nheb 2 Nike", cart_ops=[op("add", "Nike", 2)])
-    say(make_deps, "Oran, Arzew", wilaya="Oran", commune="Arzew")
     say(make_deps, "cité 200 logements", street="cité 200 logements")
-    shop.calls.clear()
 
-    _, sent = say(make_deps, "wah", answer="yes")
+    _, sent = say(make_deps, "Oran, Arzew", wilaya="Oran", commune="Arzew")
 
-    assert [c["name"] for c in shop.calls] == ["createOrder"]
+    # Before the Summary, so the customer never says yes to an address we refuse.
     assert '"kind":"unknown_commune","commune":"Arzew","wilaya":"Oran"' in sent
     session = store.load("c1")
     assert session.state == State.COLLECTING
@@ -340,6 +338,16 @@ def test_an_unknown_commune_asks_it_again_and_keeps_the_street(make_deps, shop, 
 
     assert '"kind":"summary"' in sent
     assert store.load("c1").delivery_address.street == "cité 200 logements"
+
+
+def test_the_order_uses_the_official_names_from_back(make_deps, shop, store):
+    shop._checkCommune = lambda entities, _key: json.dumps({"wilaya": "Béjaïa", "commune": "Akbou"})
+    say(make_deps, "nheb Nike", cart_ops=[op("add", "Nike")])
+
+    _, sent = say(make_deps, "bejaia, akbou, rue 5", wilaya="Bejaia", commune="akbou", street="rue 5")
+
+    assert '"kind":"summary"' in sent and '"wilaya":"Béjaïa","commune":"Akbou"' in sent
+    assert store.load("c1").delivery_address == DeliveryAddress(wilaya="Béjaïa", commune="Akbou", street="rue 5")
 
 
 def test_llm1_reads_the_summary_question_and_the_saved_address(make_deps):

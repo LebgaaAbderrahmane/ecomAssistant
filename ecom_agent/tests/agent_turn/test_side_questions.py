@@ -559,3 +559,30 @@ def test_a_change_to_a_confirmed_website_order_shows_the_real_cart(make_deps, sh
     assert '"kind":"order_changed","cart":[{"product":{"id":"p1","name":"Nike Air Max"' in sent
     assert '"quantity":3' in sent
     assert store.load("c1").order.cart[0].quantity == 3
+
+
+def test_a_details_question_sends_the_description_and_the_photo(make_deps, shop):
+    shop.products[0].update(description="Semelle air, cuir", imageUrl="https://x/nike.png")
+    llm2 = phrases("Nike Air Max, cuir.")
+
+    out = run_turn(customer_says("a3tini details ta3 Nike"), make_deps(understands(search="Nike", question="details"), llm2))
+
+    assert (out.reply, out.image_url) == ("Nike Air Max, cuir.", "https://x/nike.png")
+    assert "Semelle air, cuir" in llm2.prompts[0]
+
+
+def test_a_price_question_sends_no_photo(make_deps, shop):
+    shop.products[0]["imageUrl"] = "https://x/nike.png"
+
+    out = run_turn(customer_says("bch7al Nike?"), make_deps(understands(search="Nike", question="price"), phrases("...")))
+
+    assert out.image_url is None
+
+
+def test_a_sold_out_product_is_refused_before_the_order(make_deps, shop, store):
+    shop.products[0]["stockStatus"] = "out_of_stock"
+
+    sent = say(make_deps, "nheb Nike", cart_ops=[op("add", "Nike")])[1]
+
+    assert "product_unavailable" in sent
+    assert store.load("c1").draft is None

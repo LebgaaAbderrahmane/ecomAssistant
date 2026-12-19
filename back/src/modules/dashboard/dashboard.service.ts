@@ -43,7 +43,7 @@ export interface DashboardSummary {
 export interface EscalationAttentionRow {
   id: string;
   escalatedAt: Date | null;
-  customer: { id: string; name: string | null; phone: string };
+  customer: { id: string; name: string | null; phone: string | null };
   currentOrder: { id: string; platformOrderId: string } | null;
 }
 
@@ -53,7 +53,7 @@ export interface PendingOrderAttentionRow {
   productName: string;
   noAnswerAt: Date | null;
   createdAt: Date;
-  customer: { id: string; name: string | null; phone: string };
+  customer: { id: string; name: string | null; phone: string | null };
 }
 
 export interface WhatsAppSessionRow {
@@ -215,7 +215,7 @@ const ageSeconds = (since: Date | null, now: Date): number | undefined => {
   return Math.max(0, Math.floor((now.getTime() - since.getTime()) / 1000));
 };
 
-const customerLabel = (customer: { name: string | null; phone: string }): string =>
+const customerLabel = (customer: { name: string | null; phone: string | null }): string =>
   customer.name?.trim() || customer.phone || 'Client';
 
 export const computeMedianResponseSeconds = (messages: ResponseMessageRow[]): number | null => {

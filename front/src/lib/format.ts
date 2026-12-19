@@ -14,11 +14,11 @@ export function formatNumber(
   return new Intl.NumberFormat(localeFor(language), options).format(value)
 }
 
-export function formatCurrency(amount: number, language?: string): string {
+export function formatCurrency(amount: number, language?: string, currency = 'DZD'): string {
   return new Intl.NumberFormat(localeFor(language), {
     style: 'currency',
-    currency: 'DZD',
-    maximumFractionDigits: 0,
+    currency,
+    maximumFractionDigits: currency === 'DZD' ? 0 : 2,
   }).format(amount)
 }
 
@@ -59,6 +59,7 @@ export function formatRelativeTime(value: string | Date, language?: string): str
 }
 
 export function formatPhone(phone: string): string {
+  if (!phone) return '—'
   const clean = phone.replace(/\s+/g, '')
   if (clean.startsWith('+')) return clean.replace(/(\+\d{3})(\d{2,3})(\d{2,3})(\d{2,3})/, '$1 $2 $3 $4')
   return clean

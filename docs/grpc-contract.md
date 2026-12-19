@@ -139,11 +139,12 @@ context:
 
 | Tool | `success=true` `data_json` shape |
 | --- | --- |
-| `searchProducts` | `{"products": [Product]}` — `Product = {id, name, price, currency, stockStatus}` |
+| `searchProducts` | `{"products": [Product], "more"}` — `Product = {id, name, price, currency, stockStatus, description, imageUrl}`. `more` comes only with an empty query: the shop has more than the 20 products sent |
 | `selectProduct` | `{"productId", "productName", "price", "currency", "stockStatus", "description"}` |
 | `getProductDetails` | `{"productId", "productName", "description", "price", "currency", "stockStatus", "category"}` |
 | `suggestProducts` | `{"products": [Product], "recommended": true, "basedOn": "preferences" \| "popular"}` |
 | `calculateShipping` | `{"wilaya", "cost"}` |
+| `checkCommune` | `{"wilaya", "commune"}`, the official names. `UNKNOWN_COMMUNE` when no commune is sure |
 | `getOrderStatus` | `{"orderId", "status", "trackingNumber"}` |
 | `createOrder` | `{"orderId", "productName", "quantity", "price", "totalAmount", "deliveryCost", "wilaya", "commune", "address"}` |
 | `confirmOrder` | `{"orderId", "productName", "status"}` |
@@ -224,7 +225,8 @@ are missing.
 | `TRIGGER_UNSPECIFIED` | Never. Callers from before the field. The agent reads it as a customer message. | As below. |
 | `TRIGGER_CUSTOMER_MESSAGE` | A customer message arrives. | Uses `decision` (next table). |
 | `TRIGGER_FOLLOW_UP` | Never yet (no follow-ups). | Not defined yet. |
-| `TRIGGER_ORDER_CREATED` | A website order (Shopify webhook or `simulate-order`) is `PENDING`, so it needs COD confirmation. Not sent while WhatsApp is not connected. Chat orders do not send it. | Ignores it. `back` sends the confirmation message itself. |
+| `TRIGGER_ORDER_CREATED` | A website order (Shopify webhook or `simulate-order`) is `PENDING`, so it needs COD confirmation. For a `CONFIRMED` one `back` sends `TRIGGER_ORDER_CONFIRMED` instead. Not sent while WhatsApp is not connected. Chat orders do not send it. | Ignores it. `back` sends the confirmation message itself. |
+| `TRIGGER_ORDER_CONFIRMED` | A website order came in already `CONFIRMED` (paid). | Ignores it. The agent reads the current order, like a handback, but keeps its unread messages. |
 | `TRIGGER_HANDBACK` | The merchant gives a held Conversation back to the agent: resolves its escalation (`POST /escalations/:id/resolve` or `resolve-all`), or resumes it (`PATCH /orders/bulk-hold` with `hold: false`). | Ignores it. The customer gets no message. The agent reads the current order and sets its Session from it. |
 
 The two event triggers (`ORDER_CREATED`, `HANDBACK`):
@@ -235,7 +237,7 @@ The two event triggers (`ORDER_CREATED`, `HANDBACK`):
 - Have a 10 s deadline. A customer message call has 90 s: it can wait 60 s for the turn lock and then run (`back/src/grpc/agentDeadline.ts`). The Turn itself has 8 s, so it could go down to about 12 s. On a deadline the job fails and is retried.
 - Are not ordered against customer messages in the queue.
 
-The agent runs a Turn for `TRIGGER_ORDER_CREATED` and for `TRIGGER_HANDBACK` and answers an empty response for both. For a handback the Turn reads the current order with `GetConversationContext` (the conversation identity, a deadline of the time left in the Turn) and sets its Session from it. If that read fails or the Turn has no time left, nothing is saved or counted and the agent answers the gRPC status `UNAVAILABLE`. `back` rejects the call (`agent.client.ts`), the job fails and the `message` queue sends it again: `MESSAGE_JOB_ATTEMPTS` = 5 with an exponential backoff of 1 s (`back/src/queues/messageQueueOptions.ts`). After the 5th failure the job is dropped, so the Session stays as it was until the customer's next message. It still ignores `TRIGGER_FOLLOW_UP`.
+The agent runs a Turn for `TRIGGER_ORDER_CREATED` and for `TRIGGER_HANDBACK` and answers an empty response for both. For a handback the Turn reads the current order with `GetConversationContext` (the conversation identity, a deadline of the time left in the Turn) and sets its Session from it. If that read fails or the Turn has no time left, nothing is saved or counted and the agent answers the gRPC status `UNAVAILABLE`. `back` rejects the call (`agent.client.ts`), the job fails and the `message` queue sends it again: `MESSAGE_JOB_ATTEMPTS` = 5 with an exponential backoff of 20 s (`back/src/queues/messageQueueOptions.ts`). After the 5th failure the job is dropped, so the Session stays as it was until the customer's next message. It still ignores `TRIGGER_FOLLOW_UP`.
 
 ### Decisions
 
@@ -243,12 +245,14 @@ The agent runs a Turn for `TRIGGER_ORDER_CREATED` and for `TRIGGER_HANDBACK` and
 
 | Decision | Meaning |
 | --- | --- |
-| `DECISION_REPLY` | Agent produced `text`; backend sends it to the customer and persists it. |
-| `DECISION_ESCALATE` | Agent wants a human (or `run_turn()` crashed); backend sets `takenOverByHuman`. The agent also sets `escalate_reason` (`refund`, `angry`, `asked_human`, `stuck`) and a short `text` for the customer; `back` ignores both today. |
+| `DECISION_REPLY` | Agent produced `text`; backend sends it to the customer and persists it. With `image_url`, the text is the caption of this photo. An empty `text` means a later message already got the answer: backend sends nothing. |
+| `DECISION_ESCALATE` | Agent wants a human (or `run_turn()` crashed); backend sets `takenOverByHuman`. The agent also sets `escalate_reason` (`refund`, `angry`, `asked_human`, `stuck`) and a short `text` for the customer; `back` sends the text, then hands the chat over, and ignores the reason. |
 
 Auth failure → `UNAUTHENTICATED` (code 16); a customer message with an empty `message_id` → `NOT_FOUND` (5).
 
 Busy conversation → gRPC status `UNAVAILABLE` (14): another Turn of the same conversation did not finish within `TURN_LOCK_TIMEOUT_SECONDS`. `back` should retry. This is a status code, not the decision `DECISION_UNAVAILABLE` (which `back` treats as an escalation). Do not mix them: a busy conversation must not go to a human.
+
+The agent also answers `UNAVAILABLE` for a customer message it could not answer (a model or a tool failed). It keeps the message, and `back` must send it again. After the last try `back` hands the chat to a human.
 
 The same `message_id` twice gives the same decision and text. The agent saves the result of the first Turn and returns it on a repeat, without running the graph again. See [architecture.md](architecture.md) section 6.2.1.
 

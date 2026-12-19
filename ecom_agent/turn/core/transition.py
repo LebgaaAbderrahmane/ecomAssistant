@@ -7,7 +7,7 @@ from turn.core.reply import (
     AnswerCodFirst, AnythingElse, AskCodConfirm, AskCommune, AskDeliveryPlace, AskKeepOrder, AskNewOrder, AskWhatToChange, CannotChangeProduct,
     DeliveryCost, DeliveryUnknown, DraftClosed, Goodbye, HowCanIHelp, NoOrder, NotUnderstood, OrderChanged, OrderStatusInfo,
     ProductUnavailable, TooLateToChange, UnknownCommune, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
-    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductList, QuantityTooHigh, Reply, StillThere, Summary,
+    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductDetails, ProductList, QuantityTooHigh, Reply, StillThere, Summary,
 )
 from turn.core.session import (
     AnythingElseQuestion, CartItem, ConfirmCodOrder, ConfirmSummary, DeliveryAddress, KeepCodOrder, NewOrderQuestion,
@@ -22,6 +22,8 @@ class SearchProducts:
     query: str
     # None: the customer only asked about the product.
     op: CartOp | None = None
+    # The customer wants the details or a photo, not only the price.
+    details: bool = False
     # The Cart before the message, so the result shows the Cart change once.
     cart_before: list[CartItem] | None = field(default=None, compare=False)
 
@@ -75,6 +77,13 @@ class CalculateShipping:
 
 
 @dataclass(frozen=True)
+class CheckCommune:
+    wilaya: str
+    commune: str
+    cart_before: list[CartItem] | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
 class ReadOrder:
     """"order": msg runs again once the real order is known. "handback" syncs the Session."""
 
@@ -83,11 +92,11 @@ class ReadOrder:
     cart_before: list[CartItem] | None = field(default=None, compare=False)
 
 
-ToolCall = SearchProducts | CreateOrder | ConfirmOrder | CancelOrder | ModifyOrder | ReadOrder | CalculateShipping
+ToolCall = SearchProducts | CreateOrder | ConfirmOrder | CancelOrder | ModifyOrder | ReadOrder | CalculateShipping | CheckCommune
 Effect = ToolCall | Say | Escalate
 
 # Any other tool call is a write: run_turn saves the Session after it.
-READ_EFFECTS: tuple[type[ToolCall], ...] = (SearchProducts, ReadOrder, CalculateShipping)
+READ_EFFECTS: tuple[type[ToolCall], ...] = (SearchProducts, ReadOrder, CalculateShipping, CheckCommune)
 
 
 @dataclass(frozen=True)
@@ -97,7 +106,7 @@ class OrderCreated:
 
 @dataclass(frozen=True)
 class HandbackReceived:
-    """The merchant gave the chat back. The agent sends nothing."""
+    """Read the real order again: the merchant gave the chat back, or a paid order came in. The agent sends nothing."""
 
 
 @dataclass(frozen=True)
@@ -118,9 +127,20 @@ class ShippingFound:
 
 
 @dataclass(frozen=True)
+class CommuneFound:
+    """The official names."""
+
+    request: CheckCommune
+    wilaya: str
+    commune: str
+
+
+@dataclass(frozen=True)
 class SearchResult:
     request: SearchProducts
     products: list[Product]
+    # back has more products than it sent.
+    more: bool = False
 
 
 @dataclass(frozen=True)
@@ -130,7 +150,7 @@ class OrderMade:
 
 @dataclass(frozen=True)
 class CommuneRejected:
-    request: CreateOrder | ModifyOrder
+    request: CreateOrder | ModifyOrder | CheckCommune
 
 
 @dataclass(frozen=True)
@@ -169,7 +189,7 @@ class TurnFailed:
 
 
 Event = (
-    Understood | OrderCreated | HandbackReceived | FollowUpDue | OrderRead | ShippingFound | SearchResult
+    Understood | OrderCreated | HandbackReceived | FollowUpDue | OrderRead | ShippingFound | CommuneFound | SearchResult
     | OrderMade | CommuneRejected | ProductGone | OrderLocked | ConfirmResult | ModifyResult | CancelResult | TurnFailed
 )
 
@@ -246,7 +266,7 @@ def _failed(session: Session, limit: int) -> tuple[Session, list[Effect]]:
 
 
 StateEvent = (
-    Understood | OrderCreated | OrderRead | ShippingFound | SearchResult | OrderMade | CommuneRejected | ProductGone
+    Understood | OrderCreated | OrderRead | ShippingFound | CommuneFound | SearchResult | OrderMade | CommuneRejected | ProductGone
     | OrderLocked | ConfirmResult | ModifyResult | CancelResult
 )
 
@@ -258,14 +278,21 @@ def _shopping(session: Session, event: StateEvent) -> list[Effect]:
             return _message(session, event)
         case ShippingFound(request=request, cost=cost):
             return _answered(session, request.cart_before, [_delivery_answer(request.wilaya, cost)])
+        case CommuneFound(request=request, wilaya=wilaya, commune=commune):
+            session.delivery_address.wilaya, session.delivery_address.commune = wilaya, commune
+            session.checked_place = (wilaya, commune)
+            return _finish(session, request.cart_before or [], [])
+        case CommuneRejected(request=CheckCommune(wilaya=wilaya, commune=commune, cart_before=before)):
+            # Only the commune goes (see Delivery address in CONTEXT.md).
+            session.delivery_address.commune = None
+            return _finish(session, before or [], [Say(reply=UnknownCommune(commune=commune, wilaya=wilaya))])
         case OrderRead(request=ReadOrder(purpose="status", cart_before=before), order=order):
             return _answered(session, before, [_status_answer(order)])
         case SearchResult(request=SearchProducts(query=query, cart_before=before), products=[]):
             answer = [Say(reply=NoMatch(query=query))]
             return _finish(session, before, answer) if before is not None and session.draft else answer
-        case SearchResult(request=SearchProducts(query=query, op=None, cart_before=before), products=products):
-            session.shown_products = products
-            answer: list[Effect] = [Say(reply=ProductList(query=query, products=products))]
+        case SearchResult(request=SearchProducts(op=None, cart_before=before)):
+            answer: list[Effect] = [_found_answer(session, event)]
             return _finish(session, _cart(session) if before is None else before, answer) if session.draft else answer
         case SearchResult(request=SearchProducts(op=CartOp() as op, cart_before=before), products=products):
             before = _cart(session) if before is None else before
@@ -301,6 +328,19 @@ def _shopping(session: Session, event: StateEvent) -> list[Effect]:
             assert_never(event)
 
 
+def _found_answer(session: Session, found: SearchResult) -> Say:
+    session.shown_products = found.products
+    if found.request.details:
+        exact = cart.match_name(found.request.query, found.products) if len(found.products) > 1 else found.products
+        if len(exact) == 1:
+            session.shown_products = exact
+            product = exact[0]
+            return Say(reply=ProductDetails(
+                product=product, description=product.description, has_photo=bool(product.image_url), image_url=product.image_url,
+            ))
+    return Say(reply=ProductList(query=found.request.query, products=found.products, more=found.more))
+
+
 def _answered(session: Session, before: list[CartItem] | None, answer: list[Effect]) -> list[Effect]:
     if not (session.draft or session.open_question):
         return answer
@@ -329,8 +369,9 @@ def _keeps_question(msg: Understood) -> bool:
 
 
 def _asked_effects(session: Session, msg: Understood) -> list[Effect]:
-    if msg.search:
-        return [SearchProducts(query=msg.search)]
+    # LLM 1 often names the ordered product too: the question still is about the delivery or the order.
+    if msg.search and msg.question not in ("delivery", "order_status"):
+        return [SearchProducts(query=msg.search, details=msg.question == "details")]
     match msg.question:
         case "delivery":
             # Not the customer's address: never saved.
@@ -343,7 +384,7 @@ def _asked_effects(session: Session, msg: Understood) -> list[Effect]:
             return [ReadOrder(purpose="status")]
         case "products":
             return [SearchProducts(query="")]
-        case "price" | "stock":
+        case "price" | "stock" | "details":
             # LLM 1 puts the product talked about in search. Here it named none.
             return [Say(reply=AskProduct())]
         case _:
@@ -471,6 +512,9 @@ def _change_item(session: Session, op: CartOp) -> list[Effect]:
 
 
 def _apply(session: Session, op: CartOp, product: Product) -> list[Effect]:
+    if product.sold_out():
+        # Before the order, not after the yes.
+        return [Say(reply=ProductUnavailable(product_name=product.name))]
     change = cart.replace if op.op == "replace" else cart.add
     return [] if change(session, product, op.quantity) else [_too_high()]
 
@@ -506,13 +550,17 @@ def _finish(session: Session, before: list[CartItem], effects: list[Effect]) -> 
     if any(isinstance(e, ToolCall) for e in effects):
         # The read's result shows the Cart and asks the next question.
         return [
-            replace(e, cart_before=before) if isinstance(e, SearchProducts | ReadOrder | CalculateShipping) else e
+            replace(e, cart_before=before) if isinstance(e, SearchProducts | ReadOrder | CalculateShipping | CheckCommune) else e
             for e in effects
         ]
+    asks = any(_is_question(e) for e in effects)
+    place = session.delivery_address
+    if not asks and _cart(session) and place.wilaya and place.commune and session.checked_place != (place.wilaya, place.commune):
+        return [*effects, CheckCommune(wilaya=place.wilaya, commune=place.commune, cart_before=before)]
     now = _cart(session)
     if now != before:
         effects.append(Say(reply=CartChanged(cart=now)))
-    if not any(_is_question(e) for e in effects):
+    if not asks:
         reply = _next_question(session)
         if isinstance(reply, Summary):
             session.state = State.SUMMARY_SENT
@@ -591,16 +639,15 @@ def _order_event(session: Session, event: StateEvent) -> list[Effect]:
             # In ordered: confirmOrder found the order cancelled already (the retry of a failed confirm).
             return _cancelled(session, product_name)
         case SearchResult(request=SearchProducts(query=query), products=products):
-            session.shown_products = products or session.shown_products
-            answer = ProductList(query=query, products=products) if products else NoMatch(query=query)
-            return _with_cod_question(session, [Say(reply=answer)])
+            answer = _found_answer(session, event) if products else Say(reply=NoMatch(query=query))
+            return _with_cod_question(session, [answer])
         case ShippingFound(request=request, cost=cost):
             return _with_cod_question(session, [_delivery_answer(request.wilaya, cost)])
         case OrderRead(request=ReadOrder(purpose="status"), order=order):
             return _with_cod_question(session, [_status_answer(order)])
         case OrderRead(request=ReadOrder(purpose="order", msg=msg), order=order):
             return _after_read(session, msg, order)
-        case OrderCreated() | OrderRead() | OrderMade() | CommuneRejected() | ProductGone():
+        case OrderCreated() | OrderRead() | OrderMade() | CommuneFound() | CommuneRejected() | ProductGone():
             raise ValueError(f"unexpected event in state {session.state}: {event}")
         case _:
             assert_never(event)
@@ -714,7 +761,7 @@ def _after_order(session: Session, msg: Understood) -> list[Effect]:
         return effects + changes
     effects += changes
     if msg.search and not msg.cart_ops:
-        effects.append(SearchProducts(query=msg.search))
+        effects += _asked_effects(session, msg)
     elif not msg.search:
         effects += _asked_effects(session, msg)
     if only_asks:

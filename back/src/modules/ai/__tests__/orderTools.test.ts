@@ -21,7 +21,7 @@ const fakeModel = (name: string, methods: unknown) => {
 const fakeOrder = (row: Row | null) => {
   const orderRow = row && {
     ...row, merchantId: 'm1', customerId: 'c1', productId: 'p1', productName: 'Nike', quantity: 1,
-    wilaya: 'Oran', commune: 'Es Senia', address: 'x', deliveryCost: 600, totalAmount: 12600,
+    wilaya: 'Oran', commune: 'Es Senia', address: 'x', deliveryCost: 600, totalAmount: 12600, currency: 'DZD',
   };
   const updates: unknown[] = [];
   fakeModel('order', {
@@ -32,7 +32,6 @@ const fakeOrder = (row: Row | null) => {
     },
   });
   fakeModel('conversation', { update: async () => ({}) });
-  fakeModel('product', { findFirst: async () => ({ id: 'p1', price: 12000 }) });
   fakeModel('customer', { update: async () => ({}) });
   return { updates };
 };
@@ -161,9 +160,9 @@ describe('createOrder', () => {
       customer: { update: async () => ({}) },
       conversation: { update: async () => ({}) },
     };
-    fakeModel('commune', { findFirst: async () => ({ name: 'Es Senia', wilaya: 'Oran' }) });
-    fakeModel('product', { findFirst: async () => ({ id: 'p1', name: 'Nike', price: 12000, stockStatus: 'in_stock' }) });
-    fakeModel('wilayaDeliveryCost', { findFirst: async () => ({ cost: 600 }) });
+    fakeModel('commune', { findMany: async () => [{ name: 'Es Senia' }] });
+    fakeModel('product', { findFirst: async () => ({ id: 'p1', name: 'Nike', price: 12000, currency: 'DZD', stockStatus: 'in_stock' }) });
+    fakeModel('wilayaDeliveryCost', { findUnique: async () => ({ cost: 600 }) });
     fakeModel('subscription', {
       findUnique: async () => ({
         status: 'active',
@@ -190,9 +189,9 @@ describe('createOrder', () => {
   });
 
   it('refuses to create an order when the plan limit is reached', async () => {
-    fakeModel('commune', { findFirst: async () => ({ name: 'Es Senia', wilaya: 'Oran' }) });
-    fakeModel('product', { findFirst: async () => ({ id: 'p1', name: 'Nike', price: 12000, stockStatus: 'in_stock' }) });
-    fakeModel('wilayaDeliveryCost', { findFirst: async () => ({ cost: 600 }) });
+    fakeModel('commune', { findMany: async () => [{ name: 'Es Senia' }] });
+    fakeModel('product', { findFirst: async () => ({ id: 'p1', name: 'Nike', price: 12000, currency: 'DZD', stockStatus: 'in_stock' }) });
+    fakeModel('wilayaDeliveryCost', { findUnique: async () => ({ cost: 600 }) });
     fakeModel('subscription', {
       findUnique: async () => ({
         status: 'active',
@@ -228,6 +227,28 @@ describe('modifyOrder', () => {
       assert.equal(db.updates.length, 1);
     });
   }
+
+  it('another wilaya with no delivery cost keeps the delivery the customer was told', async () => {
+    const db = fakeOrder({ id: 'o1', status: 'PENDING', trackingNumber: null });
+    fakeModel('wilayaDeliveryCost', { findUnique: async () => null });
+
+    await executeTool('modifyOrder', { orderId: 'o1', merchantId: 'm1', customerId: 'c1', wilaya: 'Alger' });
+
+    assert.deepEqual(db.updates, [{ wilaya: 'Alger', deliveryCost: 600, totalAmount: 12600 }]);
+  });
+
+  it('keeps the price the customer ordered at', async () => {
+    const db = fakeOrder({ id: 'o1', status: 'PENDING', trackingNumber: null });
+    const street = { orderId: 'o1', merchantId: 'm1', customerId: 'c1', address: 'rue 5' };
+
+    await executeTool('modifyOrder', street);
+    await executeTool('modifyOrder', args);
+
+    assert.deepEqual(db.updates, [
+      { address: 'rue 5', totalAmount: 12600 },
+      { quantity: 3, totalAmount: 36600 },
+    ]);
+  });
 
   it('refuses a CONFIRMED order that has a parcel', async () => {
     const db = fakeOrder({ id: 'o1', status: 'CONFIRMED', trackingNumber: 'T1' });

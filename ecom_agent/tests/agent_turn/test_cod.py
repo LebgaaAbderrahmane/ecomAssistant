@@ -7,7 +7,7 @@ from turn.core.understood import CartOp
 from turn.infra.back import BackTools
 from turn.run import run_turn
 
-from .helpers import customer_says, order_created, phrases, understands
+from .helpers import customer_says, goes_unanswered, order_created, phrases, understands
 
 
 def test_order_created_waits_for_cod_confirmation_without_llm_or_reply(make_deps, shop, store):
@@ -179,8 +179,7 @@ def test_a_failed_confirm_keeps_the_question_open(make_deps, shop, store):
     deps = make_deps(understands(answer="yes", language="french"), phrases("..."))
     deps.tools = BackTools(call_tool=lambda *args, **kwargs: "not json")
 
-    out = run_turn(customer_says("oui"), deps)
+    goes_unanswered(customer_says("oui"), deps)
 
-    assert out.reply == "Un instant, je reviens vers vous."
     session = store.load("c1")
     assert (session.state, session.open_question) == (State.COD_PENDING, ConfirmCodOrder())

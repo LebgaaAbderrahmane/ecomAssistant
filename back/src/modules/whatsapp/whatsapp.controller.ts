@@ -13,6 +13,7 @@ import { notificationService } from "./notification.service";
 import { AuthenticatedRequest } from "../../middlwares/auth.middlware";
 import { enqueueMessageJob, enqueueOrderCreatedEvent } from "../../queues/message.queue";
 import { buildOrderMessage } from "./orderMessage";
+import { waitsForCodConfirmation } from "../orders/confirmationRules";
 import { mayMessageCustomer } from "../ai/agent.bridge";
 import { transcribeAudio } from "../ai/media/transcription.service";
 import { captionImage } from "../ai/media/imageCaption.service";
@@ -87,6 +88,20 @@ async function resolveSenderPhone(
     if (resolved) return resolved.replace(/^\+/, "");
   }
   return plain || null;
+}
+
+/** Null for a group or a status: only a person's own chat makes a new customer. */
+async function findOrCreateByPhone(merchantId: string, from: string, phone: string, pushName?: string) {
+  const known = await prisma.customer.findFirst({ where: { merchantId, phone: { in: [`+${phone}`, phone] } } });
+  if (known || !/@(c\.us|s\.whatsapp\.net)$/i.test(from)) return known;
+  // "+" like Shopify, so a website order of this person finds the same customer.
+  const customer = { merchantId, phone: `+${phone}` };
+  // Not an upsert: Prisma's fails when two quick first messages run it at once.
+  await prisma.customer.createMany({
+    data: [{ ...customer, name: pushName || `WhatsApp ${phone.slice(-6)}` }],
+    skipDuplicates: true,
+  });
+  return prisma.customer.findUniqueOrThrow({ where: { merchantId_phone: customer } });
 }
 
 export async function handleWebhook(
@@ -189,12 +204,12 @@ export async function handleWebhook(
                         ?.pushName || `WhatsApp ${extractPhone(lidJid).slice(-6)}`,
                   },
                 })
-              : await prisma.customer.findFirst({
-                  where: {
-                    merchantId: waSession.merchantId,
-                    phone: { in: [`+${phone}`, phone] },
-                  },
-                });
+              : await findOrCreateByPhone(
+                  waSession.merchantId,
+                  from,
+                  phone,
+                  (data.contact as { pushName?: string } | undefined)?.pushName,
+                );
 
             if (!customer) {
               console.log(`[WhatsApp] No customer found for phone=${phone}, ignoring`);
@@ -204,7 +219,7 @@ export async function handleWebhook(
               conversation = await conversationService.findOrCreateByCustomer(
                 waSession.merchantId,
                 customer.id,
-                customer.phone,
+                customer.phone ?? phone,
               );
             } catch (err) {
               const code = (err as { code?: string }).code;
@@ -393,6 +408,12 @@ export async function handleWebhook(
           }
         }
 
+        if (waSession && isWhatsAppConnected(status)) {
+          sendMissedOrderNotifications(waSession.merchantId).catch((err) => {
+            console.error("[WhatsApp] Failed to send the missed order messages:", err);
+          });
+        }
+
         return res.status(200).json({ status: "ok" });
       }
 
@@ -578,6 +599,11 @@ export async function getSessionStatus(
           data: updates,
         });
         if (updates.phoneNumber) waSession.phoneNumber = updates.phoneNumber;
+        if (isWhatsAppConnected(updates.status) && !isWhatsAppConnected(waSession.status)) {
+          sendMissedOrderNotifications(merchantId).catch((err) => {
+            console.error("[WhatsApp] Failed to send the missed order messages:", err);
+          });
+        }
       }
     } catch {
       currentStatus = "disconnected";
@@ -845,58 +871,38 @@ export async function requestPairingCode(
   }
 }
 
-export async function sendOrderNotification(order: {
-  id: string;
-  merchantId: string;
-  customerId: string;
-  customerName: string;
-  customerPhone: string;
-  productName: string;
-  platformOrderId: string;
-  totalAmount: number;
-  wilaya: string;
-}): Promise<void> {
-  const {
-    merchantId,
-    customerPhone,
-    customerName,
-    customerId,
-    productName,
-    platformOrderId,
-    totalAmount,
-    wilaya,
-    id: orderId,
-  } = order;
+// Once only: WhatsApp may have sent the message and still answered with an error.
+const SEND_AGAIN_MS = 20_000;
 
-  if (!customerPhone) {
-    console.log(
-      `[WhatsApp] Skipping notification — no phone for order ${platformOrderId}`,
+/** The first message of a website order. When it can't go out, it waits for WhatsApp to be connected again. */
+export async function sendOrderNotification({ id }: { id: string }): Promise<void> {
+  const order = await prisma.order.findUniqueOrThrow({ where: { id }, include: { customer: true } });
+  const { merchantId, customerId, platformOrderId } = order;
+  const phone = order.customer.phone;
+
+  if (!phone) {
+    console.log(`[WhatsApp] No phone for order ${platformOrderId}, telling the merchant`);
+    await notificationService.createNotification(
+      merchantId,
+      "order_without_phone",
+      "Commande sans numéro",
+      `La commande #${platformOrderId} (${order.productName}) n'a pas de numéro de téléphone. Le client n'a pas reçu de message.`,
+      "/dashboard/orders",
     );
     return;
   }
 
-  const waSession = await prisma.whatsAppSession.findUnique({
-    where: { merchantId },
-  });
-  if (
-    !waSession ||
-    (waSession.status !== "connected" && waSession.status !== "ready")
-  ) {
-    console.log(
-      `[WhatsApp] Skipping notification — WhatsApp not connected for merchant ${merchantId}`,
-    );
+  const waSession = await prisma.whatsAppSession.findUnique({ where: { merchantId } });
+  if (!waSession || !isWhatsAppConnected(waSession.status)) {
+    console.log(`[WhatsApp] Not connected for merchant ${merchantId}, order ${platformOrderId} waits`);
+    await prisma.order.update({ where: { id }, data: { notifyPending: true } });
     return;
   }
 
-  const conversation = await conversationService.createFromOrder(
-    merchantId,
-    orderId,
-    customerId,
-    customerPhone,
-  );
+  const conversation = await conversationService.createFromOrder(merchantId, id, customerId, phone);
 
   // Not awaited: a slow or failed queue must not hold back the confirmation message.
-  enqueueOrderCreatedEvent(conversation.id, orderId).catch((err) => {
+  enqueueOrderCreatedEvent(conversation.id, id).catch((err) => {
     console.error(`[WhatsApp] order_created was not queued for order ${platformOrderId}:`, err);
   });
 
@@ -906,34 +912,55 @@ export async function sendOrderNotification(order: {
   }
 
   // Load merchant templates from AgentConfig
-  const agentConfig = await prisma.agentConfig.findUnique({
-    where: { merchantId },
-  });
-
+  const agentConfig = await prisma.agentConfig.findUnique({ where: { merchantId } });
   const templates = (agentConfig?.templates as Record<string, string> | null) ?? {};
-  const shopifyConnection = await prisma.shopifyConnection.findFirst({
-    where: { storeConnection: { merchantId } },
-  });
 
   const text = buildOrderMessage(templates.orderConfirmation, {
-    clientName: customerName,
+    clientName: order.customer.name ?? "",
     orderId: platformOrderId,
-    productName,
-    totalAmount,
-    wilaya,
+    productName: order.productName,
+    totalAmount: order.totalAmount,
+    currency: order.currency,
+    wilaya: order.wilaya,
+    waitsForAnswer: waitsForCodConfirmation(order.status),
   });
 
+  const send = () => openwaService.sendText(waSession.sessionId, phone, text);
   try {
-    const { messageId } = await openwaService.sendText(waSession.sessionId, customerPhone, text);
+    const { messageId } = await send().catch(async (err) => {
+      console.warn(`[WhatsApp] Order ${platformOrderId} not sent, trying once more:`, err);
+      await new Promise((resolve) => setTimeout(resolve, SEND_AGAIN_MS));
+      return send();
+    });
     await conversationService.addMessage(conversation.id, "agent", text, { whatsappMessageId: messageId });
-    console.log(
-      `[WhatsApp] Order confirmation sent for order ${platformOrderId}`,
-    );
+    console.log(`[WhatsApp] Order confirmation sent for order ${platformOrderId}`);
   } catch (err) {
-    console.error(
-      `[WhatsApp] Failed to send order confirmation for ${platformOrderId}:`,
-      err,
-    );
+    console.error(`[WhatsApp] Failed to send order confirmation for ${platformOrderId}:`, err);
+    await prisma.order.update({ where: { id }, data: { notifyPending: true } });
+  }
+}
+
+// Not a burst: WhatsApp can block a number that sends many messages at once.
+const MISSED_ORDER_PAUSE_MS = 3000;
+
+/** Website orders that came while WhatsApp was off. */
+export async function sendMissedOrderNotifications(merchantId: string): Promise<void> {
+  const missed = await prisma.order.findMany({
+    where: { merchantId, notifyPending: true, status: { in: ["PENDING", "CONFIRMED"] } },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  for (const { id } of missed) {
+    // Claimed first, so two "connected" events never send the same order twice.
+    const { count } = await prisma.order.updateMany({ where: { id, notifyPending: true }, data: { notifyPending: false } });
+    if (count === 0) continue;
+    try {
+      await sendOrderNotification({ id });
+    } catch (err) {
+      console.error(`[WhatsApp] Missed order ${id} still waits:`, err);
+      await prisma.order.update({ where: { id }, data: { notifyPending: true } });
+    }
+    await new Promise((resolve) => setTimeout(resolve, MISSED_ORDER_PAUSE_MS));
   }
 }
 
@@ -1046,5 +1073,9 @@ export async function sendDeliveryStatusNotification(order: {
       `[WhatsApp] Failed to send delivery status for ${platformOrderId}:`,
       err,
     );
+    await conversationService.addMessage(conversation.id, "agent", text, {
+      deliveryStatus: "failed",
+      deliveryError: (err as Error).message.slice(0, 500),
+    });
   }
 }

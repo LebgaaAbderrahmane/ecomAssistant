@@ -1,5 +1,6 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { EventEmitter } from 'node:events';
 import type { Router } from 'express';
 import type { OrderWithRelations } from '../serializeOrder';
 
@@ -27,7 +28,11 @@ const { orderQueue } = await import('../../../queues/order.queue');
 const { messageQueue } = await import('../../../queues/message.queue');
 // Close the queue clients so the test process can exit.
 after(async () => {
-  await Promise.all([orderQueue.close(), messageQueue.close()]);
+  for (const queue of [orderQueue, messageQueue]) {
+    await queue.close();
+    // close() removes every listener. Without this one, a Redis lookup that fails just after it crashes the file.
+    (queue as unknown as { connection: EventEmitter }).connection.on('error', () => {});
+  }
 });
 
 const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelations => ({
@@ -47,6 +52,8 @@ const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelati
   trackingNumber: 'TRK-123',
   deliveryProvider: 'yalidine',
   noAnswerAt: new Date('2026-12-17T10:00:00.000Z'),
+  notifyPending: false,
+  currency: 'DZD',
   createdAt: new Date('2026-12-16T09:00:00.000Z'),
   updatedAt: new Date('2026-12-17T10:00:00.000Z'),
   customer: { id: 'cus-1', name: 'Amina', phone: '+213555000111' },

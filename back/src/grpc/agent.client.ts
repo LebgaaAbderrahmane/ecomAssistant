@@ -20,7 +20,8 @@ export type AgentTrigger =
   | 'TRIGGER_CUSTOMER_MESSAGE'
   | 'TRIGGER_FOLLOW_UP'
   | 'TRIGGER_ORDER_CREATED'
-  | 'TRIGGER_HANDBACK';
+  | 'TRIGGER_HANDBACK'
+  | 'TRIGGER_ORDER_CONFIRMED';
 
 export interface AgentSettings {
   failedTurnLimit?: number;
@@ -43,6 +44,8 @@ export interface ProcessMessageResponse {
   decision: string;
   text: string;
   escalateReason?: string;
+  // A product photo to send before the text.
+  imageUrl?: string;
 }
 
 export type AgentDecision =

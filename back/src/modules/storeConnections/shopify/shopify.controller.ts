@@ -65,8 +65,9 @@ export async function handleOrderWebhook(
     console.log("New order saved:", order.id);
 
     for (const saved of savedOrders) {
-      sendOrderNotification(saved).catch((err) => {
-        console.error("[Shopify] Order notification failed:", err);
+      sendOrderNotification(saved).catch(async (err) => {
+        console.error("[Shopify] Order notification failed, it waits for the next WhatsApp connection:", err);
+        await prisma.order.update({ where: { id: saved.id }, data: { notifyPending: true } }).catch(() => {});
       });
       ordersService.emitOrderCreated({ merchantId: saved.merchantId, orderId: saved.id });
     }
@@ -103,7 +104,11 @@ export async function handleProductWebhook(
     }
 
     const product = JSON.parse(rawBody.toString());
-    await productsService.upsertSingleProduct(storeConn.merchantId, product);
+    if (req.headers["x-shopify-topic"] === "products/delete") {
+      await productsService.removeProduct(storeConn.merchantId, String(product.id));
+    } else {
+      await productsService.upsertSingleProduct(storeConn.merchantId, product);
+    }
     console.log("[Shopify] Product webhook processed:", product.id);
 
     productsService.emitProductsSynced({
@@ -315,10 +320,9 @@ export async function syncStore(req: AuthenticatedRequest, res: Response): Promi
     const connection =
       await StoreConnectionFactory.createForMerchant(merchantId);
 
-    const [productsResult, ordersResult] = await Promise.allSettled([
-      connection.syncProducts(),
-      connection.syncOrders(),
-    ]);
+    // One after the other: both could refresh the same token, and Shopify takes it once.
+    const [productsResult] = await Promise.allSettled([connection.syncProducts()]);
+    const [ordersResult] = await Promise.allSettled([connection.syncOrders()]);
 
     const response = {
       products:

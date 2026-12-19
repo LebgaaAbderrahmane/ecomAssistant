@@ -23,6 +23,7 @@ export interface Order {
   productName: string
   quantity: number
   totalAmount: number
+  currency: string
   deliveryCost: number
   status: OrderStatus
   trackingNumber: string | null
@@ -218,6 +219,7 @@ export interface InboxOrderContext {
   productName: string
   quantity: number
   totalAmount: number
+  currency: string
   deliveryCost: number
   status: OrderStatus
   wilaya: string

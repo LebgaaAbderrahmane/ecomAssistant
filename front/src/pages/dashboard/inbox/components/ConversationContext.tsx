@@ -101,7 +101,7 @@ export function ConversationContext({
             <div className="flex items-center justify-between gap-2 text-xs text-ink-muted">
               <span>× {context.currentOrder.quantity}</span>
               <span className="font-mono font-medium tabular text-ink">
-                {formatCurrency(context.currentOrder.totalAmount, language)}
+                {formatCurrency(context.currentOrder.totalAmount, language, context.currentOrder.currency)}
               </span>
             </div>
             <p className="text-xs text-ink-muted">
@@ -151,7 +151,7 @@ export function ConversationContext({
                       label={orderStatusLabel(order.status)}
                     />
                     <span className="mt-1 block font-mono text-[11px] tabular text-ink-muted">
-                      {formatCurrency(order.totalAmount, language)}
+                      {formatCurrency(order.totalAmount, language, order.currency)}
                     </span>
                   </span>
                 </Link>

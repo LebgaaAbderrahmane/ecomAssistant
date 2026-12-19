@@ -6,13 +6,13 @@ from tools.grpc import ToolCallError, get_identity
 from turn import run
 from turn.ai import budget
 from turn.core.reply import AskProduct, NoMatch
-from turn.core.session import Session, State
+from turn.core.session import Session, State, UnreadMessage
 from turn.core.transition import ConfirmOrder, ConfirmResult, Say, SearchProducts, TurnFailed
 from turn.core.understood import Understood
 from turn.infra.back import BackTools
 from turn.run import run_turn
 
-from .helpers import FakeLLM, customer_says, down, phrases, understands
+from .helpers import FakeLLM, FakeQuickCheck, never_called, customer_says, down, goes_unanswered, phrases, understands
 
 
 def test_product_question_gets_a_reply_from_the_search(make_deps, shop, store):
@@ -111,9 +111,8 @@ def test_a_turn_stops_after_max_steps_and_keeps_the_session(make_deps, shop, sto
 
     monkeypatch.setattr(run, "transition", reducer)
 
-    out = run_turn(customer_says("3andkom Nike?"), make_deps(understands(search="Nike"), phrases("...")))
+    goes_unanswered(customer_says("3andkom Nike?"), make_deps(understands(search="Nike"), phrases("...")))
 
-    assert out.reply == "Lahda bark, nwelilek."
     assert len(shop.calls) == run.MAX_READS
     assert store.load("c1").state == State.BROWSING
 
@@ -184,15 +183,13 @@ def test_an_angry_customer_escalates_with_angry(make_deps, shop):
     assert llm2.prompts == []
 
 
-def test_llm1_failure_sends_one_moment_and_keeps_the_session(make_deps, shop, store):
+def test_llm1_failure_sends_nothing_and_keeps_the_session(make_deps, shop, store):
     run_turn(customer_says("Vous avez des Nike ?"), make_deps(understands(language="french", search="Nike"), phrases("...")))
     before = store.load("c1")
     llm2 = phrases("...")
 
-    out = run_turn(customer_says("et la montre ?"), make_deps(down(), llm2))
+    goes_unanswered(customer_says("et la montre ?"), make_deps(down(), llm2))
 
-    assert out.reply == "Un instant, je reviens vers vous."
-    assert out.escalation is None
     assert llm2.prompts == []
     assert len(shop.calls) == 1
     after = store.load("c1")
@@ -204,27 +201,58 @@ def _broken_back(name: str, args: dict, **_) -> str:
     raise ToolCallError("UNAVAILABLE: back is down")
 
 
-def test_tool_failure_sends_one_moment_in_the_customer_language(make_deps, store):
+def test_tool_failure_keeps_the_message_for_the_next_try(make_deps, store):
     llm2 = phrases("...")
     deps = make_deps(understands(language="french", search="Nike"), llm2)
     deps.tools = BackTools(call_tool=_broken_back)
 
-    out = run_turn(customer_says("Vous avez des Nike ?"), deps)
+    goes_unanswered(customer_says("Vous avez des Nike ?", message_id="m1"), deps)
 
-    assert out.reply == "Un instant, je reviens vers vous."
-    assert out.escalation is None
     assert llm2.prompts == []
-    assert store.load("c1") == Session(conversation_id="c1", failed_turns=1)
+    assert store.load("c1") == Session(
+        conversation_id="c1", failed_turns=1, unread=[UnreadMessage(id="m1", text="Vous avez des Nike ?")],
+    )
 
 
-def _fail_a_turn(make_deps) -> "run.TurnOutput":
-    return run_turn(customer_says("..."), make_deps(down(), phrases("...")))
+def _fail_a_turn(make_deps, message_id: str = "m-failed") -> None:
+    goes_unanswered(customer_says("...", message_id=message_id), make_deps(down(), phrases("...")))
+
+
+def test_the_message_sent_again_gets_its_answer(make_deps):
+    goes_unanswered(customer_says("3andkom Nike?", message_id="m1"), make_deps(down(), phrases("...")))
+    llm1 = understands(search="Nike")
+
+    out = run_turn(customer_says("3andkom Nike?", message_id="m1"), make_deps(llm1, phrases("3andna Nike.")))
+
+    assert out.reply == "3andna Nike."
+    assert llm1.prompts[0].endswith("Customer message:\n3andkom Nike?")
+
+
+def test_the_next_message_is_read_together_with_the_failed_one(make_deps, shop, store):
+    goes_unanswered(customer_says("la, dirli wa7da bark", message_id="m1"), make_deps(down(), phrases("...")))
+    quick = FakeQuickCheck(yes=0.99)
+    llm1 = understands(search="Nike")
+
+    out = run_turn(customer_says("ih", message_id="m2"), make_deps(llm1, phrases("ok"), quick))
+
+    assert out.reply == "ok"
+    assert llm1.prompts[0].endswith("Customer message:\nla, dirli wa7da bark\nih")
+    assert quick.prompts == []
+    assert store.load("c1").unread == []
+    # back sends the first message again: it has its answer already.
+    again = run_turn(customer_says("la, dirli wa7da bark", message_id="m1"), make_deps(never_called(), phrases("...")))
+    assert again.reply is None and again.escalation is None
 
 
 def test_three_failed_turns_in_a_row_escalate_with_stuck(make_deps):
-    first, second, third = (_fail_a_turn(make_deps) for _ in range(3))
+    _fail_a_turn(make_deps)
+    _fail_a_turn(make_deps)
 
-    assert [first.escalation, second.escalation] == [None, None]
+    # Other messages of the same outage do not count.
+    _fail_a_turn(make_deps, "m-other")
+
+    third = run_turn(customer_says("...", message_id="m-failed"), make_deps(down(), phrases("...")))
+
     assert third.escalation == "stuck"
     assert third.reply == "Wahed men l'boutique ghadi yjawbek dorka."
 
@@ -234,9 +262,8 @@ def test_a_good_turn_resets_the_failed_count(make_deps):
     _fail_a_turn(make_deps)
     run_turn(customer_says("3andkom Nike?"), make_deps(understands(search="Nike"), phrases("...")))
 
-    after = [_fail_a_turn(make_deps).escalation for _ in range(2)]
-
-    assert after == [None, None]
+    _fail_a_turn(make_deps, "m-later")
+    _fail_a_turn(make_deps, "m-later")
 
 
 def test_fallback_model_answers_when_the_main_model_fails(make_deps, shop):
@@ -288,12 +315,11 @@ def test_the_provider_sdk_never_retries_on_its_own(make_deps):
     assert llm2.sdk_retries == [0]
 
 
-def test_a_turn_out_of_time_sends_one_moment_and_calls_no_tool(make_deps, shop, clock):
+def test_a_turn_out_of_time_calls_no_tool(make_deps, shop, clock):
     llm1 = FakeLLM(understands(search="Nike").answer, clock=clock, takes=budget.TURN_SECONDS)
 
-    out = run_turn(customer_says("3andkom Nike?"), make_deps(llm1, phrases("...")))
+    goes_unanswered(customer_says("3andkom Nike?"), make_deps(llm1, phrases("...")))
 
-    assert out.reply == "Lahda bark, nwelilek."
     assert shop.calls == []
 
 
@@ -321,9 +347,7 @@ def test_a_bad_answer_from_back_counts_as_a_tool_failure(make_deps, answer):
     deps = make_deps(understands(language="french", search="Nike"), phrases("..."))
     deps.tools = BackTools(call_tool=lambda name, args, **_: answer)
 
-    out = run_turn(customer_says("Vous avez des Nike ?"), deps)
-
-    assert out.reply == "Un instant, je reviens vers vous."
+    goes_unanswered(customer_says("Vous avez des Nike ?"), deps)
 
 
 def test_the_same_question_reaches_llm2_once(make_deps, monkeypatch):

@@ -1,11 +1,13 @@
 """Edge cases of side questions, the second order and the COD question (review of #131 and #135)."""
 from decimal import Decimal
 
+from tools import grpc as tool_grpc
 from turn.core.session import ConfirmCodOrder, DeliveryAddress, KeepCodOrder, NewOrderQuestion, State
+from turn.infra.back import BackTools
 from turn.run import run_turn
 
 from .helpers import customer_says, handback, phrases, understands
-from .test_chat_order import fill_draft, op, say
+from .test_chat_order import fill_draft, op, ordered, say
 from .test_side_questions import ask_delivery, called, second_order_ready, website_order
 
 
@@ -316,3 +318,30 @@ def test_a_handback_closes_the_delivery_place_question(make_deps, shop, store):
     run_turn(handback(), make_deps(understands(), phrases("...")))
 
     assert not store.load("c1").asked_delivery_place
+
+
+def test_a_change_that_back_may_have_made_is_not_read_twice(make_deps, shop, store):
+    ordered(make_deps, shop)
+    deps = make_deps(understands(cart_ops=[op("add", None, 1)]), phrases("..."))
+
+    def call_tool(name: str, args: dict, **kwargs) -> str:
+        answer = shop.fake_call_tool(name, args, **kwargs)
+        if name == "modifyOrder":
+            raise tool_grpc.ToolCallError("DEADLINE_EXCEEDED")
+        return answer
+
+    deps.tools = BackTools(call_tool=call_tool)
+
+    out = run_turn(customer_says("zid wa7ed"), deps)
+
+    assert out.reply == "Smahli, sra mochkil sghir. 3awed ktebli svp."
+    assert store.load("c1").unread == []
+
+
+def test_a_delivery_question_that_names_the_ordered_product_gets_the_price(make_deps, shop):
+    ordered(make_deps, shop)
+    shop.calls.clear()
+
+    say(make_deps, "chhal la livraison l alger?", search="Nike", question="delivery", delivery_question_place="Alger")
+
+    assert [c["name"] for c in shop.calls] == ["calculateShipping"]

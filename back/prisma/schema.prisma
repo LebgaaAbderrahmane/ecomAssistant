@@ -156,6 +156,8 @@ model Product {
   stockStatus       String   @default("in_stock")
   category          String?
   agentEnabled      Boolean  @default(true)
+  // False: draft, archived or deleted in the store.
+  available         Boolean  @default(true)
   createdAt         DateTime @default(now())
 
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
@@ -174,7 +176,8 @@ model Customer {
   id         String   @id @default(cuid())
   merchantId String
 
-  phone      String
+  // Null: a website order came with no phone.
+  phone      String?
   name       String?
   language   String?
   blocked    Boolean  @default(false)
@@ -206,12 +209,16 @@ model Order {
   productName      String
   quantity         Int         @default(1)
   totalAmount      Float
+  // The store's currency on the day of the order.
+  currency         String      @default("DZD")
   deliveryCost     Float       @default(0)
   status           OrderStatus @default(PENDING)
   trackingNumber   String?
   deliveryProvider String?
   // Set when the last Follow-up got no answer. Cleared when the customer writes again.
   noAnswerAt       DateTime?
+  // The website order message did not go out. It is sent when WhatsApp is connected again.
+  notifyPending    Boolean     @default(false)
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
   merchant     Merchant      @relation(fields: [merchantId], references: [id], onDelete: Cascade)

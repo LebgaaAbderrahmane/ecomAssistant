@@ -101,7 +101,7 @@ def test_the_merchant_settings_reach_the_turn(shop):
         assert line in llm2.prompts[0]
 
 
-@pytest.mark.parametrize(("limit", "decision"), [(1, Response.DECISION_ESCALATE), (None, Response.DECISION_REPLY)])
+@pytest.mark.parametrize(("limit", "decision"), [(1, Response.DECISION_ESCALATE), (None, Response.DECISION_UNSPECIFIED)])
 def test_the_failed_turn_limit_reaches_the_turn(shop, limit, decision):
     message = request()
     if limit:
@@ -174,24 +174,25 @@ def test_a_busy_conversation_answers_unavailable(shop, call):
     other.join(WAIT)
 
 
-def test_a_turn_with_no_reply_gets_an_empty_response(shop):
-    # A saved escalation with no text.
+def test_a_message_another_turn_answered_gets_an_empty_reply(shop):
     deps = make_deps(shop)
-    deps.guard.run_once("c1", "m1", lambda: TurnResult(escalate=True))
+    deps.guard.mark_handled("c1", "m1")
     context = FakeContext()
 
     response = server.AgentService(deps).ProcessMessage(request(), context)
 
     assert context.code is None
-    assert response == Response()
+    assert response == Response(decision=Response.DECISION_REPLY)
 
 
-def test_a_failed_turn_gets_the_one_moment_reply(shop):
+def test_a_failed_turn_answers_unavailable_so_back_sends_it_again(shop):
     deps = make_deps(shop, llm1=FakeLLM(RuntimeError("every model is down")))
+    context = FakeContext()
 
-    response = server.AgentService(deps).ProcessMessage(request(), FakeContext())
+    response = server.AgentService(deps).ProcessMessage(request(), context)
 
-    assert response == Response(decision=Response.DECISION_REPLY, text="Lahda bark, nwelilek.")
+    assert context.code == grpc.StatusCode.UNAVAILABLE
+    assert response == Response()
 
 
 @pytest.mark.parametrize(

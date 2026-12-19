@@ -74,11 +74,12 @@ export interface CommuneInfo {
   wilayaCode: number
 }
 
-const normalizeName = (name: string): string =>
+/** "Béjaïa" = "bejaia", "Bir Touta" = "Birtouta", "M'Sila" = "Msila". */
+export const normalizeName = (name: string): string =>
   name
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}]/gu, '')
 
 export function getWilayaName(code: number): string | undefined {
   return WILAYAS.find((w) => w.code === code)?.name
@@ -86,7 +87,7 @@ export function getWilayaName(code: number): string | undefined {
 
 export function getWilayaCode(name: string): number | undefined {
   const target = normalizeName(name)
-  return WILAYAS.find((w) => normalizeName(w.name) === target)?.code
+  return WILAYAS.find((w) => normalizeName(w.name) === target || normalizeName(w.nameAr) === target)?.code
 }
 
 export function formatPrice(amount: number): string {
