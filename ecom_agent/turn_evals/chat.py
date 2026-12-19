@@ -21,7 +21,7 @@ from models.backend import BackendMessage
 from turn.core.shop_settings import ShopSettings
 from turn.infra.back import BackTools
 from turn.infra.session_store import InMemorySessionStore
-from turn.run import Trigger, TurnDeps, TurnInput, run_turn
+from turn.run import Trigger, TurnDeps, TurnInput, TurnOutput, TurnUnanswered, run_turn
 from turn_evals.fake_shop import WEBSITE_ORDER, FakeShop
 from turn_guard import TurnGuard
 
@@ -173,11 +173,16 @@ def _run_chat(chat: Chat, model_name: str, quick_check: bool, fallback: str = ""
         if text:
             # Like back: the message is saved before the agent reads it.
             shop.chat.append(BackendMessage(sender="customer", text=text, created_at=sent_at))
-        out = run_turn(TurnInput(
+        turn = TurnInput(
             conversation_id=conversation_id, message_id="" if text == "" else uuid.uuid4().hex,
             merchant_id="shop1", customer_id="cust1", text=text, trigger=trigger, shop=chat.settings,
             sent_at=sent_at if text else None,
-        ), deps)
+        )
+        try:
+            out = run_turn(turn, deps)
+        except TurnUnanswered:
+            # Real back sends the message again later. Here the next step reads it first.
+            out = TurnOutput(reply=None)
         if out.reply:
             shop.chat.append(BackendMessage(sender="ai", text=out.reply, created_at=datetime.now(UTC)))
         failed_turns += store.load(conversation_id).failed_turns > before

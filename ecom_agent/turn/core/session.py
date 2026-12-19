@@ -93,6 +93,11 @@ class PlacedOrder(BaseModel):
     confirmed: bool = False
 
 
+class UnreadMessage(BaseModel):
+    id: str
+    text: str
+
+
 class Session(BaseModel):
     conversation_id: str
     state: State = State.BROWSING
@@ -100,6 +105,8 @@ class Session(BaseModel):
     shown_products: list[Product] = []
     open_question: OpenQuestion | None = None
     failed_turns: int = 0
+    # Customer messages of Failed Turns. The next Turn reads them first, so "la, wa7da bark" is never skipped.
+    unread: list[UnreadMessage] = []
     draft: Draft | None = None
     # Beside the Draft: a customer can give it before a product is picked.
     delivery_address: DeliveryAddress = DeliveryAddress()

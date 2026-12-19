@@ -59,13 +59,16 @@ export const silentReason = (
  * gRPC message destination: load the inbound message
  * and forward it to the Python agent's AgentService.ProcessMessage. The agent's
  * reply is persisted + sent by the backend; DECISION_ESCALATE / unavailability
- * hand the conversation to a human. A human-owned conversation, a blocked
+ * hand the conversation to a human. An empty DECISION_REPLY means a later turn already
+ * answered this message. A human-owned conversation, a blocked
  * customer and a shop whose agent is off never get an auto-reply. If the agent
- * call fails the error is rethrown so the job fails and BullMQ retries it.
+ * call fails the error is rethrown so the job fails and BullMQ retries it; the last try
+ * hands the conversation to a human, so no customer waits for ever.
  */
 export const runAgentBridge = async (
   messageId: string,
   deps: AgentBridgeDeps,
+  lastTry = false,
 ): Promise<void> => {
   const message = await deps.findMessage(messageId);
   if (!message) {
@@ -86,16 +89,28 @@ export const runAgentBridge = async (
   }
 
   console.log(`[message] ${messageId} -> agent`);
-  const response = await deps.callAgent({
-    messageId,
-    conversationId: conversation.id,
-    merchantId: conversation.merchantId,
-    customerId: conversation.customerId,
-    trigger: 'TRIGGER_CUSTOMER_MESSAGE',
-    settings: agentSettings(shop),
-  });
+  let response: ProcessMessageResponse;
+  try {
+    response = await deps.callAgent({
+      messageId,
+      conversationId: conversation.id,
+      merchantId: conversation.merchantId,
+      customerId: conversation.customerId,
+      trigger: 'TRIGGER_CUSTOMER_MESSAGE',
+      settings: agentSettings(shop),
+    });
+  } catch (err) {
+    if (!lastTry) throw err;
+    console.error(`[message] ${messageId} -> agent failed on the last try, escalating to human:`, err);
+    await deps.escalate(conversation, customer);
+    return;
+  }
 
-  if (response.decision === 'DECISION_REPLY' && response.text.trim()) {
+  if (response.decision === 'DECISION_REPLY') {
+    if (!response.text.trim()) {
+      console.log(`[message] ${messageId} -> already answered with a later message`);
+      return;
+    }
     await deps.deliverReply(conversation.id, response.text);
     console.log(`[message] ${messageId} -> agent reply: "${response.text}"`);
     return;

@@ -100,6 +100,10 @@ class TurnGuard:
             self._results.save(conversation_id, message_id, result)
             return result
 
+    def mark_handled(self, conversation_id: str, message_id: str) -> None:
+        """Another Turn answered this message. Call it inside run_once. When back sends it again, it gets no reply."""
+        self._results.save(conversation_id, message_id, TurnResult(escalate=False))
+
     @contextmanager
     def _hold(self, conversation_id: str) -> Iterator[None]:
         if self._database_url:

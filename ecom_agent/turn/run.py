@@ -20,7 +20,7 @@ from turn.core.address import ignore_street_numbers
 from turn.core.chat import ChatLine
 from turn.core.quick_check import quick_understood
 from turn.core.reply import Reply
-from turn.core.session import Session
+from turn.core.session import Session, UnreadMessage
 from turn.core.shop_settings import ShopSettings, reply_language
 from turn.core.transition import (
     READ_EFFECTS, CancelOrder, CancelResult, CommuneRejected, ConfirmOrder, ConfirmResult, CreateOrder, Escalate, EscalationReason,
@@ -47,6 +47,10 @@ class TooManySteps(RuntimeError):
 
 class TriggerFailed(RuntimeError):
     """Nothing is counted or saved: back must send the trigger again."""
+
+
+class TurnUnanswered(RuntimeError):
+    """A Failed Turn of a customer message. The Session keeps the message, and back must send it again."""
 
 
 class Trigger(StrEnum):
@@ -95,7 +99,7 @@ class TurnDeps:
 
 
 def run_turn(turn: TurnInput, deps: TurnDeps) -> TurnOutput:
-    """TurnBusy and database errors raise, so back sends the message again."""
+    """TurnBusy, TurnUnanswered and database errors raise, so back sends the message again."""
     result = deps.guard.run_once(turn.conversation_id, turn.message_id, lambda: _run_one(turn, deps))
     return TurnOutput(reply=result.text or None, escalation=result.reason or None)
 
@@ -122,7 +126,7 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
                 raise TriggerFailed(f"{turn.trigger} for conversation={turn.conversation_id}") from exc
             language = first.language if isinstance(first, Understood) else None
             return _fail(turn, before, language, deps, budget)
-    deps.store.save(session)
+    _close(turn, session, deps)
     # The Session keeps the customer's own language: LLM 1 reads the next message with it, and "auto" goes back to it.
     language = reply_language(turn.shop.language, session.language)
     if escalation:
@@ -138,12 +142,15 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
 def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: TurnBudget) -> Event:
     match turn.trigger:
         case Trigger.CUSTOMER_MESSAGE:
-            quick = _quick_understood(turn, session, deps, budget)
+            unread = _unread(turn, session)
+            text = "\n".join(m.text for m in unread)
+            # The Quick check knows one short answer only, not several messages.
+            quick = _quick_understood(turn, session, deps, budget) if len(unread) == 1 else None
             if quick:
                 return quick
             recent = _recent_messages(turn, deps, budget)
-            heard = understand(turn.text, session, recent, budgeted(deps.understand_models or default_models(), budget))
-            return ignore_street_numbers(heard, turn.text)
+            heard = understand(text, session, recent, budgeted(deps.understand_models or default_models(), budget))
+            return ignore_street_numbers(heard, text)
         case Trigger.ORDER_CREATED:
             return OrderCreated()
         case Trigger.HANDBACK:
@@ -182,14 +189,38 @@ def _quick_understood(turn: TurnInput, session: Session, deps: TurnDeps, budget:
 def _fail(
     turn: TurnInput, before: Session, language: Language | None, deps: TurnDeps, budget: TurnBudget,
 ) -> TurnResult:
-    """Keeps the last saved Session. Only the failure count moves."""
+    """Keeps the last saved Session, and the message as unread. back sends it again, until the limit."""
     saved = deps.store.load(turn.conversation_id).model_copy(update={"failed_turns": before.failed_turns})
+    # A write worked, then the Turn failed: reading the message again could do the write twice.
+    half_done = saved != before
     session, replies, escalation = _run_effects(saved, TurnFailed(limit=turn.shop.failed_turn_limit), deps, budget, "")
-    deps.store.save(session)
+    if not (escalation or half_done):
+        session.unread = _unread(turn, before)
+        deps.store.save(session)
+        raise TurnUnanswered(f"message={turn.message_id} conversation={turn.conversation_id}")
+    _close(turn, session, deps)
     language = reply_language(turn.shop.language, language or session.language)
     if escalation:
         return _escalated(escalation, language)
     return TurnResult(escalate=False, text=template_text(replies, language))
+
+
+def _unread(turn: TurnInput, session: Session) -> list[UnreadMessage]:
+    """What this Turn must read, oldest first. A message sent again is in the list already."""
+    if any(m.id == turn.message_id for m in session.unread):
+        return session.unread
+    return [*session.unread, UnreadMessage(id=turn.message_id, text=turn.text)]
+
+
+def _close(turn: TurnInput, session: Session, deps: TurnDeps) -> None:
+    """Saves the Session of a Turn that ends well, and marks the older messages it read as handled."""
+    unread = session.unread if turn.trigger == Trigger.CUSTOMER_MESSAGE else []
+    for message in unread:
+        if message.id != turn.message_id:
+            deps.guard.mark_handled(turn.conversation_id, message.id)
+    if unread:
+        session.unread = []
+    deps.store.save(session)
 
 
 def _escalated(reason: EscalationReason, language: Language) -> TurnResult:

@@ -52,7 +52,7 @@ class OrderCancelled(BaseModel):
 
 
 class OneMoment(BaseModel):
-    """Always the fixed text, never phrased by LLM 2."""
+    """The order changed, then the Turn failed. Always the fixed text, never phrased by LLM 2."""
 
     kind: Literal["one_moment"] = "one_moment"
 

@@ -5,7 +5,7 @@ from turn.ai.prompts.templates import human_will_reply
 from turn.core.shop_settings import ShopSettings
 from turn.run import run_turn
 
-from .helpers import FakeQuickCheck, customer_says, down, never_called, phrases, understands
+from .helpers import FakeQuickCheck, customer_says, down, goes_unanswered, never_called, phrases, understands
 
 
 def test_the_shop_name_and_the_tone_reach_the_reply_prompt(make_deps):
@@ -54,17 +54,19 @@ def test_the_language_setting_never_changes_how_the_customer_is_read(make_deps):
 
 
 def test_the_language_setting_holds_when_every_llm_is_down(make_deps):
-    out = run_turn(customer_says("3andkom Nike?", shop=ShopSettings(language="french")), make_deps(down(), down()))
+    shop = ShopSettings(language="french", failed_turn_limit=1)
 
-    assert out.reply == "Un instant, je reviens vers vous."
+    out = run_turn(customer_says("3andkom Nike?", shop=shop), make_deps(down(), down()))
+
+    assert out.reply == "Une personne de la boutique va vous répondre bientôt."
 
 
 def test_the_failed_turn_limit_decides_when_a_human_takes_over(make_deps):
     shop = ShopSettings(failed_turn_limit=2)
 
-    outs = [run_turn(customer_says("salam", shop=shop), make_deps(down(), down())) for _ in range(2)]
+    goes_unanswered(customer_says("salam", shop=shop), make_deps(down(), down()))
 
-    assert [out.escalation for out in outs] == [None, "stuck"]
+    assert run_turn(customer_says("salam", shop=shop), make_deps(down(), down())).escalation == "stuck"
 
 
 def test_the_language_setting_holds_when_the_quick_check_hands_over(make_deps):

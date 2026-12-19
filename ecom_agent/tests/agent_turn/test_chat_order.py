@@ -8,7 +8,7 @@ from turn.core.session import DeliveryAddress, State
 from turn.core.understood import CartOp
 from turn.run import run_turn
 
-from .helpers import customer_says, phrases, understands
+from .helpers import customer_says, goes_unanswered, phrases, understands
 
 
 def op(kind: str, product: str | None = None, quantity: int | None = None) -> dict:
@@ -81,7 +81,8 @@ def test_a_failed_confirm_is_remembered_and_tried_again_next_turn(make_deps, sho
 
     out = run_turn(customer_says("wah"), deps)
 
-    assert out.reply == "Lahda bark, nwelilek."
+    # The order is made, so the same yes is not read again: the customer is asked to write.
+    assert out.reply == "Smahli, sra mochkil sghir. 3awed ktebli svp."
     session = store.load("c1")
     assert session.state == State.ORDERED
     assert not session.order.confirmed
@@ -205,12 +206,11 @@ def test_a_failed_create_is_tried_again_with_the_same_draft_id(make_deps, shop, 
     deps = make_deps(understands(answer="yes"), phrases("..."))
     deps.tools = failing(shop, "createOrder")
 
-    out = run_turn(customer_says("wah"), deps)
+    goes_unanswered(customer_says("wah", message_id="yes"), deps)
 
-    assert out.reply == "Lahda bark, nwelilek."
     assert store.load("c1").state == State.SUMMARY_SENT
 
-    say(make_deps, "wah", answer="yes")
+    say(make_deps, "wah", message_id="yes", answer="yes")
 
     assert [c["name"] for c in shop.calls] == ["createOrder", "createOrder", "confirmOrder"]
     assert [c["key"] for c in shop.calls[:2]] == [draft_id, draft_id]

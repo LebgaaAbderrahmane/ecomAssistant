@@ -10,7 +10,7 @@ export const relayWorker = new Worker<MessageJobData>(
       await handleAgentEvent(job.data);
       return;
     }
-    await handleMessageViaAgent(job.data.messageId);
+    await handleMessageViaAgent(job.data.messageId, job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
   },
   { connection: redisConnection, concurrency: 5 }
 );

@@ -108,8 +108,8 @@ export const mayMessageCustomer = async (conversation: { merchantId: string; cus
 /** What the Follow-up runner needs to ask the agent. */
 export const agentDeps = { callAgent: defaultDeps.callAgent, findShopSettings: defaultDeps.findShopSettings };
 
-export const handleMessageViaAgent = (messageId: string): Promise<void> =>
-  runAgentBridge(messageId, defaultDeps);
+export const handleMessageViaAgent = (messageId: string, lastTry = false): Promise<void> =>
+  runAgentBridge(messageId, defaultDeps, lastTry);
 
 const eventDeps: AgentEventDeps = {
   findConversation: async (conversationId) => {
