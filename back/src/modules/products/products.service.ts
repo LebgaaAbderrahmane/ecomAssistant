@@ -143,6 +143,22 @@ export const upsertSingleProduct = async (merchantId: string, shopifyProduct: an
   });
 };
 
+/** An order needs a product row. Not for sale, until a product sync brings the real one. */
+export const createUnknownProduct = async (
+  merchantId: string,
+  item: { product_id?: number | null; title: string; price?: string },
+  currency?: string,
+): Promise<Product> => {
+  // A custom item has no Shopify id.
+  const key = { merchantId, platformProductId: item.product_id ? String(item.product_id) : `custom:${item.title}` };
+  // Not an upsert: Prisma's fails when two orders run it at once.
+  await prisma.product.createMany({
+    data: [{ ...key, name: item.title, price: parseFloat(item.price ?? "0"), currency, images: [], variants: [], available: false }],
+    skipDuplicates: true,
+  });
+  return prisma.product.findUniqueOrThrow({ where: { merchantId_platformProductId: key } });
+};
+
 /** The row stays, because old orders point to it. */
 export const removeProduct = async (merchantId: string, platformProductId: string): Promise<void> => {
   await prisma.product.updateMany({ where: { merchantId, platformProductId }, data: { available: false } });

@@ -14,7 +14,7 @@ const DEFAULT_TEMPLATE = [
   'Confirmez-vous cette commande, avec paiement à la livraison ?',
 ].join('\n');
 
-// Paid online, or the shop confirms every order itself: there is nothing to ask.
+// Paid online: there is nothing to ask.
 const CONFIRMED_TEMPLATE = [
   'Bonjour {clientName},',
   '',

@@ -2,12 +2,14 @@ import crypto from "crypto";
 import prisma from "../config/db.config";
 import { redis } from "../config";
 import { decryptToken, encryptToken } from "../lib/crypto";
-import { mapShopifyOrderStatus, nextShopifyStatus } from "./shopifyOrderStatus";
+import { mapShopifyOrderStatus, nextShopifyStatus, isRecentOrder, syncMayAsk } from "./shopifyOrderStatus";
 import { shopifyHttp, ShopifyError } from "./shopifyHttp";
 import { contactFromOrder } from "./shopifyMapping";
-import { upsertSingleProduct } from "../modules/products/products.service";
+import { createUnknownProduct, upsertSingleProduct } from "../modules/products/products.service";
 import { wilayaOfCity } from "../modules/ai/tools/places";
 import { notificationService } from "../modules/whatsapp/notification.service";
+import { sendMissedOrderNotifications } from "../modules/whatsapp/whatsapp.controller";
+import { waitsForCodConfirmation } from "../modules/orders/confirmationRules";
 import { assertUsageLimit } from "../modules/billing/billing.quota";
 import {
   AbstractStoreConnection,
@@ -224,13 +226,20 @@ export class ShopifyConnection extends AbstractStoreConnection {
       `https://${this.shopDomain}/admin/api/${API_VERSION}/orders.json?limit=250&status=any`;
 
     let totalCount = 0;
-    while (url) {
-      const { data, headers: resHeaders } = await this.http.get(url, { headers });
-      const orders = data.orders || [];
-      totalCount += orders.length;
-      console.log(`[Shopify] Fetched ${orders.length} orders from Shopify`);
-      await this.upsertOrders(orders);
-      url = this.extractNextPageUrl(resHeaders["link"]);
+    try {
+      while (url) {
+        const { data, headers: resHeaders } = await this.http.get(url, { headers });
+        const orders = data.orders || [];
+        totalCount += orders.length;
+        console.log(`[Shopify] Fetched ${orders.length} orders from Shopify`);
+        await this.upsertOrders(orders, true);
+        url = this.extractNextPageUrl(resHeaders["link"]);
+      }
+    } finally {
+      // Not awaited: there is a pause between two messages. Also after a failed page, for the orders already saved.
+      sendMissedOrderNotifications(this.merchantId).catch((err) => {
+        console.error("[Shopify] Failed to send the messages of the synced orders:", err);
+      });
     }
     console.log(`[Shopify] syncOrders completed — total fetched: ${totalCount}`);
   }
@@ -356,11 +365,10 @@ export class ShopifyConnection extends AbstractStoreConnection {
     return data.webhooks ?? [];
   }
 
-  async updateSettings(settings: { currency?: string; defaultOrderStatus?: string }): Promise<void> {
+  async updateSettings(settings: { currency?: string }): Promise<void> {
     const data: Record<string, unknown> = {};
     if (settings.currency !== undefined) data.currency = settings.currency;
-    if (settings.defaultOrderStatus !== undefined) data.defaultOrderStatus = settings.defaultOrderStatus;
-    
+
     if (Object.keys(data).length > 0) {
       await prisma.shopifyConnection.update({
         where: { storeConnectionId: this.storeConnectionId },
@@ -373,13 +381,8 @@ export class ShopifyConnection extends AbstractStoreConnection {
   // Private helpers
   // ─────────────────────────────────────────────
 
-  async upsertOrders(orders: any[]): Promise<SavedOrder[]> {
+  async upsertOrders(orders: any[], fromSync = false): Promise<SavedOrder[]> {
     const saved: SavedOrder[] = [];
-    const settings = await prisma.shopifyConnection.findUnique({
-      where: { storeConnectionId: this.storeConnectionId },
-      select: { defaultOrderStatus: true },
-    });
-    const defaultOrderStatus = settings?.defaultOrderStatus ?? "PENDING";
 
     for (const o of orders) {
       const existing = await prisma.order.findFirst({
@@ -421,10 +424,8 @@ export class ShopifyConnection extends AbstractStoreConnection {
         });
       }
 
-      if (!product) {
-        console.log(`[Shopify] Skipping order ${o.id} — no matching product for "${firstItem.title}" (product_id: ${firstItem.product_id})`);
-        continue;
-      }
+      const unknownProduct = !product;
+      product ??= await createUnknownProduct(this.merchantId, firstItem, o.currency);
 
       const contact = contactFromOrder(o);
       const { phone, name } = contact;
@@ -436,6 +437,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
           })
         : await prisma.customer.create({ data: { merchantId: this.merchantId, name } });
 
+      const status = mapShopifyOrderStatus(o.financial_status);
       let created;
       try {
         created = await prisma.order.create({
@@ -454,7 +456,8 @@ export class ShopifyConnection extends AbstractStoreConnection {
             currency: o.currency ?? product.currency,
             // Part of total_price. Kept apart, so a new quantity does not multiply it.
             deliveryCost: parseFloat(o.total_shipping_price_set?.shop_money?.amount ?? "0"),
-            status: mapShopifyOrderStatus(o.financial_status, defaultOrderStatus),
+            status,
+            notifyPending: fromSync && waitsForCodConfirmation(status) && syncMayAsk(o),
           },
         });
       } catch (err: any) {
@@ -463,6 +466,17 @@ export class ShopifyConnection extends AbstractStoreConnection {
           continue;
         }
         throw err;
+      }
+
+      // Not for the old orders of a first sync: their products may be deleted since long ago.
+      if (unknownProduct && isRecentOrder(o)) {
+        await notificationService.createNotification(
+          this.merchantId,
+          "order_unknown_product",
+          "Commande avec un produit inconnu",
+          `La commande #${o.id} contient "${firstItem.title}", un produit absent de votre catalogue. La commande est enregistrée.`,
+          "/dashboard/orders",
+        );
       }
 
       saved.push({ id: created.id, merchantId: created.merchantId });

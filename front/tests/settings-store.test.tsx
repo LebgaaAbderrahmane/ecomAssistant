@@ -3,12 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import i18n from '../src/i18n/index.js'
 import { StoreSettings } from '../src/pages/dashboard/settings/StoreSettings.js'
-import { useStorePreferences } from '../src/pages/dashboard/settings/useStorePreferences.js'
 
 const apiMock = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
-  patch: vi.fn(),
 }))
 
 const toastMock = vi.hoisted(() => ({
@@ -57,9 +55,6 @@ beforeEach(async () => {
       }
     }
     if (path === '/store-connection/shopify/webhooks') return webhooks
-    if (path === '/store-connection/shopify/store-settings') {
-      return { currency: 'DZD', defaultOrderStatus: 'PENDING' }
-    }
     throw new Error(`Unexpected GET ${path}`)
   })
   apiMock.post.mockReset().mockImplementation(async (path: string) => {
@@ -74,7 +69,6 @@ beforeEach(async () => {
     }
     return { success: true }
   })
-  apiMock.patch.mockReset().mockResolvedValue({ success: true })
   toastMock.success.mockReset()
   toastMock.error.mockReset()
 })
@@ -85,8 +79,7 @@ describe('StoreSettings', () => {
     await screen.findByText('Connection info')
     expect((await screen.findAllByText('Demo Shop')).length).toBeGreaterThan(0)
     expect(await screen.findByText('shop@example.test')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-    expect(screen.getByText('No changes')).toBeInTheDocument()
+    expect(screen.queryByText('Default order status')).not.toBeInTheDocument()
     expect(screen.getByText(/Product webhooks are not registered/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Re-register webhooks' }))
@@ -128,52 +121,5 @@ describe('StoreSettings', () => {
     fireEvent.change(input, { target: { value: 'demo-shop' } })
     expect(screen.queryByText(/Enter a valid Shopify domain/)).not.toBeInTheDocument()
     expect(connect).toBeEnabled()
-  })
-})
-
-function PreferencesHarness() {
-  const prefs = useStorePreferences(true)
-  return (
-    <div>
-      <span data-testid="status">{prefs.status}</span>
-      <span data-testid="dirty">{String(prefs.dirty)}</span>
-      <button type="button" onClick={() => prefs.setStatus('CONFIRMED')}>
-        set-confirmed
-      </button>
-      <button type="button" onClick={prefs.reset}>
-        reset
-      </button>
-      <button type="button" onClick={() => void prefs.save()} disabled={!prefs.dirty}>
-        save
-      </button>
-      <span data-testid="loading">{String(prefs.loading)}</span>
-      <span data-testid="error">{String(prefs.error)}</span>
-    </div>
-  )
-}
-
-describe('useStorePreferences', () => {
-  it('loads, tracks dirty state, saves only the default order status and resets', async () => {
-    apiMock.get.mockReset().mockResolvedValue({ currency: 'DZD', defaultOrderStatus: 'PENDING' })
-    apiMock.patch.mockReset().mockResolvedValue({ success: true })
-    render(<PreferencesHarness />)
-    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'))
-    expect(screen.getByTestId('status')).toHaveTextContent('PENDING')
-    expect(screen.getByTestId('dirty')).toHaveTextContent('false')
-    expect(screen.getByRole('button', { name: 'save' })).toBeDisabled()
-
-    fireEvent.click(screen.getByRole('button', { name: 'set-confirmed' }))
-    expect(screen.getByTestId('dirty')).toHaveTextContent('true')
-    fireEvent.click(screen.getByRole('button', { name: 'reset' }))
-    expect(screen.getByTestId('status')).toHaveTextContent('PENDING')
-
-    fireEvent.click(screen.getByRole('button', { name: 'set-confirmed' }))
-    fireEvent.click(screen.getByRole('button', { name: 'save' }))
-    await waitFor(() => expect(apiMock.patch).toHaveBeenCalledOnce())
-    expect(apiMock.patch).toHaveBeenCalledWith('/store-connection/shopify/store-settings', {
-      defaultOrderStatus: 'CONFIRMED',
-    })
-    expect(toastMock.success).toHaveBeenCalledWith('Settings saved')
-    await waitFor(() => expect(screen.getByTestId('dirty')).toHaveTextContent('false'))
   })
 })

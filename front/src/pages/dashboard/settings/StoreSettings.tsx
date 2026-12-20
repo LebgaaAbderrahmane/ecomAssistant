@@ -14,15 +14,12 @@ import {
 import { api } from '../../../lib/api.js'
 import { queryKeys, useStoreStatus } from '../../../api/queries.js'
 import { SettingsHeader } from './components/SettingsHeader.js'
-import { SettingsSaveBar } from './components/SettingsSaveBar.js'
 import { SettingsSection } from './components/SettingsSection.js'
 import { StoreConnectionCard } from './components/StoreConnectionCard.js'
 import { ConnectStoreCard } from './components/ConnectStoreCard.js'
 import { StoreInfoCard } from './components/StoreInfoCard.js'
 import { StoreWebhookCard } from './components/StoreWebhookCard.js'
-import { StorePreferencesCard } from './components/StorePreferencesCard.js'
 import { useStoreConnect } from './useStoreConnect.js'
-import { useStorePreferences } from './useStorePreferences.js'
 
 export function StoreSettings() {
   const { t } = useTranslation('settings')
@@ -39,7 +36,6 @@ export function StoreSettings() {
   }, [queryClient])
 
   const shopifyConnect = useStoreConnect(handleConnected)
-  const preferences = useStorePreferences(connected)
 
   const handleDisconnect = async () => {
     setDisconnecting(true)
@@ -85,24 +81,8 @@ export function StoreSettings() {
     )
   }
 
-  const showSaveBar = connected && !preferences.loading && !preferences.error
-
   return (
-    <SettingsSection
-      footer={
-        showSaveBar ? (
-          <SettingsSaveBar
-            dirty={preferences.dirty}
-            message={preferences.dirty ? t('store.unsaved') : t('store.upToDate')}
-            saving={preferences.saving}
-            resetLabel={tc('reset')}
-            saveLabel={tc('save')}
-            onReset={preferences.reset}
-            onSave={() => void preferences.save()}
-          />
-        ) : undefined
-      }
-    >
+    <SettingsSection>
       <SettingsHeader title={t('tabs.store')} description={t('store.description')} />
 
       {connected && store ? (
@@ -120,13 +100,6 @@ export function StoreSettings() {
           />
           <StoreInfoCard />
           <StoreWebhookCard />
-          <StorePreferencesCard
-            value={preferences.status}
-            onChange={preferences.setStatus}
-            loading={preferences.loading}
-            error={preferences.error}
-            onRetry={() => void preferences.retry()}
-          />
         </>
       ) : (
         <ConnectStoreCard
