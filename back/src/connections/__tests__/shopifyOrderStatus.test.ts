@@ -4,17 +4,15 @@ import { mapShopifyOrderStatus, nextShopifyStatus } from '../shopifyOrderStatus'
 
 describe('mapShopifyOrderStatus', () => {
   it('keeps paid orders confirmed and cancelled ones cancelled', () => {
-    assert.equal(mapShopifyOrderStatus('paid', 'PENDING'), 'CONFIRMED')
-    assert.equal(mapShopifyOrderStatus('refunded', 'CONFIRMED'), 'CANCELLED')
-    assert.equal(mapShopifyOrderStatus('voided', 'PENDING'), 'CANCELLED')
+    assert.equal(mapShopifyOrderStatus('paid'), 'CONFIRMED')
+    assert.equal(mapShopifyOrderStatus('refunded'), 'CANCELLED')
+    assert.equal(mapShopifyOrderStatus('voided'), 'CANCELLED')
   })
 
-  it('uses the configured default status for other financial statuses', () => {
-    assert.equal(mapShopifyOrderStatus('pending', 'PENDING'), 'PENDING')
-    assert.equal(mapShopifyOrderStatus('pending', 'CONFIRMED'), 'CONFIRMED')
-    assert.equal(mapShopifyOrderStatus('authorized', 'CONFIRMED'), 'CONFIRMED')
-    assert.equal(mapShopifyOrderStatus('unknown', 'CONFIRMED'), 'CONFIRMED')
-    assert.equal(mapShopifyOrderStatus('partially_paid'), 'PENDING')
+  it('every other order waits for the answer of the customer', () => {
+    for (const status of ['pending', 'authorized', 'unknown', 'partially_paid']) {
+      assert.equal(mapShopifyOrderStatus(status), 'PENDING', status)
+    }
   })
 })
 

@@ -176,7 +176,7 @@ export async function getStoreSettings(
   try {
     const storeConn = await prisma.storeConnection.findFirst({
       where: { merchantId, source: "SHOPIFY" },
-      include: { shopifyConnection: { select: { currency: true, defaultOrderStatus: true } } },
+      include: { shopifyConnection: { select: { currency: true } } },
     });
     if (!storeConn?.shopifyConnection) {
       res.status(404).json({ error: "No Shopify connection" });
@@ -194,17 +194,9 @@ export async function updateStoreSettings(
   res: Response,
 ): Promise<void> {
   const merchantId = req.merchant!.merchantId;
-  const { currency, defaultOrderStatus } = req.body;
+  const { currency } = req.body;
   if (currency !== undefined && !/^[A-Z]{3}$/.test(String(currency))) {
     res.status(400).json({ error: "Invalid currency" });
-    return;
-  }
-  if (
-    defaultOrderStatus !== undefined &&
-    defaultOrderStatus !== "PENDING" &&
-    defaultOrderStatus !== "CONFIRMED"
-  ) {
-    res.status(400).json({ error: "Invalid default order status" });
     return;
   }
   try {
@@ -216,7 +208,7 @@ export async function updateStoreSettings(
       return;
     }
     const connection = await StoreConnectionFactory.create(storeConn.id);
-    await connection.updateSettings({ currency, defaultOrderStatus });
+    await connection.updateSettings({ currency });
     res.json({ success: true });
   } catch (err) {
     console.error("Error updating store settings:", err);
@@ -280,16 +272,14 @@ export async function callBack(req: Request, res: Response): Promise<void> {
         console.error("[Shopify] Webhook registration failed:", err),
       );
 
-    // Run syncs in the background
+    // Run syncs in the background. Products first, or every order would have an unknown product.
     connection
       .syncProducts()
       .catch((err) =>
         console.error("[Shopify] Background product sync failed:", err),
-      );
-
-    connection
-      .syncOrders()
-      .then((result) => {
+      )
+      .then(() => connection.syncOrders())
+      .then(() => {
         console.log("[Shopify] Background order sync completed");
       })
       .catch((err) =>

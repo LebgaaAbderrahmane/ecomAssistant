@@ -15,7 +15,7 @@ export async function getOnboardingStatus(merchantId: string): Promise<Onboardin
       where: { merchantId },
       select: { isActive: true },
     }),
-    prisma.product.count({ where: { merchantId } }),
+    prisma.product.count({ where: { merchantId, available: true } }),
   ]);
 
   return buildOnboardingStatus({

@@ -313,12 +313,15 @@ Rules the layer enforces:
 - Connect: `GET /store-connection/shopify/authenticate` starts OAuth with a random nonce. `GET .../callback` finishes it.
 - The access token is encrypted with `lib/crypto.ts`. **The key is hardcoded in that file today.**
 - Webhooks from Shopify go to `/store-connection/shopify/webhooks/orders` and `/products`. Both check the Shopify HMAC on `req.rawBody`.
-- `GET/PATCH /store-connection/shopify/store-settings` reads and saves the connection's `currency` and `defaultOrderStatus` (`PENDING` or `CONFIRMED`). The dashboard edits the default order status; it decides the status of imported Shopify orders whose financial status is neither `paid` (always `CONFIRMED`) nor `refunded`/`voided` (always `CANCELLED`). For an order the app already has, only those three change the status, so a sync never undoes the customer's answer.
+- `GET/PATCH /store-connection/shopify/store-settings` reads and saves the connection's `currency`.
+- Status of a new Shopify order: `paid` is `CONFIRMED`, `refunded`/`voided` is `CANCELLED`, and every other one is `PENDING`, so the customer is always asked. For an order the app already has, only those three change the status, so a sync never undoes the customer's answer.
 - Products keep the store's own currency (read from `shop.json` at each product sync). The merchant gets a notification when it is not DZD. The price is still the first option's price. What is kept from a Shopify product or order is in `connections/shopifyMapping.ts`.
 - Phone: the customer profile, then the delivery address, the order and the billing address. A local number gets `+213`. With no phone anywhere the order is saved and the merchant gets a notification.
 - All calls go through `shopifyHttp()`: its errors hold no request, so a log never shows the app secret or a token. A token is refreshed 5 minutes before it ends, and calls at the same time share one refresh. When Shopify refuses the login, `StoreConnection.isActive` becomes false, the dashboard shows the store as not connected and the merchant gets a notification. Order webhooks still work.
 - On a new order, `ShopifyConnection.upsertOrders` saves the order. The controller then calls `sendOrderNotification`, which creates or updates the conversation and sends a confirmation message. It also emits `order.created`.
-- Catalog sync: `sync-all` and `sync-orders`.
+- An order that enters by sync gets the same message when it is `PENDING`, less than 24 hours old in Shopify, and not cancelled or shipped there. It is saved with `notifyPending`, then `sendMissedOrderNotifications` sends it. The sync or the webhook saves the order, never both, so the message goes out once.
+- An order whose product is not in the catalog is saved with a new `Product` that is not for sale (`available: false`). The merchant gets one notification for each such product, but not for orders older than 24 hours. A later product sync fills the product in.
+- Catalog sync: `sync-all` and `sync-orders`. Both also run when the store connects, products first.
 
 ### 4.10.1 Inbox
 

@@ -209,7 +209,7 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
       'x-shopify-hmac-sha256': hmac, 'x-shopify-shop-domain': shopDomain,
     });
     assert.equal(res.status, 200);
-    return prisma.order.findFirstOrThrow({ where: { merchantId, platformOrderId: id }, include: { customer: true } });
+    return prisma.order.findFirstOrThrow({ where: { merchantId, platformOrderId: body.id }, include: { customer: true } });
   };
 
   it('website order with the phone in the delivery address only: the customer is asked', async () => {
@@ -254,6 +254,125 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
 
     await until(() => sent.length > 0);
     assert.equal(sent.length, 1);
+    assert.match(sent[0], /Confirmez-vous/);
+  });
+
+  const HOUR = 60 * 60 * 1000;
+  const shopifyOrder = (order: object) => ({
+    id: randomUUID(), created_at: new Date().toISOString(), financial_status: 'pending', total_price: '12000',
+    customer: { first_name: 'Ali', phone: '0550112233' }, line_items: [{ product_id: null, title: 'Nike', quantity: 1 }], ...order,
+  });
+
+  const syncOrders = async (orders: object[]) => {
+    const { merchantId } = shop;
+    const { encryptToken } = await import('../lib/crypto');
+    const { ShopifyConnection } = await import('../connections/ShopifyConnection');
+    const store = (await load.prisma.storeConnection.findFirst({ where: { merchantId } })) ??
+      (await load.prisma.storeConnection.create({
+        data: {
+          merchantId, source: 'SHOPIFY', storeName: 's', storeUrl: 's',
+          shopifyConnection: { create: { shopDomain: `${merchantId}.myshopify.com`, accessToken: encryptToken('x') } },
+        },
+      }));
+    const connection = Object.assign(new ShopifyConnection(merchantId, store.id, 's') as any, {
+      http: { get: async () => ({ data: { orders }, headers: {} }) },
+    });
+    await connection.syncOrders();
+  };
+
+  it('order that enters by sync: the customer is asked once, also when the webhook comes after', async () => {
+    const order = shopifyOrder({});
+    await syncOrders([order]);
+    await until(() => sent.length === 1);
+    assert.match(sent[0], /Confirmez-vous/);
+
+    await websiteOrder(order);
+    await syncOrders([order]);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(sent.length, 1);
+  });
+
+  it('sync and webhook at the same moment: one order, one question', async () => {
+    await syncOrders([]);
+    const order = shopifyOrder({});
+    await Promise.all([syncOrders([order]), websiteOrder(order)]);
+
+    await until(() => sent.length > 0);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(sent.length, 1);
+  });
+
+  it('sync sends nothing for an old, paid, cancelled or shipped order', async () => {
+    await syncOrders([
+      shopifyOrder({ created_at: new Date(Date.now() - 25 * HOUR).toISOString() }),
+      shopifyOrder({ financial_status: 'paid' }),
+      shopifyOrder({ cancelled_at: new Date().toISOString() }),
+      shopifyOrder({ fulfillment_status: 'fulfilled' }),
+    ]);
+
+    const orders = await load.prisma.order.findMany({ where: { merchantId: shop.merchantId, id: { not: shop.order.id } } });
+    assert.deepEqual(orders.map((o) => o.notifyPending), [false, false, false, false]);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual(sent, []);
+  });
+
+  it('sync asks only for its own new orders: not for one that already failed, nor one cancelled in the meantime', async () => {
+    const { prisma } = load;
+    const { merchantId } = shop;
+    // WhatsApp may have sent this one and still answered with an error.
+    await prisma.order.update({ where: { id: shop.order.id }, data: { notifyPending: true } });
+    const [first, second] = [shopifyOrder({}), shopifyOrder({ phone: '0550112234', customer: null })];
+    await syncOrders([first, second]);
+    await until(() => sent.length === 1);
+    await prisma.order.updateMany({ where: { merchantId, platformOrderId: second.id }, data: { status: 'CANCELLED' } });
+
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0].includes(first.id));
+  });
+
+  it('the merchant notification fails: the customer is still asked', async (t) => {
+    const { notificationService } = await import('../modules/whatsapp/notification.service');
+    t.mock.method(notificationService, 'createNotification', async () => assert.fail('no database'));
+    await websiteOrder(shopifyOrder({ line_items: [{ product_id: 988, title: 'Red bag', quantity: 1, price: '1' }] }));
+    await until(() => sent.length === 1);
+  });
+
+  it('order with a product the app does not know: it is kept, the merchant is told, the customer is asked', async () => {
+    const { prisma } = load;
+    const { merchantId } = shop;
+    const bag = { product_id: 987, title: 'Blue bag', quantity: 2, price: '6000.00' };
+    const order = await websiteOrder(shopifyOrder({ line_items: [bag] }));
+    const again = await websiteOrder(shopifyOrder({ line_items: [bag] }));
+    const custom = await websiteOrder(shopifyOrder({ line_items: [{ ...bag, product_id: null, title: 'Gift card' }] }));
+
+    assert.deepEqual([order.productName, order.quantity, order.status], ['Blue bag', 2, 'PENDING']);
+    assert.equal(again.productId, order.productId);
+    assert.notEqual(custom.productId, order.productId);
+    const product = await prisma.product.findUniqueOrThrow({ where: { id: order.productId } });
+    assert.deepEqual([product.platformProductId, product.price, product.available], ['987', 6000, false]);
+    // Once for each product, not for each order.
+    assert.equal(await prisma.notification.count({ where: { merchantId, type: 'order_unknown_product' } }), 2);
+    await until(() => sent.length === 3);
+  });
+
+  it('old synced order with an unknown product: it is kept, with no notification', async () => {
+    const { prisma } = load;
+    const { merchantId } = shop;
+    await syncOrders([shopifyOrder({ created_at: new Date(Date.now() - 25 * HOUR).toISOString(), line_items: [{ product_id: 5, title: 'Old bag', quantity: 1, price: '1' }] })]);
+
+    assert.equal(await prisma.order.count({ where: { merchantId, productName: 'Old bag' } }), 1);
+    assert.equal(await prisma.notification.count({ where: { merchantId, type: 'order_unknown_product' } }), 0);
+  });
+
+  it('a shop that had "Confirmed" as default status: an unpaid order still asks the customer', async () => {
+    await syncOrders([]);
+    await load.prisma.shopifyConnection.updateMany({
+      where: { storeConnection: { merchantId: shop.merchantId } }, data: { defaultOrderStatus: 'CONFIRMED' },
+    });
+
+    assert.equal((await websiteOrder(shopifyOrder({}))).status, 'PENDING');
+    await until(() => sent.length === 1);
     assert.match(sent[0], /Confirmez-vous/);
   });
 

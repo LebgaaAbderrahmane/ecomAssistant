@@ -7,13 +7,19 @@ const DECIDED: Record<string, OrderStatus> = {
   voided: "CANCELLED",
 };
 
-export function mapShopifyOrderStatus(
-  financialStatus: string,
-  defaultOrderStatus?: string | null,
-): OrderStatus {
-  const fallback: OrderStatus = defaultOrderStatus === "CONFIRMED" ? "CONFIRMED" : "PENDING";
-  return DECIDED[financialStatus] ?? fallback;
+/** An unpaid order always waits for the customer's answer. */
+export function mapShopifyOrderStatus(financialStatus: string): OrderStatus {
+  return DECIDED[financialStatus] ?? "PENDING";
 }
+
+const RECENT_MS = 24 * 60 * 60 * 1000;
+
+export const isRecentOrder = (o: { created_at?: string }): boolean =>
+  Date.now() - Date.parse(o.created_at ?? "") < RECENT_MS;
+
+/** A sync brings the whole history. Only a new order that the shop has not closed may still ask the customer. */
+export const syncMayAsk = (o: { created_at?: string; cancelled_at?: string | null; fulfillment_status?: string | null }): boolean =>
+  isRecentOrder(o) && !o.cancelled_at && !o.fulfillment_status;
 
 /** For an order the app knows. Null: keep the status, the customer or the merchant decided it here. */
 export function nextShopifyStatus(current: OrderStatus, financialStatus: string): OrderStatus | null {

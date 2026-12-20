@@ -93,8 +93,8 @@ export abstract class AbstractStoreConnection {
     status: string,
   ): Promise<void>;
 
-  /** Returns only the new orders. */
-  abstract upsertOrders(orders: any[]): Promise<SavedOrder[]>;
+  /** Returns only the new orders. fromSync: the ones that still wait for an answer are marked notifyPending. */
+  abstract upsertOrders(orders: any[], fromSync?: boolean): Promise<SavedOrder[]>;
 
   // ─────────────────────────────────────────────
   // Shop info & settings
@@ -106,9 +106,8 @@ export abstract class AbstractStoreConnection {
   /** List registered webhooks on the platform */
   abstract listWebhooks(): Promise<unknown[]>;
 
-  /** Update connection-level settings (currency, default order status, …) */
+  /** Update connection-level settings (currency, …) */
   abstract updateSettings(settings: {
     currency?: string;
-    defaultOrderStatus?: string;
   }): Promise<void>;
 }

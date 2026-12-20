@@ -908,16 +908,17 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
 // Not a burst: WhatsApp can block a number that sends many messages at once.
 const MISSED_ORDER_PAUSE_MS = 3000;
 
-/** Website orders that came while WhatsApp was off. */
-export async function sendMissedOrderNotifications(merchantId: string): Promise<void> {
+/** Website orders that came while WhatsApp was off. orderIds: only these, for the new orders of a sync. */
+export async function sendMissedOrderNotifications(merchantId: string, orderIds?: string[]): Promise<void> {
+  const waiting: Prisma.OrderWhereInput = { notifyPending: true, status: { in: ["PENDING", "CONFIRMED"] } };
   const missed = await prisma.order.findMany({
-    where: { merchantId, notifyPending: true, status: { in: ["PENDING", "CONFIRMED"] } },
+    where: { merchantId, id: { in: orderIds }, ...waiting },
     orderBy: { createdAt: "asc" },
     select: { id: true },
   });
   for (const { id } of missed) {
-    // Claimed first, so two "connected" events never send the same order twice.
-    const { count } = await prisma.order.updateMany({ where: { id, notifyPending: true }, data: { notifyPending: false } });
+    // Claimed first, so two "connected" events never send the same order twice. It may be cancelled by now.
+    const { count } = await prisma.order.updateMany({ where: { id, ...waiting }, data: { notifyPending: false } });
     if (count === 0) continue;
     try {
       await sendOrderNotification({ id });
