@@ -316,6 +316,28 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     assert.deepEqual(sent, []);
   });
 
+  it('sync asks only for its own new orders: not for one that already failed, nor one cancelled in the meantime', async () => {
+    const { prisma } = load;
+    const { merchantId } = shop;
+    // WhatsApp may have sent this one and still answered with an error.
+    await prisma.order.update({ where: { id: shop.order.id }, data: { notifyPending: true } });
+    const [first, second] = [shopifyOrder({}), shopifyOrder({ phone: '0550112234', customer: null })];
+    await syncOrders([first, second]);
+    await until(() => sent.length === 1);
+    await prisma.order.updateMany({ where: { merchantId, platformOrderId: second.id }, data: { status: 'CANCELLED' } });
+
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0].includes(first.id));
+  });
+
+  it('the merchant notification fails: the customer is still asked', async (t) => {
+    const { notificationService } = await import('../modules/whatsapp/notification.service');
+    t.mock.method(notificationService, 'createNotification', async () => assert.fail('no database'));
+    await websiteOrder(shopifyOrder({ line_items: [{ product_id: 988, title: 'Red bag', quantity: 1, price: '1' }] }));
+    await until(() => sent.length === 1);
+  });
+
   it('order with a product the app does not know: it is kept, the merchant is told, the customer is asked', async () => {
     const { prisma } = load;
     const { merchantId } = shop;

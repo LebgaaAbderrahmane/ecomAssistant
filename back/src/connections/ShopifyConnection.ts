@@ -226,18 +226,20 @@ export class ShopifyConnection extends AbstractStoreConnection {
       `https://${this.shopDomain}/admin/api/${API_VERSION}/orders.json?limit=250&status=any`;
 
     let totalCount = 0;
+    const newOrderIds: string[] = [];
     try {
       while (url) {
         const { data, headers: resHeaders } = await this.http.get(url, { headers });
         const orders = data.orders || [];
         totalCount += orders.length;
         console.log(`[Shopify] Fetched ${orders.length} orders from Shopify`);
-        await this.upsertOrders(orders, true);
+        const saved = await this.upsertOrders(orders, true);
+        newOrderIds.push(...saved.map(({ id }) => id));
         url = this.extractNextPageUrl(resHeaders["link"]);
       }
     } finally {
       // Not awaited: there is a pause between two messages. Also after a failed page, for the orders already saved.
-      sendMissedOrderNotifications(this.merchantId).catch((err) => {
+      sendMissedOrderNotifications(this.merchantId, newOrderIds).catch((err) => {
         console.error("[Shopify] Failed to send the messages of the synced orders:", err);
       });
     }
@@ -476,7 +478,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
           "Commande avec un produit inconnu",
           `La commande #${o.id} contient "${firstItem.title}", un produit absent de votre catalogue. La commande est enregistrée.`,
           "/dashboard/orders",
-        );
+        ).catch((err) => console.error(`[Shopify] Unknown product of order ${o.id}, the merchant was not told:`, err));
       }
 
       saved.push({ id: created.id, merchantId: created.merchantId });
