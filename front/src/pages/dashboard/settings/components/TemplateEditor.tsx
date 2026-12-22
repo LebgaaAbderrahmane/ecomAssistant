@@ -4,7 +4,7 @@ import { Button, Card, SegmentedControl, Textarea } from '../../../../components
 
 const VARIABLES = [
   { key: 'clientName', token: '{clientName}', labelKey: 'agent.placeholderClientName', sample: 'Ahmed Benali' },
-  { key: 'productName', token: '{productName}', labelKey: 'agent.placeholderProductName', sample: 'T-shirt Premium' },
+  { key: 'productName', token: '{productName}', labelKey: 'agent.placeholderProductName', sample: 'T-shirt M x1, Shoes 42 x1' },
   { key: 'totalAmount', token: '{totalAmount}', labelKey: 'agent.placeholderTotalAmount', sample: '4,500' },
   { key: 'wilaya', token: '{wilaya}', labelKey: 'agent.placeholderWilaya', sample: 'Alger' },
   { key: 'orderId', token: '{orderId}', labelKey: 'agent.placeholderOrderId', sample: 'ORD-1234' },
@@ -82,12 +82,24 @@ export function TemplateEditor({
               variant="secondary"
               size="sm"
               className="h-7 px-2 text-xs"
+              title={
+                variable.key === 'productName'
+                  ? t('agent.placeholderProductNameHint', {
+                      label: t('agent.placeholderProductName'),
+                    })
+                  : undefined
+              }
               onClick={() => insertVariable(variable.token)}
             >
               {t(variable.labelKey)}
             </Button>
           ))}
         </div>
+        <p className="mt-2 text-xs text-ink-faint">
+          {t('agent.placeholderProductNameHint', {
+            label: t('agent.placeholderProductName'),
+          })}
+        </p>
       </div>
 
       <Textarea

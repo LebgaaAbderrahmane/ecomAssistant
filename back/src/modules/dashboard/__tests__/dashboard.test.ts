@@ -269,7 +269,10 @@ describe('buildDashboardSummary', () => {
     assert.equal(summary.recentOrders.length, 1);
     assert.equal(summary.recentOrders[0].customerName, 'Karim');
     assert.equal(summary.recentOrders[0].customerPhone, '+213555000222');
-    assert.equal(summary.recentOrders[0].productName, 'Casque Bluetooth');
+    assert.equal('productName' in summary.recentOrders[0], false);
+    assert.equal('quantity' in summary.recentOrders[0], false);
+    assert.equal(summary.recentOrders[0].items.length, 1);
+    assert.equal(summary.recentOrders[0].items[0].productName, 'Casque Bluetooth');
 
     assert.equal(summary.charts.orderTrend.length, 14);
     const todayPoint = summary.charts.orderTrend[13];

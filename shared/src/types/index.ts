@@ -93,8 +93,6 @@ export interface Order {
   commune: string | null
   address: string
   items: OrderItem[]
-  productName: string
-  quantity: number
   totalAmount: number
   deliveryCost: number
   status: OrderStatus

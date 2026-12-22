@@ -22,6 +22,7 @@ import {
   Skeleton,
   StatusBadge,
 } from '../primitives/index.js'
+import { OrderLinesList } from './OrderLines.js'
 
 function formatWhatsAppUrl(phone: string): string {
   const clean = phone.replace(/[^0-9]/g, '')
@@ -181,21 +182,36 @@ export function OrderDrawer({
 
             <section className="space-y-2">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-faint">
+                {t('drawer.items')}
+              </h3>
+              <div className="rounded-card border border-line px-3">
+                <OrderLinesList
+                  items={order.items}
+                  currency={order.currency}
+                  language={i18n.language}
+                />
+                <dl className="divide-y divide-line-light border-t border-line">
+                  <DetailRow label={t('drawer.deliveryCost')}>
+                    <span className="font-mono tabular-nums">
+                      {formatCurrency(order.deliveryCost, i18n.language, order.currency)}
+                    </span>
+                  </DetailRow>
+                  <DetailRow label={t('drawer.total')}>
+                    <span className="font-mono font-semibold tabular-nums">
+                      {formatCurrency(order.totalAmount, i18n.language, order.currency)}
+                    </span>
+                  </DetailRow>
+                </dl>
+              </div>
+            </section>
+
+            <Divider />
+
+            <section className="space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-faint">
                 {t('drawer.summary')}
               </h3>
               <dl className="divide-y divide-line-light rounded-card border border-line px-3">
-                <DetailRow label={t('drawer.product')}>{order.productName}</DetailRow>
-                <DetailRow label={t('drawer.quantity')}>
-                  <span className="tabular">{order.quantity}</span>
-                </DetailRow>
-                <DetailRow label={t('drawer.total')}>
-                  <span className="font-semibold tabular">
-                    {formatCurrency(order.totalAmount, i18n.language, order.currency)}
-                  </span>
-                </DetailRow>
-                <DetailRow label={t('drawer.deliveryCost')}>
-                  <span className="tabular">{formatCurrency(order.deliveryCost, i18n.language, order.currency)}</span>
-                </DetailRow>
                 <DetailRow label={t('agent.label')}>
                   {paused ? t('agent.paused') : t('agent.active')}
                 </DetailRow>

@@ -4,14 +4,17 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Loader2, Package, Search, ShoppingCart, Users } from 'lucide-react'
 import { api } from '../../lib/api.js'
+import type { OrderLine } from '../../api/types.js'
 import { cn } from '../../lib/cn.js'
 import { Dialog, DialogContent } from '../primitives/index.js'
 import { formatCurrency } from '../../lib/format.js'
+import { OrderLinesSummary } from '../orders/OrderLines.js'
 
 interface ResultRow {
   id: string
   label: string
   sub?: string
+  items?: OrderLine[]
   price?: number
   currency?: string
 }
@@ -57,7 +60,7 @@ export function CommandPalette({
     queryFn: async () => {
       const term = encodeURIComponent(debounced)
       const [orders, customers, products] = await Promise.all([
-        api.get<{ data: Array<{ id: string; customerName?: string; customer?: { name?: string | null; phone?: string }; productName?: string; platformOrderId?: string }> }>(`/orders?search=${term}&limit=5`).catch(() => ({ data: [] })),
+        api.get<{ data: Array<{ id: string; customerName?: string; customer?: { name?: string | null; phone?: string }; items?: OrderLine[]; platformOrderId?: string }> }>(`/orders?search=${term}&limit=5`).catch(() => ({ data: [] })),
         api.get<{ data: Array<{ id: string; name?: string | null; phone?: string }> }>(`/customers?search=${term}&limit=5`).catch(() => ({ data: [] })),
         api.get<{ data: Array<{ id: string; name?: string; price?: number; currency?: string }> }>(`/products?search=${term}&limit=5`).catch(() => ({ data: [] })),
       ])
@@ -68,7 +71,7 @@ export function CommandPalette({
           rows: (orders.data ?? []).map((order) => ({
             id: order.id,
             label: order.customerName || order.customer?.name || order.platformOrderId || order.id,
-            sub: order.productName,
+            items: order.items ?? [],
           })),
         },
         {
@@ -167,7 +170,13 @@ export function CommandPalette({
                         >
                           <Icon className="size-4 shrink-0 text-ink-muted" aria-hidden />
                           <span className="min-w-0 flex-1 truncate text-ink">{row.label}</span>
-                          {(row.price !== undefined || row.sub) && (
+                          {row.items ? (
+                            <OrderLinesSummary
+                              items={row.items}
+                              language={i18n.language}
+                              className="max-w-[45%] shrink-0 text-xs text-ink-faint"
+                            />
+                          ) : (row.price !== undefined || row.sub) && (
                             <span className="truncate text-xs text-ink-faint">
                               {row.price !== undefined ? formatCurrency(row.price, i18n.language, row.currency) : row.sub}
                             </span>

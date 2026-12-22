@@ -109,9 +109,12 @@ describe('GET /orders/:id', () => {
     assert.ok(order);
     assert.equal(order.customerName, 'Amina');
     assert.equal(order.customerPhone, '+213555000111');
-    assert.equal(order.productName, 'Montre connectée');
-    assert.equal(order.quantity, 1);
+    assert.equal('productName' in order, false);
+    assert.equal('quantity' in order, false);
     assert.equal(order.items.length, 1);
+    assert.equal(order.items[0].productName, 'Montre connectée');
+    assert.equal(order.items[0].quantity, 1);
+    assert.equal(order.items[0].unitPrice, 12400);
     assert.deepEqual(order.customer, { id: 'cus-1', name: 'Amina', phone: '+213555000111' });
     assert.deepEqual(order.conversation, { takenOverByHuman: true });
     assert.equal(order.trackingNumber, 'TRK-123');

@@ -1,5 +1,4 @@
 import type { Conversation, Customer, Message, Order, OrderItem, Prisma } from '@prisma/client'
-import { orderSummaryName, totalOrderQuantity } from '../orders/orderItems'
 
 export type InboxFilter = 'all' | 'needs_human' | 'escalated' | 'mine'
 
@@ -120,10 +119,9 @@ export function serializeContextOrder(order: Order & { items: OrderItem[] }) {
   return {
     id: order.id,
     platformOrderId: order.platformOrderId,
-    productName: orderSummaryName(order.items),
-    quantity: totalOrderQuantity(order.items),
     items: order.items.map((item) => ({
       id: item.id,
+      orderId: item.orderId,
       productId: item.productId,
       productName: item.productName,
       variantId: item.variantId,

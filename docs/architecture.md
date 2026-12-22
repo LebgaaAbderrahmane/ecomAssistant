@@ -168,7 +168,7 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 Each module follows the same layout: `*.routes.ts` (paths and middleware), `*.controller.ts` (HTTP), `*.service.ts` (logic and Prisma).
 Lists use cursor pagination (`types/pagination.types.ts`).
 
-`GET /orders/:id` returns one order scoped to the merchant (404 when absent) in the same shape as `/orders` rows. Both use `orders/serializeOrder.ts` (`customer` `{id,name,phone}`, `conversation` `{takenOverByHuman}` or null, `items` ordered by `position`, all order fields plus `productName`/`quantity` derived from `items` and `customerName`/`customerPhone`).
+`GET /orders/:id` returns one order scoped to the merchant (404 when absent) in the same shape as `/orders` rows. Both use `orders/serializeOrder.ts` (`customer` `{id,name,phone}`, `conversation` `{takenOverByHuman}` or null, `items` ordered by `position`, all order fields plus `customerName`/`customerPhone`, with no derived `productName` or `quantity` on the order). Inbox order context (`inbox/inbox.helpers.ts::serializeContextOrder`) also exposes `items` without top-level `productName` or `quantity`.
 
 `GET /dashboard/summary` returns `DashboardSummary` for the logged-in merchant:
 - `attention`: open escalations, disconnected WhatsApp session, and `PENDING` orders marked `noAnswerAt` or older than 24 h. Items have `kind` `escalation`, `whatsapp` or `order`, sorted by severity then oldest age.
