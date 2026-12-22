@@ -14,7 +14,7 @@ import { memoryExclusionIds } from './tools/suggestionHelpers';
 //   productId ← conversation.currentProductId (getProductDetails, and
 //                                              selectProduct only when the
 //                                              caller gave neither id nor name)
-export type InjectedToolEntities = Record<string, string | number | boolean | null>;
+export type InjectedToolEntities = Record<string, unknown>;
 
 export interface ToolSourceContext {
   conversation: {

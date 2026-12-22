@@ -2,14 +2,21 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildOrderConfirmationText } from '../orderConfirmation.templates';
 
-const order = {
-  productName: 'Nike Air',
-  quantity: 1,
+const singleOrder = {
+  items: [{ productName: 'Nike Air', optionLabel: '42 / Black', quantity: 2 }],
   totalAmount: 12500,
   currency: 'DZD',
   wilaya: 'Alger',
   commune: 'Bab Ezzouar',
   clientName: 'Karim',
+};
+
+const multiOrder = {
+  ...singleOrder,
+  items: [
+    { productName: 'Shoes', optionLabel: '42 / Black', quantity: 1 },
+    { productName: 'Shirt', optionLabel: 'L', quantity: 2 },
+  ],
 };
 
 const questions = [
@@ -23,9 +30,32 @@ const questions = [
 describe('buildOrderConfirmationText', () => {
   for (const [language, question] of questions) {
     it(`ends with a yes/no COD question (${language})`, () => {
-      const lines = buildOrderConfirmationText(order, language).join('\n').split('\n');
+      const lines = buildOrderConfirmationText(singleOrder, language).join('\n').split('\n');
 
       assert.equal(lines.at(-1), question);
     });
   }
+
+  it('does not print the quantity twice for a single-line order', () => {
+    const darija = buildOrderConfirmationText(singleOrder, 'auto').join('\n');
+    assert.match(darija, /2 Nike Air 42 \/ Black\?/);
+    assert.doesNotMatch(darija, /x2/);
+
+    const fr = buildOrderConfirmationText(singleOrder, 'fr').join('\n');
+    assert.match(fr, /Produit : Nike Air 42 \/ Black\nQuantité : 2/);
+    assert.doesNotMatch(fr, /x2/);
+  });
+
+  it('lists all lines with options and omits separate quantity line for multi-line orders', () => {
+    const darija = buildOrderConfirmationText(multiOrder, 'auto').join('\n');
+    assert.match(darija, /3lina Shoes 42 \/ Black x1, Shirt L x2\?/);
+
+    const fr = buildOrderConfirmationText(multiOrder, 'fr').join('\n');
+    assert.match(fr, /Produits : Shoes 42 \/ Black x1, Shirt L x2/);
+    assert.doesNotMatch(fr, /Quantité/);
+
+    const ar = buildOrderConfirmationText(multiOrder, 'ar').join('\n');
+    assert.match(ar, /المنتجات: Shoes 42 \/ Black x1, Shirt L x2/);
+    assert.doesNotMatch(ar, /الكمية/);
+  });
 });

@@ -52,12 +52,19 @@ interface CustomerContext {
   commune: string;
 }
 
+interface OrderLineContext {
+  productId: string;
+  productName: string;
+  variantId: string;
+  optionLabel: string;
+  quantity: number;
+  unitPrice: number;
+}
+
 interface OrderContext {
   orderId: string;
   status: string;
-  productId: string;
-  productName: string;
-  quantity: number;
+  items: OrderLineContext[];
   totalAmount: number;
   deliveryCost: number;
   wilaya: string;
@@ -352,7 +359,10 @@ async function getConversationContextHandler(
     // a mismatched merchant/customer is rejected (cross-tenant safety).
     const conversation = await prisma.conversation.findUnique({
       where: { id: identity.conversationId },
-      include: { customer: true, currentOrder: true },
+      include: {
+        customer: true,
+        currentOrder: { include: { items: { orderBy: { position: 'asc' } } } },
+      },
     });
     if (!conversation) {
       finish({ code: grpc.status.NOT_FOUND, message: `Conversation "${identity.conversationId}" not found` } as grpc.ServiceError);
@@ -393,9 +403,14 @@ async function getConversationContextHandler(
         ? {
             orderId: order.id,
             status: order.status,
-            productId: order.productId,
-            productName: order.productName,
-            quantity: order.quantity,
+            items: order.items.map((item) => ({
+              productId: item.productId,
+              productName: item.productName,
+              variantId: item.variantId ?? '',
+              optionLabel: item.optionLabel,
+              quantity: item.quantity,
+              unitPrice: item.unitPrice,
+            })),
             totalAmount: order.totalAmount,
             deliveryCost: order.deliveryCost,
             wilaya: order.wilaya,

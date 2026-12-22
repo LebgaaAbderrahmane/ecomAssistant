@@ -16,6 +16,7 @@ import {
   normalizeImageCaption,
   saveInboxImage,
 } from './inbox.media'
+import { formatOrderLineName } from '../orders/orderItems'
 import {
   buildConversationWhere,
   buildCursorWhere,
@@ -121,7 +122,7 @@ export async function getConversationDetail(merchantId: string, conversationId: 
     where: { id: conversationId, merchantId },
     include: {
       customer: true,
-      currentOrder: true,
+      currentOrder: { include: { items: { orderBy: { position: 'asc' } } } },
       messages: { orderBy: { createdAt: 'asc' } },
     },
   })
@@ -132,6 +133,7 @@ export async function getConversationDetail(merchantId: string, conversationId: 
   const [recentOrders, currentProduct, unreadCount] = await Promise.all([
     prisma.order.findMany({
       where: { merchantId, customerId: conversation.customerId },
+      include: { items: { orderBy: { position: 'asc' } } },
       orderBy: { createdAt: 'desc' },
       take: 5,
     }),
@@ -148,8 +150,10 @@ export async function getConversationDetail(merchantId: string, conversationId: 
   const productsDiscussed = Array.from(
     new Set([
       ...(currentProduct ? [currentProduct.name] : []),
-      ...(conversation.currentOrder ? [conversation.currentOrder.productName] : []),
-      ...recentOrders.map((order) => order.productName),
+      ...(conversation.currentOrder
+        ? conversation.currentOrder.items.map(formatOrderLineName)
+        : []),
+      ...recentOrders.flatMap((order) => order.items.map(formatOrderLineName)),
     ]),
   )
 

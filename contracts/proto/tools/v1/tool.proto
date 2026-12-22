@@ -93,12 +93,20 @@ message CustomerContext {
   string commune = 4;
 }
 
+message OrderLine {
+  string product_id = 1;
+  string product_name = 2;
+  string variant_id = 3;
+  string option_label = 4;
+  int32 quantity = 5;
+  double unit_price = 6;
+}
+
 message OrderContext {
+  reserved 3, 4, 5;
+  reserved "product_id", "product_name", "quantity";
   string order_id = 1;
   string status = 2;
-  string product_id = 3;
-  string product_name = 4;
-  int32 quantity = 5;
   double total_amount = 6;
   double delivery_cost = 7;
   string wilaya = 8;
@@ -106,6 +114,7 @@ message OrderContext {
   string address = 10;
   string tracking_number = 11;
   string currency = 12;
+  repeated OrderLine items = 13;
 }
 
 message ProductContext {

@@ -168,7 +168,7 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 Each module follows the same layout: `*.routes.ts` (paths and middleware), `*.controller.ts` (HTTP), `*.service.ts` (logic and Prisma).
 Lists use cursor pagination (`types/pagination.types.ts`).
 
-`GET /orders/:id` returns one order scoped to the merchant (404 when absent) in the same shape as `/orders` rows. Both use `orders/serializeOrder.ts` (`customer` `{id,name,phone}`, `conversation` `{takenOverByHuman}` or null, all order fields plus `customerName`/`customerPhone`).
+`GET /orders/:id` returns one order scoped to the merchant (404 when absent) in the same shape as `/orders` rows. Both use `orders/serializeOrder.ts` (`customer` `{id,name,phone}`, `conversation` `{takenOverByHuman}` or null, `items` ordered by `position`, all order fields plus `productName`/`quantity` derived from `items` and `customerName`/`customerPhone`).
 
 `GET /dashboard/summary` returns `DashboardSummary` for the logged-in merchant:
 - `attention`: open escalations, disconnected WhatsApp session, and `PENDING` orders marked `noAnswerAt` or older than 24 h. Items have `kind` `escalation`, `whatsapp` or `order`, sorted by severity then oldest age.
@@ -230,6 +230,8 @@ erDiagram
     Customer ||--o{ Conversation : chats
     Conversation ||--o{ Message : holds
     Conversation |o--o| Order : currentOrder
+    Order ||--o{ OrderItem : holds
+    Product ||--o{ OrderItem : orderedIn
 ```
 
 | Model | Purpose |
@@ -239,7 +241,8 @@ erDiagram
 | `AgentConfig` | Per-merchant settings: language, tone, follow-up wait times (`followUpDelays`) and on/off switch (`followUpsEnabled`), templates, `isActive`. |
 | `Product` | Synced catalog item. Price, currency, stock status, category, variants, an `agentEnabled` flag (the merchant's choice) and an `available` flag (false for a draft, archived, unpublished or deleted product). The agent shows and sells a product only when both are true (`FOR_SALE`). |
 | `Customer` | A buyer. Unique on `(merchantId, phone)`. `phone` is null when a website order came with no number. Has `waJid`, `language`, `blocked`, wilaya, commune. |
-| `Order` | A COD order. Product snapshot, quantity, totals, the store's currency on that day, delivery cost, wilaya, commune, street address, status, tracking number, `noAnswerAt` (the "No answer" mark, see section 8.6), `notifyPending` (the website order message did not go out yet, see 8.2). |
+| `Order` | A COD order. Totals, the store's currency on that day, delivery cost, wilaya, commune, street address, status, tracking number, `noAnswerAt` (the "No answer" mark, see section 8.6), `notifyPending` (the website order message did not go out yet, see 8.2). Its products live in `OrderItem`. |
+| `OrderItem` | One order line (`orderId` cascade, `productId`, `productName`, `variantId`, `optionLabel`, `quantity`, `unitPrice`, `position`). Snapshot of name, option and unit price on the day of the order. On container start, `back/prisma/order-items.sql` runs idempotently before `prisma db push` to migrate legacy single-product `Order` rows without data loss. |
 | `Conversation` | One per `(merchantId, customerId)`. Holds `state`, `currentOrderId`, `currentProductId`, `takenOverByHuman`, `escalatedAt`, `escalationReason`, `lastReadMessageAt`, `memory`. |
 | `Message` | One WhatsApp message. Direction `IN` or `OUT`, sender `CUSTOMER`, `AI` or `MERCHANT`, text, media fields, `whatsappMessageId`, `deliveryStatus` (`queued`, `sent`, `failed`) and `deliveryError`. A reply of the agent that did not go out is `failed` too. |
 | `WilayaDeliveryCost` | Delivery price per wilaya per merchant. |
@@ -303,8 +306,8 @@ Rules the layer enforces:
 - Read tools change the conversation state after they succeed (search moves it to `PRODUCT_DISCOVERY`, select moves it to `PRODUCT_SELECTED`). Write tools change state inside the handler.
 - While a human owns the conversation, read tools are refused and write tools still run.
 - `escalateConversation` sets `takenOverByHuman` and `escalatedAt`, and creates a notification. Calling it twice does nothing the second time.
-- Delivery cost is found by wilaya code; the name is matched without accents or signs. It is in DZD, so it is not added to a price in another currency. If no row matches, `calculateShipping` returns "not found". `createOrder` and `ingestOrder` instead use a cost of 0 and log a warning. `createOrder` builds `platformOrderId` as `AGENT-<idempotency key>` when the agent sends a key (otherwise `FAKE-<time>`), and writes the order, the customer and the conversation in one transaction. A repeated call returns the first order.
-- Order status rules (`orderRules.ts`, one place). `confirmOrder` moves only `PENDING` to `CONFIRMED`. On a `CONFIRMED` order it succeeds and writes nothing (a repeated yes). On a `CANCELLED` order it answers `ORDER_ALREADY_CANCELLED`, and on a `SHIPPED` or `DELIVERED` one `NO_PENDING_ORDER`. `cancelOrder` cancels a `PENDING` or `CONFIRMED` order with no tracking number; a `CANCELLED` order answers `ORDER_ALREADY_CANCELLED`, any other answers `NO_PENDING_ORDER`. `modifyOrder` changes the quantity, wilaya, commune or street (`address`) of a `PENDING` or `CONFIRMED` order with no tracking number; any other order answers `NO_PENDING_ORDER`. A `CONFIRMED` order with a `trackingNumber` has a parcel, so it can no longer be cancelled or changed. The write repeats the rule in its filter, so an order that ships between the read and the write is not touched.
+- Delivery cost is found by wilaya code; the name is matched without accents or signs. It is in DZD, so it is not added to a price in another currency. If no row matches, `calculateShipping` returns "not found". `createOrder` and `ingestOrder` instead use a cost of 0 and log a warning. `createOrder` takes `items: [{productId, variantId?, quantity}]`, validates each product/variant and stock, builds `platformOrderId` as `AGENT-<idempotency key>` when the agent sends a key (otherwise `FAKE-<time>`), and writes the order, its `OrderItem` lines, the customer and the conversation in one transaction. A repeated call returns the first order.
+- Order status rules (`orderRules.ts`, one place). `confirmOrder` moves only `PENDING` to `CONFIRMED`. On a `CONFIRMED` order it succeeds and writes nothing (a repeated yes). On a `CANCELLED` order it answers `ORDER_ALREADY_CANCELLED`, and on a `SHIPPED` or `DELIVERED` one `NO_PENDING_ORDER`. `cancelOrder` cancels a `PENDING` or `CONFIRMED` order with no tracking number; a `CANCELLED` order answers `ORDER_ALREADY_CANCELLED`, any other answers `NO_PENDING_ORDER`. `modifyOrder` changes the quantity (on a one-line order), wilaya, commune or street (`address`) of a `PENDING` or `CONFIRMED` order with no tracking number; any other order answers `NO_PENDING_ORDER`. Total is recomputed with `recalculateOrderTotal` (`oldTotal + (newLinesSum - oldLinesSum) + (newDelivery - oldDelivery)`, rounded to 2 decimals) so Shopify discounts and untouched line prices stay intact. A `CONFIRMED` order with a `trackingNumber` has a parcel, so it can no longer be cancelled or changed. The write repeats the rule in its filter, so an order that ships between the read and the write is not touched.
 - `createOrder` does not queue the COD confirmation job. The agent already asked the customer in the chat, and confirms the order right after the yes. Only orders made outside the chat (`ingestOrder`) queue the job.
 
 ### 4.10 Store connections (Shopify)
@@ -318,9 +321,9 @@ Rules the layer enforces:
 - Products keep the store's own currency (read from `shop.json` at each product sync). The merchant gets a notification when it is not DZD. The price is still the first option's price. What is kept from a Shopify product or order is in `connections/shopifyMapping.ts`.
 - Phone: the customer profile, then the delivery address, the order and the billing address. A local number gets `+213`. With no phone anywhere the order is saved and the merchant gets a notification.
 - All calls go through `shopifyHttp()`: its errors hold no request, so a log never shows the app secret or a token. A token is refreshed 5 minutes before it ends, and calls at the same time share one refresh. When Shopify refuses the login, `StoreConnection.isActive` becomes false, the dashboard shows the store as not connected and the merchant gets a notification. Order webhooks still work.
-- On a new order, `ShopifyConnection.upsertOrders` saves the order. The controller then calls `sendOrderNotification`, which creates or updates the conversation and sends a confirmation message. It also emits `order.created`.
+- On a new order, `ShopifyConnection.upsertOrders` saves the order and every `line_item` as an `OrderItem` (`variantId` from `variant_id`, `optionLabel` from `variant_title` with `"Default Title"`/null mapped to `""`, `unitPrice` after `discount_allocations`, exact Shopify `total_price`). The controller then calls `sendOrderNotification`, which creates or updates the conversation and sends a confirmation message. It also emits `order.created`.
 - An order that enters by sync gets the same message when it is `PENDING`, less than 24 hours old in Shopify, and not cancelled or shipped there. It is saved with `notifyPending`, then `sendMissedOrderNotifications` sends it. The sync or the webhook saves the order, never both, so the message goes out once.
-- An order whose product is not in the catalog is saved with a new `Product` that is not for sale (`available: false`). The merchant gets one notification for each such product, but not for orders older than 24 hours. A later product sync fills the product in.
+- A line whose product is not in the catalog is saved with a new `Product` that is not for sale (`available: false`). The merchant gets at most one notification per order (for recent orders, not those older than 24 hours). A later product sync fills the product in.
 - Catalog sync: `sync-all` and `sync-orders`. Both also run when the store connects, products first.
 
 ### 4.10.1 Inbox

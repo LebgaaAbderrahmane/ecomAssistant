@@ -52,8 +52,10 @@ function zodToType(type: z.ZodTypeAny): ToolArgType {
       return 'string';
     case 'ZodBoolean':
       return 'boolean';
-    case 'ZodArray':
-      return 'string[]';
+    case 'ZodArray': {
+      const elem = unwrap((inner._def as { type: z.ZodTypeAny }).type);
+      return elem._def.typeName === 'ZodObject' ? 'object[]' : 'string[]';
+    }
     case 'ZodNumber': {
       const checks = (inner._def as { checks?: Array<{ kind: string }> }).checks ?? [];
       return checks.some((c) => c.kind === 'int') ? 'integer' : 'number';
@@ -111,7 +113,7 @@ describe('contracts package vs backend registry', () => {
 
 describe('generated tools.json matches the zod schemas', () => {
   it('every configured arg belongs to the contract type union', () => {
-    const known = new Set<string>(['string', 'integer', 'number', 'boolean', 'string[]']);
+    const known = new Set<string>(['string', 'integer', 'number', 'boolean', 'string[]', 'object[]']);
     const bad = TOOL_DESCRIPTIONS.flatMap((d) =>
       d.args.filter((a) => !known.has(a.type)).map((a) => `${d.name}.${a.name}:${a.type}`)
     );

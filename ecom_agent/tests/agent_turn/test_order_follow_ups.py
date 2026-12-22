@@ -268,7 +268,8 @@ def test_a_cart_change_and_a_product_question_in_one_message_show_both(make_deps
 # The unit price
 
 def test_the_unit_price_of_a_website_order_has_two_decimals(make_deps, shop, store):
-    shop.orders["o1"].update(status="CONFIRMED", quantity=3, totalAmount=10000, deliveryCost=600)
+    shop.orders["o1"]["status"] = "CONFIRMED"
+    shop.orders["o1"]["items"][0].update(quantity=3, unitPrice=3133.3333)
     run_turn(handback(), make_deps(understands(), phrases("...")))
 
     assert store.load("c1").order.cart[0].product.price == Decimal("3133.33")

@@ -439,13 +439,23 @@ async function checkToolServiceMatrix(): Promise<boolean> {
         platformOrderId: 'grpc-check-1',
         wilaya: 'Alger',
         commune: 'Alger Centre',
-        productId: product.id,
-        productName: 'GrpcCheckCamouflage',
-        quantity: 1,
         totalAmount: 2100,
         deliveryCost: 600,
         status: 'SHIPPED',
         trackingNumber: 'TRK-GRPC-1',
+        items: {
+          create: [
+            {
+              productId: product.id,
+              productName: 'GrpcCheckCamouflage',
+              variantId: null,
+              optionLabel: '',
+              quantity: 1,
+              unitPrice: 1500,
+              position: 0,
+            },
+          ],
+        },
       },
     });
     ids.orderId = order.id;
@@ -484,13 +494,13 @@ async function checkToolServiceMatrix(): Promise<boolean> {
     }
 
     // ─── Order lifecycle (TASK 13) ────────────────────────────────────
-    // createOrder: explicit productId + quantity + wilaya + commune.
+    // createOrder: explicit items + wilaya + commune.
     {
       const r = await toolCall<any>(
         client,
         authExec(
           'createOrder',
-          JSON.stringify({ productId: ids.productId, quantity: 2, wilaya: 'Alger', commune: 'Bab Ezzouar' }),
+          JSON.stringify({ items: [{ productId: ids.productId, quantity: 2 }], wilaya: 'Alger', commune: 'Bab Ezzouar' }),
           identity,
         ),
         8000,
@@ -554,7 +564,7 @@ async function checkToolServiceMatrix(): Promise<boolean> {
         client,
         authExec(
           'createOrder',
-          JSON.stringify({ productId: ids.productId, quantity: 1, wilaya: 'Alger', commune: 'Bab Ezzouar' }),
+          JSON.stringify({ items: [{ productId: ids.productId, quantity: 1 }], wilaya: 'Alger', commune: 'Bab Ezzouar' }),
           identity,
         ),
         8000,
@@ -585,7 +595,7 @@ async function checkToolServiceMatrix(): Promise<boolean> {
         client,
         authExec(
           'createOrder',
-          JSON.stringify({ productId: ids.productId, quantity: 1, wilaya: 'Alger', commune: 'Bab Ezzouar' }),
+          JSON.stringify({ items: [{ productId: ids.productId, quantity: 1 }], wilaya: 'Alger', commune: 'Bab Ezzouar' }),
           identity,
         ),
         8000,
@@ -617,7 +627,7 @@ async function checkToolServiceMatrix(): Promise<boolean> {
         client,
         authExec(
           'createOrder',
-          JSON.stringify({ productId: ids.productId, quantity: 1, wilaya: 'Alger', commune: 'Bab Ezzouar' }),
+          JSON.stringify({ items: [{ productId: ids.productId, quantity: 1 }], wilaya: 'Alger', commune: 'Bab Ezzouar' }),
           identity,
         ),
         8000,
@@ -701,7 +711,7 @@ async function checkToolServiceMatrix(): Promise<boolean> {
         client,
         authExec(
           'createOrder',
-          JSON.stringify({ productId: ids.productId, quantity: 1, wilaya: 'Alger', commune: 'Bab Ezzouar' }),
+          JSON.stringify({ items: [{ productId: ids.productId, quantity: 1 }], wilaya: 'Alger', commune: 'Bab Ezzouar' }),
           identity,
         ),
         8000,

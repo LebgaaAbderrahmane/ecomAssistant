@@ -11,12 +11,19 @@ class BackendCustomer(BaseModel):
     commune: str = ""
 
 
+class BackendOrderLine(BaseModel):
+    product_id: str = ""
+    product_name: str = ""
+    variant_id: str = ""
+    option_label: str = ""
+    quantity: int = 0
+    unit_price: float = 0
+
+
 class BackendOrder(BaseModel):
     order_id: str
     status: str = ""
-    product_id: str = ""
-    product_name: str = ""
-    quantity: int = 0
+    items: list[BackendOrderLine] = Field(default_factory=list)
     total_amount: float = 0
     delivery_cost: float = 0
     wilaya: str = ""

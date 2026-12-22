@@ -112,7 +112,7 @@ class BackTools:
     def create_order(self, draft_id: str, item: CartItem, address: DeliveryAddress, *, timeout: float) -> str:
         """A repeated draft_id returns the order made the first time."""
         args = {
-            "productId": item.product.id, "quantity": item.quantity,
+            "items": [{"productId": item.product.id, "quantity": item.quantity}],
             "wilaya": address.wilaya, "commune": address.commune, "address": address.street,
         }
         data = self._call("createOrder", args, timeout, idempotency_key=draft_id)
@@ -189,16 +189,26 @@ def _product(raw: dict) -> Product:
 
 
 def _back_order(raw: BackendOrder) -> BackOrder:
-    if raw.quantity < 1:
-        raise ToolFailed(f"the order {raw.order_id} has quantity {raw.quantity}")
-    # back keeps no unit price on the order: the total is the price times the quantity, plus delivery.
-    price = (Decimal(str(raw.total_amount)) - Decimal(str(raw.delivery_cost))) / raw.quantity
-    price = price.quantize(Decimal("0.01"))
+    if not raw.items:
+        raise ToolFailed(f"the order {raw.order_id} has no items")
+    currency = raw.currency or "DZD"
+    cart: list[CartItem] = []
+    for line in raw.items:
+        if line.quantity < 1:
+            raise ToolFailed(f"the order {raw.order_id} has quantity {line.quantity}")
+        price = Decimal(str(line.unit_price)).quantize(Decimal("0.01"))
+        cart.append(
+            CartItem(
+                product=Product(
+                    id=line.product_id, name=line.product_name, price=price, currency=currency, stock_status="",
+                ),
+                quantity=line.quantity,
+            )
+        )
     return BackOrder(
         id=raw.order_id,
         status=raw.status,
-        product=Product(id=raw.product_id, name=raw.product_name, price=price, currency=raw.currency or "DZD", stock_status=""),
-        quantity=raw.quantity,
+        cart=cart,
         delivery_address=DeliveryAddress(
             wilaya=raw.wilaya or None, commune=raw.commune or None, street=raw.address or None,
         ),

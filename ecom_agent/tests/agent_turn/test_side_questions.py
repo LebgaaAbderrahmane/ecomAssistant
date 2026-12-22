@@ -463,7 +463,7 @@ def test_yes_to_a_new_order_opens_a_new_draft_with_a_new_key(make_deps, shop, st
     say(make_deps, "wah", answer="yes")
 
     create = next(c for c in shop.calls if c["name"] == "createOrder")
-    assert create["args"]["productId"] == "p2"
+    assert create["args"]["items"] == [{"productId": "p2", "quantity": 1}]
     assert create["key"] == session.draft.id
     assert store.load("c1").order.cart[0].product.id == "p2"
 

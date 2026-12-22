@@ -354,8 +354,13 @@ def _delivery_answer(wilaya: str, cost: Decimal | None) -> Say:
 def _status_answer(order: orders.BackOrder | None) -> Say:
     if order is None:
         return Say(reply=NoOrder())
+    if len(order.cart) == 1:
+        product_name, quantity = order.cart[0].product.name, order.cart[0].quantity
+    else:
+        product_name = ", ".join(f"{i.product.name} x{i.quantity}" for i in order.cart)
+        quantity = sum(i.quantity for i in order.cart)
     return Say(reply=OrderStatusInfo(
-        status=order.status, product_name=order.product.name, quantity=order.quantity,
+        status=order.status, product_name=product_name, quantity=quantity,
         tracking_number=order.tracking_number,
     ))
 
@@ -741,7 +746,8 @@ def _after_order(session: Session, msg: Understood) -> list[Effect]:
             return _new_order(session, msg, _waiting_ops(waiting.ops, msg.cart_ops))
         # A no or a cancel only closes this question: the order stays.
         msg = msg.model_copy(update={"answer": None, "cancel": False})
-    if msg.cancel or any(_empties_order(op) for op in msg.cart_ops):
+    single_line = session.order is not None and len(session.order.cart) == 1
+    if msg.cancel or (single_line and any(_empties_order(op) for op in msg.cart_ops)):
         # One message never cancels an order: the COD "are you sure?" asks first.
         session.state = State.COD_PENDING
         session.open_question = KeepCodOrder()
@@ -776,7 +782,7 @@ def _after_order(session: Session, msg: Understood) -> list[Effect]:
 
 
 def _other_products(session: Session, msg: Understood) -> list[CartOp]:
-    ordered = session.order.cart[0] if session.order else None
+    ordered = session.order.cart if session.order else []
     return [op for op in msg.cart_ops if op.op == "add" and not _is_ordered_product(session, op, ordered)]
 
 
@@ -791,7 +797,8 @@ def _after_read(session: Session, msg: Understood, order: orders.BackOrder | Non
     if session.state == State.COD_PENDING:
         return _step(session, msg)[1]
     session.open_question = NewOrderQuestion(ops=others)
-    return [Say(reply=AskNewOrder(new_product=_product_words(session, others[0]), current_product=order.product.name))]
+    current_product = ", ".join(i.product.name for i in order.cart)
+    return [Say(reply=AskNewOrder(new_product=_product_words(session, others[0]), current_product=current_product))]
 
 
 def _new_order(session: Session, msg: Understood, ops: list[CartOp]) -> list[Effect]:
@@ -824,10 +831,16 @@ def _empties_order(op: CartOp) -> bool:
 
 
 def _new_quantity(session: Session, ops: list[CartOp]) -> tuple[int | None, Reply | None]:
-    ordered = session.order.cart[0] if session.order else None
+    if not ops:
+        return None, None
+    ordered_items = session.order.cart if session.order else []
+    if len(ordered_items) > 1:
+        # Changing quantities on a multi-line order is not supported yet.
+        return None, CannotChangeProduct()
+    ordered = ordered_items[0] if ordered_items else None
     quantity = None
     for op in ops:
-        if not _is_ordered_product(session, op, ordered):
+        if not _is_ordered_product(session, op, ordered_items):
             return None, CannotChangeProduct()
         if op.op == "set_qty" and op.quantity is not None:
             quantity = op.quantity
@@ -841,14 +854,15 @@ def _new_quantity(session: Session, ops: list[CartOp]) -> tuple[int | None, Repl
     return quantity, None
 
 
-def _is_ordered_product(session: Session, op: CartOp, ordered: CartItem | None) -> bool:
+def _is_ordered_product(session: Session, op: CartOp, ordered: list[CartItem]) -> bool:
     if op.op == "replace":
         return False
+    products = [item.product for item in ordered]
     if op.position is not None:
         target = cart.shown_at(session.shown_products, op.position)
-        return ordered is not None and target is not None and target.id == ordered.product.id
+        return target is not None and any(p.id == target.id for p in products)
     if op.product:
-        return ordered is not None and bool(cart.match_name(op.product, [ordered.product]))
+        return bool(products) and bool(cart.match_name(op.product, products))
     return True
 
 
@@ -867,7 +881,7 @@ def _new_address(session: Session, msg: Understood) -> DeliveryAddress | Say | N
 def _order_changed(session: Session, request: ModifyOrder) -> OrderChanged:
     order = session.order
     if order:
-        if request.quantity is not None:
+        if request.quantity is not None and len(order.cart) == 1:
             order.cart[0].quantity = request.quantity
         if request.delivery_address:
             order.delivery_address = request.delivery_address.model_copy()

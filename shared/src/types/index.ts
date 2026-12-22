@@ -71,6 +71,18 @@ export interface ProductVariant {
 
 // ─── Order ───────────────────────────────────────────
 
+export interface OrderItem {
+  id: string
+  orderId: string
+  productId: string
+  productName: string
+  variantId: string | null
+  optionLabel: string
+  quantity: number
+  unitPrice: number
+  position: number
+}
+
 export interface Order {
   id: string
   merchantId: string
@@ -80,7 +92,7 @@ export interface Order {
   wilaya: string
   commune: string | null
   address: string
-  productId: string
+  items: OrderItem[]
   productName: string
   quantity: number
   totalAmount: number

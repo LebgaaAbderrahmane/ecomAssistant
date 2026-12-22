@@ -146,9 +146,9 @@ context:
 | `calculateShipping` | `{"wilaya", "cost"}` |
 | `checkCommune` | `{"wilaya", "commune"}`, the official names. `UNKNOWN_COMMUNE` when no commune is sure |
 | `getOrderStatus` | `{"orderId", "status", "trackingNumber"}` |
-| `createOrder` | `{"orderId", "productName", "quantity", "price", "totalAmount", "deliveryCost", "wilaya", "commune", "address"}` |
+| `createOrder` | `{"orderId", "items", "productName", "quantity", "totalAmount", "deliveryCost", "wilaya", "commune", "address"}` — input takes `items: [{productId, variantId?, quantity}]`, `wilaya`, `commune`, optional `address` |
 | `confirmOrder` | `{"orderId", "productName", "status"}` |
-| `modifyOrder` | `{"orderId", "productName", "quantity", "wilaya", "commune", "address", "deliveryCost", "totalAmount"}` |
+| `modifyOrder` | `{"orderId", "items", "productName", "quantity", "wilaya", "commune", "address", "deliveryCost", "totalAmount"}` |
 | `cancelOrder` | `{"orderId", "productName", "status"}` |
 | `escalateConversation` | `{"escalated": true, "reason"}` or `{"escalated": false}` (already taken over) |
 
@@ -180,7 +180,7 @@ Shopify order, the confirmation template, merchant messages).
 | Field | Type | Notes |
 | --- | --- | --- |
 | `customer` | `CustomerContext` | `name`, `language`, `wilaya`, `commune`. Empty string when unknown. |
-| `current_order` | `OrderContext` | From `Conversation.currentOrderId`. Unset when there is none. |
+| `current_order` | `OrderContext` | From `Conversation.currentOrderId`. Unset when there is none. Carries `items` (`repeated OrderLine`: `product_id`, `product_name`, `variant_id`, `option_label`, `quantity`, `unit_price`), totals, delivery cost, address, status, tracking number, and currency. |
 | `current_product` | `ProductContext` | From `Conversation.currentProductId`. Unset when there is none. |
 | `messages` | `repeated ContextMessage` | The last `message_limit` messages, oldest first, with `sender` (`SENDER_CUSTOMER`, `SENDER_AI`, `SENDER_MERCHANT`), `text` and `created_at` (ISO 8601, UTC). It includes the message being processed. |
 

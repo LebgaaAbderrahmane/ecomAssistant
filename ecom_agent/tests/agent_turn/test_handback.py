@@ -21,7 +21,10 @@ def hand_back(make_deps):
 
 
 def merchant_edits(shop, **changes) -> None:
-    shop.orders[shop.current_order_id].update(changes)
+    order = shop.orders[shop.current_order_id]
+    if "quantity" in changes and order.get("items"):
+        order["items"][0]["quantity"] = changes["quantity"]
+    order.update(changes)
 
 
 def test_a_made_order_becomes_the_order_of_the_session(make_deps, shop, store):

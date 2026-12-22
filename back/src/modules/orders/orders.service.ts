@@ -44,7 +44,16 @@ export const getOrders = async (
     where.OR = [
       { customer: { name: { contains: search, mode: 'insensitive' } } },
       { customer: { phone: { contains: search } } },
-      { productName: { contains: search, mode: 'insensitive' } },
+      {
+        items: {
+          some: {
+            OR: [
+              { productName: { contains: search, mode: 'insensitive' } },
+              { optionLabel: { contains: search, mode: 'insensitive' } },
+            ],
+          },
+        },
+      },
     ];
   }
   if (dateRange) {
@@ -178,12 +187,22 @@ export const ingestOrder = async (input: FakeOrderInput) => {
         wilaya: input.wilaya,
         commune: input.commune ?? "",
         address: input.address,
-        productId: product.id,
-        productName: product.name, // snapshot at order time — product name/price can change later
-        quantity: input.quantity,
         totalAmount,
         currency: product.currency,
         deliveryCost: deliveryCostValue,
+        items: {
+          create: [
+            {
+              productId: product.id,
+              productName: product.name,
+              variantId: null,
+              optionLabel: '',
+              quantity: input.quantity,
+              unitPrice: product.price,
+              position: 0,
+            },
+          ],
+        },
       },
     });
   } catch (err: any) {
@@ -291,7 +310,16 @@ export const listOrderIds = async (
     where.OR = [
       { customer: { name: { contains: search, mode: 'insensitive' } } },
       { customer: { phone: { contains: search } } },
-      { productName: { contains: search, mode: 'insensitive' } },
+      {
+        items: {
+          some: {
+            OR: [
+              { productName: { contains: search, mode: 'insensitive' } },
+              { optionLabel: { contains: search, mode: 'insensitive' } },
+            ],
+          },
+        },
+      },
     ];
   }
   if (dateRange) {

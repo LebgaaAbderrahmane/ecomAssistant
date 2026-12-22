@@ -13,7 +13,8 @@ import { inboxEvents } from "../inbox/inboxEvents";
 import { notificationService } from "./notification.service";
 import { AuthenticatedRequest } from "../../middlwares/auth.middlware";
 import { enqueueMessageJob, enqueueOrderCreatedEvent } from "../../queues/message.queue";
-import { buildOrderMessage } from "./orderMessage";
+import { applyOrderLinePlaceholders, buildOrderMessage } from "./orderMessage";
+import { formatOrderItems, type OrderLineLike } from "../orders/orderItems";
 import { waitsForCodConfirmation } from "../orders/confirmationRules";
 import { mayMessageCustomer } from "../ai/agent.bridge";
 import { transcribeAudio } from "../ai/media/transcription.service";
@@ -841,7 +842,10 @@ const SEND_AGAIN_MS = 20_000;
 
 /** The first message of a website order. When it can't go out, it waits for WhatsApp to be connected again. */
 export async function sendOrderNotification({ id }: { id: string }): Promise<void> {
-  const order = await prisma.order.findUniqueOrThrow({ where: { id }, include: { customer: true } });
+  const order = await prisma.order.findUniqueOrThrow({
+    where: { id },
+    include: { customer: true, items: { orderBy: { position: "asc" } } },
+  });
   const { merchantId, customerId, platformOrderId } = order;
   const phone = order.customer.phone;
 
@@ -851,7 +855,7 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
       merchantId,
       "order_without_phone",
       "Commande sans numéro",
-      `La commande #${platformOrderId} (${order.productName}) n'a pas de numéro de téléphone. Le client n'a pas reçu de message.`,
+      `La commande #${platformOrderId} (${formatOrderItems(order.items)}) n'a pas de numéro de téléphone. Le client n'a pas reçu de message.`,
       "/dashboard/orders",
     );
     return;
@@ -883,7 +887,7 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
   const text = buildOrderMessage(templates.orderConfirmation, {
     clientName: order.customer.name ?? "",
     orderId: platformOrderId,
-    productName: order.productName,
+    items: order.items,
     totalAmount: order.totalAmount,
     currency: order.currency,
     wilaya: order.wilaya,
@@ -936,7 +940,7 @@ export async function sendDeliveryStatusNotification(order: {
   customerId: string;
   customerName: string;
   customerPhone: string;
-  productName: string;
+  items: readonly OrderLineLike[];
   platformOrderId: string;
   totalAmount: number;
   wilaya: string;
@@ -949,7 +953,7 @@ export async function sendDeliveryStatusNotification(order: {
     customerPhone,
     customerName,
     customerId,
-    productName,
+    items,
     platformOrderId,
     totalAmount,
     wilaya,
@@ -1019,14 +1023,16 @@ export async function sendDeliveryStatusNotification(order: {
           "Merci pour votre achat !",
         ].join("\n"));
 
-  const text = template
-    .replace(/\{clientName\}/g, customerName || "Client")
-    .replace(/\{orderId\}/g, platformOrderId)
-    .replace(/\{productName\}/g, productName)
-    .replace(/\{trackingNumber\}/g, trackingNumber)
-    .replace(/\{provider\}/g, provider)
-    .replace(/\{totalAmount\}/g, totalAmount.toLocaleString("fr-FR"))
-    .replace(/\{wilaya\}/g, wilaya);
+  const text = applyOrderLinePlaceholders(
+    template
+      .replace(/\{clientName\}/g, customerName || "Client")
+      .replace(/\{orderId\}/g, platformOrderId)
+      .replace(/\{trackingNumber\}/g, trackingNumber)
+      .replace(/\{provider\}/g, provider)
+      .replace(/\{totalAmount\}/g, totalAmount.toLocaleString("fr-FR"))
+      .replace(/\{wilaya\}/g, wilaya),
+    items,
+  );
 
   try {
     const { messageId } = await openwaService.sendText(waSession.sessionId, customerPhone, text);

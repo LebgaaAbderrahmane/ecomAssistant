@@ -15,7 +15,10 @@ def answer(shop: FakeShop, tool: str, key: str | None = None, **args) -> dict:
 
 
 def create(shop: FakeShop, key: str = "d1", product: str = "p1") -> dict:
-    return answer(shop, "createOrder", key, productId=product, quantity=2, wilaya="Oran", commune="Es Senia", address="x")
+    return answer(
+        shop, "createOrder", key, items=[{"productId": product, "quantity": 2}],
+        wilaya="Oran", commune="Es Senia", address="x",
+    )
 
 
 def test_a_shipped_order_can_no_longer_be_confirmed_or_cancelled():

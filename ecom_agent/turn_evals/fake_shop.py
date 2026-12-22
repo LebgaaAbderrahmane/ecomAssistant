@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 from grpc_gen.tools.v1 import tool_pb2
-from models.backend import BackendContext, BackendMessage, BackendOrder
+from models.backend import BackendContext, BackendMessage, BackendOrder, BackendOrderLine
 from tools.grpc import ToolCallError, get_identity
 
 _R = tool_pb2.ExecuteToolResponse
@@ -21,9 +21,24 @@ SHIPPING = {"oran": ("Oran", 600), "alger": ("Alger", 400)}
 COMMUNES = {"oran": {"bir el djir", "es senia"}, "alger": {"bab ezzouar"}}
 # A website order made by back (simulate-order), before the agent hears of it.
 WEBSITE_ORDER = {
-    "orderId": "o1", "status": "PENDING", "productId": "p1", "productName": "Nike Air Max", "quantity": 1,
-    "totalAmount": 12600, "deliveryCost": 600, "wilaya": "Oran", "commune": "Bir El Djir",
-    "address": "Cité 200 logements", "trackingNumber": None,
+    "orderId": "o1",
+    "status": "PENDING",
+    "items": [
+        {
+            "productId": "p1",
+            "productName": "Nike Air Max",
+            "variantId": "",
+            "optionLabel": "",
+            "quantity": 1,
+            "unitPrice": 12000,
+        },
+    ],
+    "totalAmount": 12600,
+    "deliveryCost": 600,
+    "wilaya": "Oran",
+    "commune": "Bir El Djir",
+    "address": "Cité 200 logements",
+    "trackingNumber": None,
 }
 
 
@@ -112,8 +127,19 @@ class FakeShop:
         if o is None:
             return BackendContext(messages=messages)
         return BackendContext(messages=messages, current_order=BackendOrder(
-            order_id=o["orderId"], status=o["status"], product_id=o["productId"], product_name=o["productName"],
-            quantity=o["quantity"], total_amount=o["totalAmount"], delivery_cost=o["deliveryCost"],
+            order_id=o["orderId"], status=o["status"],
+            items=[
+                BackendOrderLine(
+                    product_id=item["productId"],
+                    product_name=item["productName"],
+                    variant_id=item.get("variantId") or "",
+                    option_label=item.get("optionLabel") or "",
+                    quantity=item["quantity"],
+                    unit_price=item["unitPrice"],
+                )
+                for item in o["items"]
+            ],
+            total_amount=o["totalAmount"], delivery_cost=o["deliveryCost"],
             wilaya=o["wilaya"], commune=o["commune"], address=o["address"] or "",
             tracking_number=o["trackingNumber"] or "",
         ))
@@ -149,19 +175,43 @@ class FakeShop:
         made = next((o for o in self.orders.values() if key and o.get("key") == key), None)
         if made:
             return json.dumps(made, ensure_ascii=False)
-        product = next((p for p in self.products if p["id"] == entities.get("productId")), None)
-        if product is None:
-            return _refused("Product not found", _R.ERROR_CODE_NOT_FOUND)
-        if product["stockStatus"] == "OUT_OF_STOCK":
-            return _refused("Out of stock", _R.ERROR_CODE_OUT_OF_STOCK)
+        wanted = entities.get("items")
+        if not isinstance(wanted, list) or not wanted:
+            return _refused("Missing items", _R.ERROR_CODE_INVALID_ARGUMENT)
         wilaya = str(entities.get("wilaya") or "").strip().lower()
         if refused := _unknown_commune(entities):
             return refused
-        quantity = int(entities.get("quantity") or 1)
+        order_items: list[dict] = []
+        subtotal = 0.0
+        for line in wanted:
+            product = next((p for p in self.products if p["id"] == line.get("productId")), None)
+            if product is None:
+                return _refused("Product not found", _R.ERROR_CODE_NOT_FOUND)
+            if product["stockStatus"] == "OUT_OF_STOCK":
+                return _refused("Out of stock", _R.ERROR_CODE_OUT_OF_STOCK)
+            quantity = int(line.get("quantity") or 1)
+            order_items.append({
+                "productId": product["id"],
+                "productName": product["name"],
+                "variantId": line.get("variantId") or "",
+                "optionLabel": "",
+                "quantity": quantity,
+                "unitPrice": product["price"],
+            })
+            subtotal += product["price"] * quantity
         delivery = SHIPPING.get(wilaya, ("", 0))[1]
+        first = order_items[0]
+        total_qty = sum(i["quantity"] for i in order_items)
+        summary_name = first["productName"] if len(order_items) == 1 else ", ".join(
+            f'{i["productName"]} x{i["quantity"]}' for i in order_items
+        )
         order = {
-            "orderId": f"o-new{self._next_order}", "status": "PENDING", "productId": product["id"],
-            "productName": product["name"], "quantity": quantity, "totalAmount": product["price"] * quantity + delivery,
+            "orderId": f"o-new{self._next_order}", "status": "PENDING",
+            "items": order_items,
+            "productId": first["productId"],
+            "productName": summary_name,
+            "quantity": total_qty,
+            "totalAmount": round(subtotal + delivery, 2),
             "deliveryCost": delivery, "wilaya": entities.get("wilaya"), "commune": entities.get("commune"),
             "address": entities.get("address"), "trackingNumber": None, "key": key,
         }
@@ -206,8 +256,16 @@ class FakeShop:
         order = self._order(entities)
         if order is None or not _changeable(order):
             return _refused("Order can no longer change", _R.ERROR_CODE_NO_PENDING_ORDER)
+        if "quantity" in entities and len(order["items"]) != 1:
+            return _refused("Cannot change quantity on multi-line order", _R.ERROR_CODE_INVALID_ARGUMENT)
         if "commune" in entities and (refused := _unknown_commune(entities)):
             return refused
-        order.update({k: v for k, v in entities.items() if k != "orderId"})
+        if "quantity" in entities:
+            old_qty = order["items"][0]["quantity"]
+            new_qty = int(entities["quantity"])
+            order["items"][0]["quantity"] = new_qty
+            order["quantity"] = new_qty
+            order["totalAmount"] = round(order["totalAmount"] + order["items"][0]["unitPrice"] * (new_qty - old_qty), 2)
+        order.update({k: v for k, v in entities.items() if k not in ("orderId", "quantity")})
         self.done.append("changed")
         return json.dumps(order, ensure_ascii=False)

@@ -1,4 +1,10 @@
 // The first message of a website order. The front keeps the same default in Settings.tsx.
+import {
+  formatOrderItems,
+  orderSummaryName,
+  totalOrderQuantity,
+  type OrderLineLike,
+} from '../orders/orderItems';
 
 // The question comes last: the agent reads the next "yes" as a confirmation of the order.
 const DEFAULT_TEMPLATE = [
@@ -29,7 +35,7 @@ const CONFIRMED_TEMPLATE = [
 export interface OrderMessageInput {
   clientName: string;
   orderId: string;
-  productName: string;
+  items: readonly OrderLineLike[];
   totalAmount: number;
   currency: string;
   wilaya: string;
@@ -37,14 +43,27 @@ export interface OrderMessageInput {
   waitsForAnswer: boolean;
 }
 
+/**
+ * Replaces {productName} and {quantity} without printing a single line's quantity twice.
+ * When {quantity} is present, it becomes the total piece count across all lines.
+ */
+export const applyOrderLinePlaceholders = (text: string, items: readonly OrderLineLike[]): string => {
+  const hasQuantity = /\{quantity\}/.test(text);
+  const productText = hasQuantity ? orderSummaryName(items) : formatOrderItems(items);
+  return text
+    .replace(/\{productName\}/g, productText)
+    .replace(/\{quantity\}/g, String(totalOrderQuantity(items)));
+};
+
 /** The merchant's own template wins over the default one. It asks for a confirmation, so it is only for that. */
-export const buildOrderMessage = (template: string | undefined, order: OrderMessageInput): string =>
-  (order.waitsForAnswer ? template || DEFAULT_TEMPLATE : CONFIRMED_TEMPLATE)
+export const buildOrderMessage = (template: string | undefined, order: OrderMessageInput): string => {
+  const base = (order.waitsForAnswer ? template || DEFAULT_TEMPLATE : CONFIRMED_TEMPLATE)
     // The dashboard's default template has "DA" in its text.
     .replace(/\{totalAmount\} (DA|DZD|دج)/g, '{totalAmount} {currency}')
     .replace(/\{clientName\}/g, order.clientName || 'Client')
     .replace(/\{orderId\}/g, order.orderId)
-    .replace(/\{productName\}/g, order.productName)
     .replace(/\{totalAmount\}/g, order.totalAmount.toLocaleString('fr-FR'))
     .replace(/\{currency\}/g, order.currency === 'DZD' ? 'DA' : order.currency)
     .replace(/\{wilaya\}/g, order.wilaya || '-');
+  return applyOrderLinePlaceholders(base, order.items);
+};

@@ -1,4 +1,5 @@
 import prisma from '../../config/db.config';
+import { formatOrderItems, type OrderLineLike } from '../orders/orderItems';
 import { orderInclude, serializeOrder, type OrderWithRelations } from '../orders/serializeOrder';
 
 export type AttentionSeverity = 'danger' | 'warning' | 'info';
@@ -50,7 +51,7 @@ export interface EscalationAttentionRow {
 export interface PendingOrderAttentionRow {
   id: string;
   platformOrderId: string;
-  productName: string;
+  items: OrderLineLike[];
   noAnswerAt: Date | null;
   createdAt: Date;
   customer: { id: string; name: string | null; phone: string | null };
@@ -160,7 +161,10 @@ const defaultDeps: DashboardDeps = {
       select: {
         id: true,
         platformOrderId: true,
-        productName: true,
+        items: {
+          orderBy: { position: 'asc' },
+          select: { productName: true, optionLabel: true, quantity: true },
+        },
         noAnswerAt: true,
         createdAt: true,
         customer: { select: { id: true, name: true, phone: true } },
@@ -319,7 +323,7 @@ export const buildDashboardSummary = (
       title: order.noAnswerAt
         ? `Commande ${order.platformOrderId} sans réponse`
         : `Commande ${order.platformOrderId} en attente`,
-      context: `${customerLabel(order.customer)} · ${order.productName}`,
+      context: `${customerLabel(order.customer)} · ${formatOrderItems(order.items)}`,
       ...(aged !== undefined ? { ageSeconds: aged } : {}),
       href: `/dashboard/orders?order=${encodeURIComponent(order.id)}`,
     });

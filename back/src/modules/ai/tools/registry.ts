@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import type { Order, Product } from '@prisma/client';
+import type { Order, OrderItem, Product } from '@prisma/client';
 import type { ReadToolName, WriteToolName, ToolName } from '../schemas/intents.schemas';
 import prisma from '../../../config/db.config';
 import {
@@ -22,6 +22,14 @@ import { createOrderOnce } from './createOrderOnce';
 import { assertUsageLimit } from '../../billing/billing.quota';
 import { CHANGEABLE_ORDER_FILTER, judgeCancel, judgeConfirm, judgeModify } from './orderRules';
 import type { ToolErrorCode } from './errorCodes';
+import {
+  linesSubtotal,
+  orderSummaryName,
+  recalculateOrderTotal,
+  roundMoney,
+  totalOrderQuantity,
+} from '../../orders/orderItems';
+import { cleanOptionLabel, variantCanBuy, type ShopifyVariant } from '../../../connections/shopifyMapping';
 import {
   buildProductCatalog,
   fetchProductsByIds,
@@ -58,7 +66,20 @@ export type ToolResult = {
   | { success: false; error: string; errorCode: ToolErrorCode }
 );
 
-type ToolEntities = Record<string, string | number | boolean | null>;
+type ToolEntities = Record<string, unknown>;
+
+type OrderWithItems = Order & { items: OrderItem[] };
+
+const ORDER_ITEMS_INCLUDE = { items: { orderBy: { position: 'asc' as const } } };
+
+const serializeToolOrderItem = (item: OrderItem) => ({
+  productId: item.productId,
+  productName: item.productName,
+  variantId: item.variantId,
+  optionLabel: item.optionLabel,
+  quantity: item.quantity,
+  unitPrice: item.unitPrice,
+});
 
 // Facts about the call that are not tool arguments, so they stay out of the argument schemas.
 export interface ToolCallContext {
@@ -244,7 +265,7 @@ const confirmOrder: ToolHandler = async (entities) => {
     merchantId: parsedArgs.data.merchantId,
     customerId: parsedArgs.data.customerId,
   };
-  const existing = await prisma.order.findFirst({ where: mine });
+  const existing = await prisma.order.findFirst({ where: mine, include: ORDER_ITEMS_INCLUDE });
   if (!existing) {
     return { success: false, errorCode: 'NOT_FOUND', error: 'Order not found' };
   }
@@ -262,7 +283,11 @@ const confirmOrder: ToolHandler = async (entities) => {
   if (verdict === 'allowed') {
     try {
       // The status is in the filter: an order that was cancelled since the read is not confirmed.
-      order = await prisma.order.update({ where: { ...mine, status: 'PENDING' }, data: { status: 'CONFIRMED' } });
+      order = await prisma.order.update({
+        where: { ...mine, status: 'PENDING' },
+        data: { status: 'CONFIRMED' },
+        include: ORDER_ITEMS_INCLUDE,
+      });
     } catch (err: any) {
       if (err?.code === 'P2025') {
         return refusedAfterRace(mine, 'Order can no longer be confirmed');
@@ -278,7 +303,7 @@ const confirmOrder: ToolHandler = async (entities) => {
 
   return {
     success: true,
-    data: { orderId: order.id, productName: order.productName, status: order.status },
+    data: { orderId: order.id, productName: orderSummaryName(order.items), status: order.status },
   };
 };
 
@@ -295,7 +320,7 @@ const cancelOrder: ToolHandler = async (entities) => {
     customerId: parsedArgs.data.customerId,
   };
   try {
-    const existing = await prisma.order.findFirst({ where: mine });
+    const existing = await prisma.order.findFirst({ where: mine, include: ORDER_ITEMS_INCLUDE });
 
     if (!existing) {
       return { success: false, errorCode: 'NOT_FOUND', error: 'Order not found' };
@@ -315,6 +340,7 @@ const cancelOrder: ToolHandler = async (entities) => {
       data: {
         status: 'CANCELLED',
       },
+      include: ORDER_ITEMS_INCLUDE,
     });
 
     await prisma.conversation.update({
@@ -326,7 +352,7 @@ const cancelOrder: ToolHandler = async (entities) => {
       success: true,
       data: {
         orderId: order.id,
-        productName: order.productName,
+        productName: orderSummaryName(order.items),
         status: order.status,
       },
     };
@@ -490,7 +516,7 @@ const createOrder: ToolHandler = async (entities, ctx) => {
     return { success: false, errorCode: 'INVALID_ARGUMENT', error: `Missing required fields: ${missing}` };
   }
 
-  const { productId, quantity, wilaya: wilayaInput, address, merchantId, customerId, conversationId } = parsedArgs.data;
+  const { items: wantedItems, wilaya: wilayaInput, address, merchantId, customerId, conversationId } = parsedArgs.data;
   const communeInput = parsedArgs.data.commune;
 
   // With a key, the order id on the platform comes from the key: a repeated call finds the first order.
@@ -498,10 +524,12 @@ const createOrder: ToolHandler = async (entities, ctx) => {
   const idempotencyKey = ctx?.idempotencyKey;
   const platformOrderId = idempotencyKey ? `AGENT-${idempotencyKey}` : `FAKE-${Date.now()}`;
 
-  const once = await createOrderOnce<Order, ToolResult>({
+  const once = await createOrderOnce<OrderWithItems, ToolResult>({
     findExisting: async () =>
       // The customer is in the filter, so a key never gives back another customer's order.
-      idempotencyKey ? prisma.order.findFirst({ where: { merchantId, customerId, platformOrderId } }) : null,
+      idempotencyKey
+        ? prisma.order.findFirst({ where: { merchantId, customerId, platformOrderId }, include: ORDER_ITEMS_INCLUDE })
+        : null,
     create: async () => {
       try {
         await assertUsageLimit(merchantId, 'orders');
@@ -522,24 +550,78 @@ const createOrder: ToolHandler = async (entities, ctx) => {
       if (!place) return { ok: false, failure: unknownCommune(communeInput, wilayaInput) };
       const { wilaya, commune } = place;
 
-      const product = await prisma.product.findFirst({
-        where: { id: productId, merchantId, ...FOR_SALE },
+      const productIds = Array.from(new Set(wantedItems.map((line) => line.productId)));
+      const products = await prisma.product.findMany({
+        where: { id: { in: productIds }, merchantId, ...FOR_SALE },
       });
-      if (!product) {
-        return { ok: false, failure: { success: false, errorCode: 'NOT_FOUND', error: `Product not found. Choose a product first.` } };
+      const productsById = new Map(products.map((p) => [p.id, p]));
+
+      const linesToCreate: Array<{
+        productId: string;
+        productName: string;
+        variantId: string | null;
+        optionLabel: string;
+        quantity: number;
+        unitPrice: number;
+        position: number;
+      }> = [];
+
+      let currency: string | null = null;
+      for (let position = 0; position < wantedItems.length; position += 1) {
+        const wanted = wantedItems[position];
+        const product = productsById.get(wanted.productId);
+        if (!product) {
+          return { ok: false, failure: { success: false, errorCode: 'NOT_FOUND', error: `Product not found. Choose a product first.` } };
+        }
+        if (currency === null) {
+          currency = product.currency;
+        } else if (product.currency !== currency) {
+          return {
+            ok: false,
+            failure: { success: false, errorCode: 'INVALID_ARGUMENT', error: 'All items in an order must use the same currency' },
+          };
+        }
+
+        let variantId: string | null = null;
+        let optionLabel = '';
+        let unitPrice = product.price;
+
+        if (wanted.variantId) {
+          const variants = Array.isArray(product.variants) ? (product.variants as ShopifyVariant[]) : [];
+          const variant = variants.find((v) => v?.id != null && String(v.id) === wanted.variantId);
+          if (!variant) {
+            return { ok: false, failure: { success: false, errorCode: 'NOT_FOUND', error: `Option not found for product "${product.name}"` } };
+          }
+          if (!variantCanBuy(variant)) {
+            return { ok: false, failure: { success: false, errorCode: 'OUT_OF_STOCK', error: `Product "${product.name}" is out of stock` } };
+          }
+          variantId = String(variant.id);
+          optionLabel = cleanOptionLabel(variant.title);
+          unitPrice = variant.price != null ? parseFloat(variant.price) : product.price;
+        } else if (product.stockStatus === 'out_of_stock') {
+          return { ok: false, failure: { success: false, errorCode: 'OUT_OF_STOCK', error: `Product "${product.name}" is out of stock` } };
+        }
+
+        linesToCreate.push({
+          productId: product.id,
+          productName: product.name,
+          variantId,
+          optionLabel,
+          quantity: wanted.quantity,
+          unitPrice: roundMoney(unitPrice),
+          position,
+        });
       }
 
-      if (product.stockStatus === 'out_of_stock') {
-        return { ok: false, failure: { success: false, errorCode: 'OUT_OF_STOCK', error: `Product "${product.name}" is out of stock` } };
-      }
+      const orderCurrency = currency!;
 
       // Delivery is in DZD: never add it to a price in another currency.
-      const deliveryCostRow = product.currency === 'DZD' ? await findDeliveryCost(merchantId, wilaya) : null;
+      const deliveryCostRow = orderCurrency === 'DZD' ? await findDeliveryCost(merchantId, wilaya) : null;
       if (!deliveryCostRow) {
         console.warn(`[createOrder] no delivery cost configured for wilaya "${wilaya}" — defaulting to 0`);
       }
       const deliveryCostValue = deliveryCostRow?.cost ?? 0;
-      const totalAmount = product.price * quantity + deliveryCostValue;
+      const totalAmount = roundMoney(linesSubtotal(linesToCreate) + deliveryCostValue);
 
       // One transaction: a call that dies in the middle leaves no order without its conversation link.
       const order = await prisma.$transaction(async (tx) => {
@@ -551,13 +633,12 @@ const createOrder: ToolHandler = async (entities, ctx) => {
             wilaya,
             commune,
             address,
-            productId: product.id,
-            productName: product.name,
-            quantity,
             totalAmount,
-            currency: product.currency,
+            currency: orderCurrency,
             deliveryCost: deliveryCostValue,
+            items: { create: linesToCreate },
           },
+          include: ORDER_ITEMS_INCLUDE,
         });
 
         // Save delivery info to customer record for future orders
@@ -588,10 +669,9 @@ const createOrder: ToolHandler = async (entities, ctx) => {
     success: true,
     data: {
       orderId: order.id,
-      productName: order.productName,
-      quantity: order.quantity,
-      // Read from the order, so the first call and a repeat return the same data.
-      price: Math.round(((order.totalAmount - order.deliveryCost) / order.quantity) * 100) / 100,
+      items: order.items.map(serializeToolOrderItem),
+      productName: orderSummaryName(order.items),
+      quantity: totalOrderQuantity(order.items),
       totalAmount: order.totalAmount,
       deliveryCost: order.deliveryCost,
       wilaya: order.wilaya,
@@ -613,19 +693,22 @@ const modifyOrder: ToolHandler = async (entities) => {
       merchantId: parsedArgs.data.merchantId,
       customerId: parsedArgs.data.customerId,
     },
+    include: ORDER_ITEMS_INCLUDE,
   });
 
   if (!order || judgeModify(order) !== 'allowed') {
     return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'No order found that can still be changed' };
   }
 
-  const updateData: Record<string, string | number> = {};
-
-  // Handle quantity change
-  const newQuantity = parsedArgs.data.quantity ?? order.quantity;
-  if (parsedArgs.data.quantity !== undefined) {
-    updateData.quantity = newQuantity;
+  if (parsedArgs.data.quantity !== undefined && order.items.length !== 1) {
+    return {
+      success: false,
+      errorCode: 'INVALID_ARGUMENT',
+      error: 'Cannot change quantity directly on an order with multiple items',
+    };
   }
+
+  const updateData: Prisma.OrderUpdateInput = {};
 
   if (parsedArgs.data.address) {
     updateData.address = parsedArgs.data.address;
@@ -652,9 +735,25 @@ const modifyOrder: ToolHandler = async (entities) => {
     updateData.deliveryCost = deliveryCostValue;
   }
 
-  // The price the customer ordered at, not the product's price today.
-  const unitPrice = (order.totalAmount - order.deliveryCost) / order.quantity;
-  const newTotal = Math.round((unitPrice * newQuantity + deliveryCostValue) * 100) / 100;
+  const newLines = parsedArgs.data.quantity !== undefined
+    ? [{ quantity: parsedArgs.data.quantity, unitPrice: order.items[0].unitPrice }]
+    : order.items;
+  const newTotal = recalculateOrderTotal({
+    oldTotal: order.totalAmount,
+    oldLines: order.items,
+    newLines,
+    oldDeliveryCost: order.deliveryCost,
+    newDeliveryCost: deliveryCostValue,
+  });
+
+  if (parsedArgs.data.quantity !== undefined) {
+    updateData.items = {
+      update: {
+        where: { id: order.items[0].id },
+        data: { quantity: parsedArgs.data.quantity },
+      },
+    };
+  }
 
   let updatedOrder;
   try {
@@ -665,6 +764,7 @@ const modifyOrder: ToolHandler = async (entities) => {
         ...updateData,
         totalAmount: newTotal,
       },
+      include: ORDER_ITEMS_INCLUDE,
     });
   } catch (err: any) {
     if (err?.code === 'P2025') {
@@ -688,8 +788,9 @@ const modifyOrder: ToolHandler = async (entities) => {
     success: true,
     data: {
       orderId: updatedOrder.id,
-      productName: updatedOrder.productName,
-      quantity: updatedOrder.quantity,
+      items: updatedOrder.items.map(serializeToolOrderItem),
+      productName: orderSummaryName(updatedOrder.items),
+      quantity: totalOrderQuantity(updatedOrder.items),
       wilaya: updatedOrder.wilaya,
       commune: updatedOrder.commune,
       address: updatedOrder.address,

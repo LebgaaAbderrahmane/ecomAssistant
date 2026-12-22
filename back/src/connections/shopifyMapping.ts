@@ -1,15 +1,68 @@
+import { roundMoney } from '../modules/orders/orderItems';
+
 // What the app keeps from a Shopify product or order. Pure, so the rules can be tested without a database.
 
-interface ShopifyVariant {
+export interface ShopifyVariant {
+  id?: string | number;
+  title?: string | null;
   price?: string;
   inventory_management?: string | null;
   inventory_policy?: string;
   inventory_quantity?: number;
 }
 
-const canBuy = (v: ShopifyVariant): boolean =>
+export const variantCanBuy = (v: ShopifyVariant): boolean =>
   // No inventory_management: the merchant does not count the stock, so it is always for sale.
   !v.inventory_management || v.inventory_policy === 'continue' || (v.inventory_quantity ?? 0) > 0;
+
+/** Shopify names the single default variant "Default Title"; treat that as no option. */
+export const cleanOptionLabel = (raw: string | null | undefined): string => {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  return !trimmed || trimmed.toLowerCase() === 'default title' ? '' : trimmed;
+};
+
+export interface MappedShopifyOrderLine {
+  platformProductId: string | null;
+  title: string;
+  variantId: string | null;
+  optionLabel: string;
+  quantity: number;
+  unitPrice: number;
+  rawPrice: string;
+  position: number;
+}
+
+export const orderTotalFromShopify = (o: any): number =>
+  parseFloat(String(o?.current_total_price ?? o?.total_price ?? '0'));
+
+export const orderLinesFromShopify = (o: any): MappedShopifyOrderLine[] => {
+  const rawItems: any[] = Array.isArray(o?.line_items) ? o.line_items : [];
+  const mapped: MappedShopifyOrderLine[] = [];
+  for (const item of rawItems) {
+    const originalQuantity = Number(item.quantity ?? 0);
+    const quantity = Number(item.current_quantity ?? item.quantity ?? 0);
+    if (!Number.isFinite(quantity) || quantity <= 0) continue;
+    const rawPriceStr = String(item.price ?? '0');
+    const basePrice = parseFloat(rawPriceStr) || 0;
+    const allocations: any[] = Array.isArray(item.discount_allocations) ? item.discount_allocations : [];
+    const totalDiscount = allocations.reduce(
+      (sum, alloc) => sum + (parseFloat(alloc?.amount ?? alloc?.amount_set?.shop_money?.amount ?? '0') || 0),
+      0,
+    );
+    const discountedUnit = originalQuantity > 0 ? basePrice - totalDiscount / originalQuantity : basePrice;
+    mapped.push({
+      platformProductId: item.product_id != null ? String(item.product_id) : null,
+      title: String(item.title ?? ''),
+      variantId: item.variant_id != null ? String(item.variant_id) : null,
+      optionLabel: cleanOptionLabel(item.variant_title),
+      quantity,
+      unitPrice: Math.max(0, roundMoney(discountedUnit)),
+      rawPrice: rawPriceStr,
+      position: mapped.length,
+    });
+  }
+  return mapped;
+};
 
 export const productFromShopify = (p: any, currency: string) => {
   const variants: ShopifyVariant[] = p.variants ?? [];
@@ -21,7 +74,7 @@ export const productFromShopify = (p: any, currency: string) => {
     currency,
     images: (p.images ?? []).map((img: { src: string }) => img.src),
     variants: p.variants ?? [],
-    stockStatus: variants.some(canBuy) ? 'in_stock' : 'out_of_stock',
+    stockStatus: variants.some(variantCanBuy) ? 'in_stock' : 'out_of_stock',
     // Draft, archived and unpublished products are not for sale.
     available: p.status === 'active' && Boolean(p.published_at),
     category: (p.product_type || null) as string | null,

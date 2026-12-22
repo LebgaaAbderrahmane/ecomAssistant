@@ -57,6 +57,9 @@ _Avoid_: nudge, relance
 The products in a Draft, each with a quantity. The customer can add, remove, replace a product or change a quantity.
 _Avoid_: basket, items
 
+**Order line**:
+One product in an order, with its option, quantity and the unit price of that day (`OrderItem`). An order can hold many.
+
 **Summary**:
 The message that lists a full Draft and asks the customer to say yes or no. A yes creates the order.
 _Avoid_: recap

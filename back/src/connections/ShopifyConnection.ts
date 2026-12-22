@@ -4,7 +4,7 @@ import { redis } from "../config";
 import { decryptToken, encryptToken } from "../lib/crypto";
 import { mapShopifyOrderStatus, nextShopifyStatus, isRecentOrder, syncMayAsk } from "./shopifyOrderStatus";
 import { shopifyHttp, ShopifyError } from "./shopifyHttp";
-import { contactFromOrder } from "./shopifyMapping";
+import { contactFromOrder, orderLinesFromShopify, orderTotalFromShopify } from "./shopifyMapping";
 import { createUnknownProduct, upsertSingleProduct } from "../modules/products/products.service";
 import { wilayaOfCity } from "../modules/ai/tools/places";
 import { notificationService } from "../modules/whatsapp/notification.service";
@@ -408,26 +408,57 @@ export class ShopifyConnection extends AbstractStoreConnection {
         throw err;
       }
 
-      const firstItem = o.line_items[0];
-      if (!firstItem) {
+      const mappedLines = orderLinesFromShopify(o);
+      if (mappedLines.length === 0) {
         console.log(`[Shopify] Skipping order ${o.id} — no line items`);
         continue;
       }
 
-      let product = firstItem.product_id
-        ? await prisma.product.findFirst({
-            where: { merchantId: this.merchantId, platformProductId: String(firstItem.product_id) },
-          })
-        : null;
+      const unknownTitles: string[] = [];
+      const orderItems: Array<{
+        productId: string;
+        productName: string;
+        variantId: string | null;
+        optionLabel: string;
+        quantity: number;
+        unitPrice: number;
+        position: number;
+      }> = [];
+      let fallbackCurrency = "DZD";
 
-      if (!product) {
-        product = await prisma.product.findFirst({
-          where: { merchantId: this.merchantId, name: firstItem.title },
+      for (const line of mappedLines) {
+        let product = line.platformProductId
+          ? await prisma.product.findFirst({
+              where: { merchantId: this.merchantId, platformProductId: line.platformProductId },
+            })
+          : null;
+
+        if (!product) {
+          product = await prisma.product.findFirst({
+            where: { merchantId: this.merchantId, name: line.title },
+          });
+        }
+
+        if (!product) {
+          if (!unknownTitles.includes(line.title)) unknownTitles.push(line.title);
+          product = await createUnknownProduct(
+            this.merchantId,
+            { product_id: line.platformProductId ? Number(line.platformProductId) : null, title: line.title, price: line.rawPrice },
+            o.currency,
+          );
+        }
+
+        if (orderItems.length === 0) fallbackCurrency = product.currency;
+        orderItems.push({
+          productId: product.id,
+          productName: line.title,
+          variantId: line.variantId,
+          optionLabel: line.optionLabel,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          position: line.position,
         });
       }
-
-      const unknownProduct = !product;
-      product ??= await createUnknownProduct(this.merchantId, firstItem, o.currency);
 
       const contact = contactFromOrder(o);
       const { phone, name } = contact;
@@ -451,15 +482,13 @@ export class ShopifyConnection extends AbstractStoreConnection {
             wilaya: contact.wilaya || (await wilayaOfCity(contact.commune)),
             commune: contact.commune,
             address: contact.address,
-            productId: product.id,
-            productName: firstItem.title,
-            quantity: firstItem.quantity,
-            totalAmount: parseFloat(o.total_price),
-            currency: o.currency ?? product.currency,
+            totalAmount: orderTotalFromShopify(o),
+            currency: o.currency ?? fallbackCurrency,
             // Part of total_price. Kept apart, so a new quantity does not multiply it.
             deliveryCost: parseFloat(o.total_shipping_price_set?.shop_money?.amount ?? "0"),
             status,
             notifyPending: fromSync && waitsForCodConfirmation(status) && syncMayAsk(o),
+            items: { create: orderItems },
           },
         });
       } catch (err: any) {
@@ -471,12 +500,16 @@ export class ShopifyConnection extends AbstractStoreConnection {
       }
 
       // Not for the old orders of a first sync: their products may be deleted since long ago.
-      if (unknownProduct && isRecentOrder(o)) {
+      if (unknownTitles.length > 0 && isRecentOrder(o)) {
+        const message =
+          unknownTitles.length === 1
+            ? `La commande #${o.id} contient "${unknownTitles[0]}", un produit absent de votre catalogue. La commande est enregistrée.`
+            : `La commande #${o.id} contient des produits absents de votre catalogue (${unknownTitles.join(", ")}). La commande est enregistrée.`;
         await notificationService.createNotification(
           this.merchantId,
           "order_unknown_product",
           "Commande avec un produit inconnu",
-          `La commande #${o.id} contient "${firstItem.title}", un produit absent de votre catalogue. La commande est enregistrée.`,
+          message,
           "/dashboard/orders",
         ).catch((err) => console.error(`[Shopify] Unknown product of order ${o.id}, the merchant was not told:`, err));
       }

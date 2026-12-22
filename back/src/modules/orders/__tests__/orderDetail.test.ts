@@ -43,9 +43,6 @@ const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelati
   wilaya: 'Alger',
   commune: 'Bab Ezzouar',
   address: '12 rue des Tests',
-  productId: 'prod-1',
-  productName: 'Montre connectée',
-  quantity: 1,
   totalAmount: 12900,
   deliveryCost: 500,
   status: 'PENDING',
@@ -58,6 +55,19 @@ const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelati
   updatedAt: new Date('2026-12-17T10:00:00.000Z'),
   customer: { id: 'cus-1', name: 'Amina', phone: '+213555000111' },
   conversation: { takenOverByHuman: true },
+  items: [
+    {
+      id: 'item-1',
+      orderId: 'ord-1',
+      productId: 'prod-1',
+      productName: 'Montre connectée',
+      variantId: null,
+      optionLabel: '',
+      quantity: 1,
+      unitPrice: 12400,
+      position: 0,
+    },
+  ],
   ...overrides,
 });
 
@@ -99,6 +109,9 @@ describe('GET /orders/:id', () => {
     assert.ok(order);
     assert.equal(order.customerName, 'Amina');
     assert.equal(order.customerPhone, '+213555000111');
+    assert.equal(order.productName, 'Montre connectée');
+    assert.equal(order.quantity, 1);
+    assert.equal(order.items.length, 1);
     assert.deepEqual(order.customer, { id: 'cus-1', name: 'Amina', phone: '+213555000111' });
     assert.deepEqual(order.conversation, { takenOverByHuman: true });
     assert.equal(order.trackingNumber, 'TRK-123');

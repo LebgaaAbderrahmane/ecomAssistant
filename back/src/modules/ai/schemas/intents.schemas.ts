@@ -122,11 +122,16 @@ export const SuggestProductsArgsSchema = z.object({
   ...InjectedConversationId,
 });
 
-export const CreateOrderArgsSchema = z.object({
+export const OrderLineArgSchema = z.object({
   productId: z.string().min(1),
+  variantId: z.string().min(1).optional(),
+  quantity: z.number().int().positive(),
+});
+
+export const CreateOrderArgsSchema = z.object({
+  items: z.array(OrderLineArgSchema).min(1),
   wilaya: z.string().min(1),
   commune: z.string().min(1),
-  quantity: z.number().int().positive(),
   address: z.string().min(1).optional(),
   ...InjectedMerchantId,
   ...InjectedCustomerId,

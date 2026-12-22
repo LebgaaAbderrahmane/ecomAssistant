@@ -84,12 +84,11 @@ export const TOOL_META: Record<ToolName, ToolMeta> = {
   },
   createOrder: {
     description:
-      'Create a new pending order (explicit product id, delivery wilaya, commune, quantity), compute the total with delivery cost, and flag it as waiting for confirmation',
+      'Create a new pending order from a list of order lines (product id, optional variant id, quantity) with delivery wilaya and commune, compute the total with delivery cost, and flag it as waiting for confirmation',
     args: {
-      productId: { description: 'Product id to order' },
+      items: { description: 'Order lines: [{productId, variantId?, quantity}]' },
       wilaya: { description: 'Delivery wilaya' },
       commune: { description: 'Delivery commune (baladia)' },
-      quantity: { description: 'Quantity to order' },
       address: { description: 'Street, building or neighborhood for home delivery' },
     },
   },

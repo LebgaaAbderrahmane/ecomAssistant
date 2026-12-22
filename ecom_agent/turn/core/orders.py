@@ -1,7 +1,7 @@
 from pydantic import BaseModel
 
 from turn.core.session import (
-    CartItem, ConfirmCodOrder, DeliveryAddress, KeepCodOrder, PlacedOrder, Product, Session, State,
+    CartItem, ConfirmCodOrder, DeliveryAddress, KeepCodOrder, PlacedOrder, Session, State,
 )
 
 
@@ -13,9 +13,8 @@ DONE_STATUSES = ("SHIPPED", "DELIVERED", CANCELLED)
 class BackOrder(BaseModel):
     id: str
     status: str
-    # The unit price the customer was charged, so a later total is exact.
-    product: Product
-    quantity: int
+    # Each line keeps the unit price the customer was charged, so a later total is exact.
+    cart: list[CartItem]
     delivery_address: DeliveryAddress
     tracking_number: str | None = None
 
@@ -42,7 +41,7 @@ def sync(session: Session, order: BackOrder | None, *, handback: bool = False) -
             session.shown_products = []
     session.order = PlacedOrder(
         id=order.id,
-        cart=[CartItem(product=order.product, quantity=order.quantity)],
+        cart=[item.model_copy(deep=True) for item in order.cart],
         delivery_address=order.delivery_address.model_copy(),
         confirmed=not waiting,
     )
