@@ -13,6 +13,10 @@ import {
   Skeleton,
   StatusBadge,
 } from '../../../../components/primitives/index.js'
+import {
+  OrderLinesList,
+  OrderLinesSummary,
+} from '../../../../components/orders/OrderLines.js'
 
 export function ConversationContext({
   detail,
@@ -97,13 +101,34 @@ export function ConversationContext({
                 label={orderStatusLabel(context.currentOrder.status)}
               />
             </div>
-            <p className="text-sm font-medium text-ink">{context.currentOrder.productName}</p>
-            <div className="flex items-center justify-between gap-2 text-xs text-ink-muted">
-              <span>× {context.currentOrder.quantity}</span>
-              <span className="font-mono font-medium tabular text-ink">
-                {formatCurrency(context.currentOrder.totalAmount, language, context.currentOrder.currency)}
-              </span>
-            </div>
+            <OrderLinesList
+              items={context.currentOrder.items}
+              currency={context.currentOrder.currency}
+              language={language}
+              compact
+            />
+            <dl className="space-y-1 border-t border-line pt-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-ink-muted">{to('drawer.deliveryCost')}</dt>
+                <dd className="font-mono tabular-nums text-ink">
+                  {formatCurrency(
+                    context.currentOrder.deliveryCost,
+                    language,
+                    context.currentOrder.currency,
+                  )}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="font-medium text-ink">{to('drawer.total')}</dt>
+                <dd className="font-mono font-semibold tabular-nums text-ink">
+                  {formatCurrency(
+                    context.currentOrder.totalAmount,
+                    language,
+                    context.currentOrder.currency,
+                  )}
+                </dd>
+              </div>
+            </dl>
             <p className="text-xs text-ink-muted">
               {[context.currentOrder.wilaya, context.currentOrder.commune]
                 .filter(Boolean)
@@ -138,9 +163,11 @@ export function ConversationContext({
                   className="flex items-center justify-between gap-2 rounded-btn px-1.5 py-1.5 text-xs transition-colors hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-ink">
-                      {order.productName}
-                    </span>
+                    <OrderLinesSummary
+                      items={order.items}
+                      language={language}
+                      className="font-medium text-ink"
+                    />
                     <span className="font-mono text-[11px] text-ink-faint">
                       #{order.platformOrderId}
                     </span>

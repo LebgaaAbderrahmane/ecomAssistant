@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from turn.core.session import ConfirmCodOrder, ConfirmSummary, KeepCodOrder, Session
+from turn.core.session import ConfirmChange, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, Session
 from turn.core.understood import Language, Understood
 
 # Start values, to tune on the labeled set (spec #156). A wrong yes, or a wrong no to "keep the order?", is a write.
@@ -29,7 +29,7 @@ def quick_understood(check: QuickCheck, session: Session, text: str) -> Understo
     if check.extra > MAX_EXTRA:
         return None
     answer = None
-    if isinstance(session.open_question, ConfirmSummary | ConfirmCodOrder | KeepCodOrder):
+    if isinstance(session.open_question, ConfirmSummary | ConfirmChange | ConfirmCodOrder | KeepCodOrder):
         no_bar = WRITE_ANSWER if isinstance(session.open_question, KeepCodOrder) else SAFE_NO
         if check.yes >= WRITE_ANSWER:
             # A cancel can hide behind a yes ("wah annuliha"): only LLM 1 reads it.

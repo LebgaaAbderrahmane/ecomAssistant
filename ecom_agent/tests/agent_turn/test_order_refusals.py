@@ -23,7 +23,7 @@ def refusing(shop, tool: str, code: int) -> BackTools:
         shop.calls.append({"name": name, "args": dict(args), "key": kwargs.get("idempotency_key"), "refused": True})
         return json.dumps({"outcome": 2, "error": "refused", "error_code": code})
 
-    return BackTools(call_tool=call_tool)
+    return BackTools(call_tool=call_tool, get_context=shop.fake_get_context)
 
 
 def say_with(make_deps, tools: BackTools, text: str, **heard) -> str:
@@ -55,9 +55,10 @@ def test_back_refusing_the_commune_of_a_change_asks_the_commune_again(make_deps,
 
     say(make_deps, "Es Senia", commune="Es Senia")
 
-    assert [(c["name"], c["args"]) for c in shop.calls] == [
-        ("modifyOrder", {"wilaya": "Oran", "commune": "Es Senia", "address": "cité 5"}),
-    ]
+    assert [c["name"] for c in shop.calls] == ["modifyOrder"]
+    assert {k: shop.calls[0]["args"][k] for k in ("wilaya", "commune", "address")} == {
+        "wilaya": "Oran", "commune": "Es Senia", "address": "cité 5",
+    }
 
 
 def test_order_created_forgets_the_old_chat_order_and_the_draft(make_deps, shop, store):

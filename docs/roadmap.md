@@ -15,7 +15,9 @@ How the system works is in [architecture.md](architecture.md).
 - [x] **Search products.** The customer asks for a product and gets matching products with prices.
 - [x] **Product details.** The agent gives price, stock, description and the product photo.
 - [x] **Remember the chosen product.** The customer picks a product and the agent keeps it in mind.
-- [x] **Collect missing order info.** The agent asks step by step for quantity, wilaya and commune.
+- [x] **Collect missing order info.** The agent asks step by step for product option (size, color), quantity, wilaya, commune and street, using each option's exact price and stock (#186).
+- [x] **Many products in one order.** Up to 10 lines in one chat order; a sold out line or a changed price is told before the order is made (#187).
+- [x] **Change the lines of an order until it ships.** Add, remove, change option or quantity on a made or pending website order with confirmation when the total moves (#188).
 - [x] **Create, change, confirm and cancel an order.** The agent does this with tools in the backend.
 - [x] **Delivery price by wilaya.** The agent tells the customer the delivery cost.
 - [x] **Order status.** The agent tells the customer the status and tracking number.

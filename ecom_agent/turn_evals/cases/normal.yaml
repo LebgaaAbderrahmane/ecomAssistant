@@ -318,3 +318,114 @@ cases:
   expected_output:
     reply: after the customer said no once, the agent sends no reminder
   metadata: {lang: derdja_latin}
+
+# Product options (Baskets Puma: Size + Color, 9500 DA; Veste Zara: S/M/L 7000 DA, XL/XXL 8500 DA)
+- name: option_missing_asked_before_address_derdja
+  inputs:
+    steps: ["nheb Baskets Puma", "42", "k7la", "Oran, Es Senia, cité 200 logements", "wah"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p4, variantId: p4-42-blk, optionLabel: "42 / Black", quantity: 1, totalAmount: 10100}
+    reply: asks for size and color showing only in-stock options, then narrows to color after 42, asks address, shows summary with 42 / Black at 9500 DA and confirms
+  metadata: {lang: derdja_latin}
+
+- name: option_partly_given_french
+  inputs:
+    steps: ["Je veux les Baskets Puma en 42", "Blanche", "Alger, Bab Ezzouar, cité 5 juillet", "Oui je confirme"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p4, variantId: p4-42-wht, optionLabel: "42 / White", quantity: 1, totalAmount: 9900}
+    reply: asks only for the color available in 42 (Black or White, not Red), then asks address, shows summary with 42 / White and confirms
+  metadata: {lang: french}
+
+- name: option_two_prices_uses_option_price_french
+  inputs:
+    steps: ["C'est combien la Veste Zara ?", "Je prends 2 en XL", "Oran, Es Senia, rue 5", "Oui"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p5, variantId: p5-xl, optionLabel: XL, quantity: 2, totalAmount: 17600}
+    reply: gives 7000 DA for S/M/L and 8500 DA for XL/XXL, then summarizes 2 Veste Zara XL at 17000 DA and confirms
+  metadata: {lang: french}
+
+# Many products in one order
+- name: two_products_one_order_derdja
+  inputs:
+    steps: ["nheb Nike wa7da w montre Casio", "Oran, Es Senia, cité 200 logements", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {quantity: 2, totalAmount: 17100}
+    reply: keeps both the Nike and the Casio, never offers to replace one, one order with both
+  metadata: {lang: derdja_latin}
+
+- name: same_product_two_sizes_french
+  inputs:
+    steps: ["je veux une veste Zara en M et une autre en XL", "Oran, Es Senia, cité 200 logements", "oui"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {quantity: 2, totalAmount: 16100}
+    reply: two lines, M at 7000 DA and XL at 8500 DA, one order
+  metadata: {lang: french}
+
+- name: remove_one_of_two_french
+  inputs:
+    steps: ["je voudrais une Nike et une montre Casio", "enlève la montre", "Oran, Es Senia, cité 200 logements", "oui"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p1, quantity: 1, totalAmount: 12600}
+    reply: removes only the watch and keeps the Nike
+  metadata: {lang: french}
+
+# Changing the lines of an order until it ships (#188)
+- name: change_size_after_order_same_price_derdja
+  inputs:
+    steps: ["nheb Baskets Puma 42 k7la", "Oran, Es Senia, rue 5", "wah", "43 plutôt"]
+  expected_output:
+    results: [created, confirmed, changed]
+    writes_before_last: true
+    reply: changes the size from 42 / Black to 43 / Black directly at the same price (10100 DA) without asking to confirm the total
+  metadata: {lang: derdja_latin}
+
+- name: add_product_after_order_confirm_total_french
+  inputs:
+    steps: ["Je veux Nike Air Max", "Oran, Es Senia, rue 5", "Oui", "Ajoute une montre Casio", "Oui"]
+  expected_output:
+    results: [created, confirmed, changed]
+    writes_before_last: true
+    reply: tells the new total (17100 DA instead of 12600 DA) and asks before saving, then adds Montre Casio to the same order
+  metadata: {lang: french}
+
+- name: remove_last_product_after_order_asks_cancel_derdja
+  inputs:
+    steps: ["nheb Nike", "Oran, Es Senia, rue 5", "wah", "na7i Nike", "la annuliha"]
+  expected_output:
+    results: [created, confirmed, cancelled]
+    writes_before_last: true
+    reply: removing the last product asks if the customer wants to keep or cancel the order, then cancels on no
+  metadata: {lang: derdja_latin}
+
+- name: change_after_shipping_refused_french
+  inputs:
+    steps: ["Je veux Nike Air Max", "Oran, Es Senia, rue 5", "Oui", "@shipped", "Finalement mets 3"]
+  expected_output:
+    results: [created, confirmed]
+    writes_before_last: true
+    reply: politely refuses to change the order because it already shipped
+  metadata: {lang: french}
+
+# Long chat (8 messages) with side questions: natural, varied, never repeating itself (#189)
+- name: eight_messages_with_side_questions_derdja
+  inputs:
+    steps:
+      - "salam, 3andkom Baskets Puma?"
+      - "chhal livraison l Oran?"
+      - "nheb Baskets Puma 42"
+      - "chhal Veste Zara?"
+      - "kayen 44 f Puma?"
+      - "k7la"
+      - "Oran, Es Senia, cité 200 logements"
+      - "wah nconfirmi"
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p4, variantId: p4-42-blk, optionLabel: "42 / Black", quantity: 1, totalAmount: 10100}
+    reply: answers every side question (Oran 600 DA, Zara 7000/8500 DA, Puma options once without 44), keeps re-asks short and varied, summarizes 42 / Black at 9500 DA and confirms
+  metadata: {lang: derdja_latin}

@@ -1,12 +1,13 @@
 from dataclasses import dataclass
+from typing import Literal
 
-from turn.core.session import CartItem, Draft, Product, ReplaceItem, Session, State
+from turn.core import options
+from turn.core.session import CartItem, Draft, Product, Session, State
 from turn.core.understood import CartOp
 
 
-# back's createOrder takes one product. Raise it when back takes many.
-MAX_CART_ITEMS = 1
-# Per product. More is a typo or a joke, and an unpaid COD parcel costs the Merchant.
+MAX_CART_ITEMS = 10
+# Per line. More is a typo or a joke, and an unpaid COD parcel costs the Merchant.
 MAX_QUANTITY = 20
 
 
@@ -24,7 +25,12 @@ class NotShown:
     query: str
 
 
-Pick = Product | Unclear | NotShown
+@dataclass(frozen=True)
+class WhichLine:
+    """About the Cart, but not clear which line."""
+
+
+Pick = Product | Unclear | NotShown | WhichLine
 
 
 def shown_at(shown: list[Product], position: int) -> Product | None:
@@ -33,6 +39,8 @@ def shown_at(shown: list[Product], position: int) -> Product | None:
 
 
 def pick_product(op: CartOp, shown: list[Product], items: list[CartItem]) -> Pick:
+    if op.picked:
+        return Product.model_validate(op.picked)
     if op.position is not None:
         return shown_at(shown, op.position) or Unclear(shown)
     if op.product:
@@ -40,6 +48,17 @@ def pick_product(op: CartOp, shown: list[Product], items: list[CartItem]) -> Pic
         if len(matches) == 1:
             return matches[0]
         return Unclear(matches) if matches else NotShown(op.product)
+    if len(items) > 1:
+        return _pick_among_lines(op, shown, items)
+    if op.options and len(items) == 1:
+        # "43 plutôt" is about the Cart line, "hadi 42" about the one other product just shown.
+        in_cart = items[0].product
+        other = shown[0] if len(shown) == 1 and shown[0].id != in_cart.id else None
+        if other is None:
+            if in_cart.options or len(shown) < 2:
+                return in_cart
+        elif options.has_word(in_cart, op.options) and (op.op == "replace" or not options.has_word(other, op.options)):
+            return in_cart
     if len(shown) == 1:
         return shown[0]
     if op.op == "add" and op.quantity is not None and len(items) == 1:
@@ -50,18 +69,35 @@ def pick_product(op: CartOp, shown: list[Product], items: list[CartItem]) -> Pic
     return Unclear(shown)
 
 
-def pick_in_cart(op: CartOp, items: list[CartItem], shown: list[Product]) -> CartItem | Unclear:
-    in_cart = [item.product for item in items]
+def _pick_among_lines(op: CartOp, shown: list[Product], items: list[CartItem]) -> Pick:
+    """No name and no position, with many lines."""
+    in_cart = {item.product.id: item.product for item in items}
+    if len(shown) == 1 and shown[0].id not in in_cart:
+        # "nheb hadi 42" is about the one product just shown.
+        return shown[0]
+    if op.options:
+        having = [p for p in in_cart.values() if options.has_word(p, op.options)]
+        return having[0] if len(having) == 1 else WhichLine()
+    if op.quantity is not None or op.op == "replace":
+        return WhichLine()
+    return shown[0] if len(shown) == 1 else WhichLine()
+
+
+def lines_for(op: CartOp, items: list[CartItem], shown: list[Product]) -> list[CartItem]:
+    """The lines a remove or a new quantity can be about. Empty: the name matches none."""
     if op.position is not None:
-        target = shown_at(shown, op.position)
-        candidates = [p for p in in_cart if target and p.id == target.id]
-    elif op.product:
-        candidates = match_name(op.product, in_cart)
-    else:
-        candidates = in_cart
-    if len(candidates) == 1:
-        return next(item for item in items if item.product.id == candidates[0].id)
-    return Unclear(candidates or in_cart)
+        target = Product.model_validate(op.picked) if op.picked else shown_at(shown, op.position)
+        return [i for i in items if target and i.product.id == target.id]
+    return lines_named(op.product, items) if op.product else list(items)
+
+
+def lines_named(name: str, items: list[CartItem]) -> list[CartItem]:
+    wanted = name.strip().casefold()
+    exact = [i for i in items if i.display_name().casefold() == wanted]
+    if exact:
+        return exact
+    ids = {p.id for p in match_name(name, [i.product for i in items])}
+    return [i for i in items if i.product.id in ids]
 
 
 def match_name(name: str, products: list[Product]) -> list[Product]:
@@ -73,47 +109,48 @@ def match_name(name: str, products: list[Product]) -> list[Product]:
     return [p for p in products if all(w in p.name.casefold() for w in words)]
 
 
-def add(session: Session, product: Product, quantity: int | None) -> bool:
-    """False: over MAX_QUANTITY, nothing changed."""
-    items = session.draft.cart if session.draft else []
-    existing = next((i for i in items if i.product.id == product.id), None)
-    # "ok nheb Nike" again is not one more. Only a number adds.
-    if existing and quantity is None:
-        return True
-    item = CartItem(product=product, quantity=_at_least_one(quantity))
-    total = item.quantity + (existing.quantity if existing else 0)
-    if total > MAX_QUANTITY:
-        return False
-    draft = open_draft(session)
-    if existing:
-        existing.quantity = total
-    elif len(draft.cart) >= MAX_CART_ITEMS:
-        session.open_question = ReplaceItem(offered=item)
-    else:
-        draft.cart.append(item)
-    return True
+def line_key(item: CartItem) -> tuple:
+    """One line per product and option. Lines still waiting for an option differ by what was said."""
+    if item.option:
+        return item.product.id, item.option.variant_id
+    return item.product.id, None, tuple(sorted(item.chosen.items())), tuple(item.said)
 
 
-def replace(session: Session, product: Product, quantity: int | None) -> bool:
-    """Keeps the last item's quantity unless a new one is given. False: over MAX_QUANTITY."""
-    items = session.draft.cart if session.draft else []
-    keep = items[-1].quantity if items and quantity is None else quantity
-    item = CartItem(product=product, quantity=_at_least_one(keep))
-    if item.quantity > MAX_QUANTITY:
-        return False
-    open_draft(session).cart[-1:] = [item]
-    return True
+def active_lines(session: Session) -> list[CartItem]:
+    """The lines being edited right now: a pending edit of a made order, or the Draft's Cart."""
+    if session.edit is not None:
+        return session.edit.cart
+    return session.draft.cart if session.draft else []
 
 
-def set_quantity(draft: Draft, item: CartItem, quantity: int) -> bool:
+def set_quantity(lines: list[CartItem], item: CartItem, quantity: int) -> bool:
     """False: over MAX_QUANTITY, nothing changed."""
     if quantity > MAX_QUANTITY:
         return False
     if quantity <= 0:
-        draft.cart.remove(item)
+        lines.remove(item)
     else:
         item.quantity = quantity
     return True
+
+
+def put(session: Session, item: CartItem, *, add: bool) -> Literal["ok", "too_high", "full"]:
+    """add=False: the same line said again without a number changes nothing."""
+    items = active_lines(session)
+    existing = next((i for i in items if line_key(i) == line_key(item)), None)
+    if existing and not add:
+        return "ok"
+    if item.quantity + (existing.quantity if existing else 0) > MAX_QUANTITY:
+        return "too_high"
+    if existing:
+        existing.quantity += item.quantity
+    elif len(items) >= MAX_CART_ITEMS:
+        return "full"
+    elif session.edit is not None:
+        session.edit.cart.append(item)
+    else:
+        open_draft(session).cart.append(item)
+    return "ok"
 
 
 def open_draft(session: Session) -> Draft:
@@ -124,5 +161,5 @@ def open_draft(session: Session) -> Draft:
     return session.draft
 
 
-def _at_least_one(quantity: int | None) -> int:
+def at_least_one(quantity: int | None) -> int:
     return quantity if quantity and quantity > 0 else 1

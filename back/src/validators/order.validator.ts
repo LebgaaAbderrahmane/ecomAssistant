@@ -18,6 +18,7 @@ export const FakeOrderSchema = z.object({
   customerPhone: z.string(),
   customerName: z.string().optional(),
   productId: z.string(),
+  variantId: z.string().min(1).optional(),
   quantity: z.number().int().positive().default(1),
   wilaya: z.string().min(1),
   commune: z.string().optional(),

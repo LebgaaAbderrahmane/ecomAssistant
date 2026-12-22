@@ -84,9 +84,21 @@ function makeDetail(conversation: ConversationSummary, messages: InboxMessage[])
       currentOrder: {
         id: 'o1',
         platformOrderId: 'DEMO-1001',
-        productName: 'Montre Connectée',
-        quantity: 1,
+        items: [
+          {
+            id: 'item-1',
+            orderId: 'o1',
+            productId: 'prod-1',
+            productName: 'Montre Connectée',
+            variantId: null,
+            optionLabel: '',
+            quantity: 1,
+            unitPrice: 12500,
+            position: 0,
+          },
+        ],
         totalAmount: 12900,
+        currency: 'DZD',
         deliveryCost: 400,
         status: 'PENDING',
         wilaya: 'Alger',
@@ -401,6 +413,73 @@ describe('Inbox', () => {
     expect(screen.getByLabelText('Write a message...')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Hand back to AI' })).toBeInTheDocument()
+  })
+
+  it('shows every order line in currentOrder and compact summaries in recentOrders', async () => {
+    const state = makeState(true)
+    state.details['conv-a'].context.currentOrder = {
+      id: 'o-multi',
+      platformOrderId: 'MULTI-200',
+      items: [
+        {
+          id: 'l-1',
+          orderId: 'o-multi',
+          productId: 'p-1',
+          productName: 'Trail Shoes',
+          variantId: 'v-1',
+          optionLabel: '42 / Black',
+          quantity: 2,
+          unitPrice: 45,
+          position: 0,
+        },
+        {
+          id: 'l-2',
+          orderId: 'o-multi',
+          productId: 'p-2',
+          productName: 'Cotton Cap',
+          variantId: null,
+          optionLabel: '',
+          quantity: 1,
+          unitPrice: 20,
+          position: 1,
+        },
+      ],
+      totalAmount: 120,
+      currency: 'EUR',
+      deliveryCost: 10,
+      status: 'PENDING',
+      wilaya: 'Alger',
+      commune: 'Hydra',
+      address: '5 rue Didouche',
+      trackingNumber: null,
+      createdAt: '2026-12-18T08:00:00.000Z',
+    }
+    state.details['conv-a'].context.recentOrders = [
+      state.details['conv-a'].context.currentOrder,
+    ]
+    wireApi(state)
+    renderInbox('/dashboard/inbox?conversation=conv-a')
+
+    expect((await screen.findAllByText('Trail Shoes')).length).toBeGreaterThan(0)
+    const shoesItem = screen.getByText('42 / Black').closest('li')!
+    expect(within(shoesItem).getByText('Trail Shoes')).toBeInTheDocument()
+    expect(within(shoesItem).getByText('×2')).toBeInTheDocument()
+    expect(within(shoesItem).getByText('€45.00')).toBeInTheDocument()
+    expect(shoesItem.children[0].querySelectorAll('p')).toHaveLength(2)
+
+    const capItem = screen.getByText('Cotton Cap').closest('li')!
+    expect(within(capItem).getByText('×1')).toBeInTheDocument()
+    expect(within(capItem).getByText('€20.00')).toBeInTheDocument()
+    // Cotton Cap has no option, so only its name paragraph is rendered
+    expect(capItem.children[0].querySelectorAll('p')).toHaveLength(1)
+
+    expect(screen.getByText('€10.00')).toBeInTheDocument()
+    expect(screen.getAllByText('€120.00').length).toBeGreaterThan(0)
+
+    // Recent orders shows compact summary with +1 for extra lines
+    const recentSummary = screen.getByTitle('Trail Shoes (42 / Black) ×2, Cotton Cap ×1')
+    expect(recentSummary).toHaveTextContent('Trail Shoes')
+    expect(recentSummary).toHaveTextContent('+1')
   })
 })
 

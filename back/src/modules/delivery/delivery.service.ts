@@ -3,6 +3,7 @@ import { ProviderFactory } from './providers/ProviderFactory.js'
 import type { ParcelInput, ShipOrderInput, WebhookEvent } from './providers/types.js'
 import type { WilayaCostRow } from './wilayaCosts.js'
 import { sendDeliveryStatusNotification } from '../whatsapp/whatsapp.controller.js'
+import { formatOrderItems } from '../orders/orderItems.js'
 
 export const deliveryService = {
   async getConfig(merchantId: string) {
@@ -64,7 +65,7 @@ export const deliveryService = {
   async shipOrder(merchantId: string, orderId: string, overrides?: ShipOrderInput) {
     const order = await prisma.order.findUnique({
       where: { id: orderId },
-      include: { customer: true },
+      include: { customer: true, items: { orderBy: { position: 'asc' } } },
     })
     if (!order) {
       throw new Error('Order not found')
@@ -87,7 +88,7 @@ export const deliveryService = {
       address: order.address ?? '',
       wilaya: order.wilaya,
       commune: order.commune ?? '',
-      productList: `${order.productName} x${order.quantity}`,
+      productList: formatOrderItems(order.items),
       price: order.totalAmount,
       weight: overrides?.weight ?? 0.5,
       length: overrides?.length ?? 10,
@@ -153,7 +154,7 @@ export const deliveryService = {
             { platformOrderId: event.tracking },
           ],
         },
-        include: { customer: true, merchant: true },
+        include: { customer: true, merchant: true, items: { orderBy: { position: 'asc' } } },
       })
       if (!order) continue
 
@@ -178,7 +179,7 @@ export const deliveryService = {
           customerId: order.customerId,
           customerName: order.customer?.name ?? '',
           customerPhone: order.customer?.phone ?? '',
-          productName: order.productName,
+          items: order.items,
           platformOrderId: order.platformOrderId,
           totalAmount: order.totalAmount,
           wilaya: order.wilaya,

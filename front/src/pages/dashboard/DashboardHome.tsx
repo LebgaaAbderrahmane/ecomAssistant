@@ -36,6 +36,7 @@ import {
 import type { DashboardAttentionItem, DashboardSummary, Order } from '../../api/types.js'
 import { OrderActivityChart } from '../../components/charts/index.js'
 import { Page } from '../../components/layout/Page.js'
+import { OrderLinesSummary } from '../../components/orders/OrderLines.js'
 import {
   Badge,
   Button,
@@ -454,15 +455,12 @@ function RecentOrdersCard({
                         {formatPhone(order.customerPhone)}
                       </span>
                     </TableCell>
-                    <TableCell>
-                      <span className="block max-w-56 truncate text-sm text-ink">
-                        {order.productName}
-                      </span>
-                      {order.quantity > 1 && (
-                        <span className="block text-xs text-ink-faint">
-                          ×{formatCount(order.quantity, language)}
-                        </span>
-                      )}
+                    <TableCell className="max-w-56">
+                      <OrderLinesSummary
+                        items={order.items}
+                        language={language}
+                        className="text-sm text-ink"
+                      />
                     </TableCell>
                     <TableCell className="text-end font-mono tabular-nums">
                       {formatCurrency(order.totalAmount, language, order.currency)}
@@ -509,7 +507,13 @@ function RecentOrdersCard({
                     {formatPhone(order.customerPhone)}
                   </span>
                 </p>
-                <p className="mt-0.5 truncate text-[13px] text-ink-muted">{order.productName}</p>
+                <div className="mt-0.5 min-w-0">
+                  <OrderLinesSummary
+                    items={order.items}
+                    language={language}
+                    className="text-[13px] text-ink-muted"
+                  />
+                </div>
                 <div className="mt-1.5 flex items-center justify-between gap-2">
                   <time
                     dateTime={order.createdAt}

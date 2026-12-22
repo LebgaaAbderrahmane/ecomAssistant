@@ -1,6 +1,7 @@
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 # LLM 1 output. Groq strict mode needs every field required: nullable, no defaults.
 
@@ -17,8 +18,29 @@ class CartOp(BaseModel):
     product: str | None
     position: int | None
     quantity: int | None
+    # Option words the customer said ("42", "Black"). Kept required in the JSON schema for Groq strict mode.
+    options: list[str]
+    # replace: the product in the order that goes away, when the customer names it.
+    replaces: str | None
+    # Set by code, not LLM 1: the options were said before the customer saw this product's.
+    unseen: SkipJsonSchema[bool] = False
+    # Set by code: the product `position` pointed at when said. The list can change before the op runs.
+    picked: SkipJsonSchema[dict | None] = None
 
-    _clean = field_validator("product")(_text)
+    @model_validator(mode="before")
+    @classmethod
+    def _default_options(cls, data: Any) -> Any:
+        # Old Session rows saved before options had no "options" key on CartOp.
+        if isinstance(data, dict):
+            return {"options": [], "replaces": None, **data}
+        return data
+
+    _clean = field_validator("product", "replaces")(_text)
+
+    @field_validator("options")
+    @classmethod
+    def _clean_options(cls, values: list[str]) -> list[str]:
+        return [cleaned for v in values if (cleaned := (v or "").strip())]
 
 
 class Understood(BaseModel):

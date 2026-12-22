@@ -7,7 +7,7 @@ from contextvars import ContextVar
 import grpc
 
 from grpc_gen.tools.v1 import tool_pb2, tool_pb2_grpc
-from models.backend import BackendContext, BackendCustomer, BackendMessage, BackendOrder, BackendProduct
+from models.backend import BackendContext, BackendCustomer, BackendMessage, BackendOrder, BackendOrderLine, BackendProduct
 
 logger = logging.getLogger(__name__)
 
@@ -151,8 +151,16 @@ def fetch_conversation_context(limit: int = 20, timeout: float = 5) -> BackendCo
             name=r.customer.name, language=r.customer.language, wilaya=r.customer.wilaya, commune=r.customer.commune,
         ),
         current_order=BackendOrder(
-            order_id=o.order_id, status=o.status, product_id=o.product_id, product_name=o.product_name,
-            quantity=o.quantity, total_amount=o.total_amount, delivery_cost=o.delivery_cost, wilaya=o.wilaya,
+            order_id=o.order_id, status=o.status,
+            items=[
+                BackendOrderLine(
+                    product_id=item.product_id, product_name=item.product_name,
+                    variant_id=item.variant_id, option_label=item.option_label,
+                    quantity=item.quantity, unit_price=item.unit_price,
+                )
+                for item in o.items
+            ],
+            total_amount=o.total_amount, delivery_cost=o.delivery_cost, wilaya=o.wilaya,
             commune=o.commune, address=o.address, tracking_number=o.tracking_number,
             currency=o.currency,
         ) if r.HasField("current_order") else None,

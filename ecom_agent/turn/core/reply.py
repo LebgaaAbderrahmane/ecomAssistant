@@ -6,12 +6,32 @@ from pydantic import BaseModel, Field
 from turn.core.session import CartItem, DeliveryAddress, Product
 
 
+class OptionGroup(BaseModel):
+    """Grouped in-stock option values, e.g. Black -> ["40", "41", "42"]."""
+
+    group: str | None = None
+    values: list[str]
+
+
+class OptionPrice(BaseModel):
+    """In-stock options that share one price."""
+
+    price: Decimal
+    options: list[OptionGroup] = []
+
+
 class ProductList(BaseModel):
     kind: Literal["product_list"] = "product_list"
     query: str
     products: list[Product]
     # The shop has other products too.
     more: bool = False
+    # Product id -> lowest in-stock price, only when a product's in-stock option prices differ.
+    price_from: dict[str, Decimal] = {}
+    # For a single-product question when in-stock option prices differ.
+    option_prices: list[OptionPrice] = []
+    # For a single-product stock question ("kayen 44?"), grouped in-stock options.
+    available_options: list[OptionGroup] = []
 
 
 class ProductDetails(BaseModel):
@@ -22,11 +42,15 @@ class ProductDetails(BaseModel):
     description: str
     has_photo: bool
     image_url: str = Field(default="", exclude=True)
+    option_prices: list[OptionPrice] = []
+    available_options: list[OptionGroup] = []
 
 
 class NoMatch(BaseModel):
     kind: Literal["no_match"] = "no_match"
     query: str
+    # False when another question follows in the same Turn.
+    ask_other: bool = True
 
 
 class AskProduct(BaseModel):
@@ -77,12 +101,66 @@ class CartChanged(BaseModel):
 class AskWhich(BaseModel):
     kind: Literal["ask_which"] = "ask_which"
     products: list[Product]
+    price_from: dict[str, Decimal] = {}
 
 
-class OfferReplace(BaseModel):
-    kind: Literal["offer_replace"] = "offer_replace"
-    current: Product
-    new: Product
+class AskOption(BaseModel):
+    kind: Literal["ask_option"] = "ask_option"
+    product_name: str
+    missing_names: list[str] = []
+    chosen: list[str] = []
+    groups: list[OptionGroup]
+
+
+class OptionSoldOut(BaseModel):
+    kind: Literal["option_sold_out"] = "option_sold_out"
+    product_name: str
+    wanted: str
+    chosen: list[str] = []
+    available: list[OptionGroup]
+
+
+class OptionNotFound(BaseModel):
+    kind: Literal["option_not_found"] = "option_not_found"
+    product_name: str
+    wanted: str
+    chosen: list[str] = []
+    available: list[OptionGroup]
+
+
+class AskWhichLine(BaseModel):
+    """Which line of the Cart a change is about."""
+
+    kind: Literal["ask_which_line"] = "ask_which_line"
+    cart: list[CartItem]
+
+
+class CartFull(BaseModel):
+    """product_name: what was not added."""
+
+    kind: Literal["cart_full"] = "cart_full"
+    product_name: str
+    max_items: int
+
+
+class SearchRest(BaseModel):
+    """Products one Turn could not search."""
+
+    kind: Literal["search_rest"] = "search_rest"
+    products: list[str]
+
+
+class PriceChange(BaseModel):
+    product_name: str
+    price: Decimal
+    currency: str
+
+
+class PriceChanged(BaseModel):
+    """The price changed after the Summary. No order was made."""
+
+    kind: Literal["price_changed"] = "price_changed"
+    lines: list[PriceChange]
 
 
 class AskWilaya(BaseModel):
@@ -118,20 +196,26 @@ class AskWhatToChange(BaseModel):
 
 
 class OrderChanged(BaseModel):
-    """cart is the order now; quantity and delivery_address are what changed."""
+    """cart is the order now; delivery_address is set when it changed; total_amount is back's saved total."""
 
     kind: Literal["order_changed"] = "order_changed"
     cart: list[CartItem]
-    quantity: int | None
-    delivery_address: DeliveryAddress | None
+    delivery_address: DeliveryAddress | None = None
+    total_amount: Decimal | None = None
+
+
+class ConfirmChange(BaseModel):
+    """The edit moves the total. Yes saves it, no keeps the order as it is."""
+
+    kind: Literal["confirm_change"] = "confirm_change"
+    cart: list[CartItem]
+    old_total: Decimal
+    new_total: Decimal
+    delivery_address: DeliveryAddress | None = None
 
 
 class TooLateToChange(BaseModel):
     kind: Literal["too_late_to_change"] = "too_late_to_change"
-
-
-class CannotChangeProduct(BaseModel):
-    kind: Literal["cannot_change_product"] = "cannot_change_product"
 
 
 class AnythingElse(BaseModel):
@@ -145,6 +229,16 @@ class Goodbye(BaseModel):
 class ProductUnavailable(BaseModel):
     kind: Literal["product_unavailable"] = "product_unavailable"
     product_name: str
+    # False when another question follows in the same Turn.
+    ask_other: bool = True
+
+
+class OnlyKept(BaseModel):
+    """back cannot add more of an ordered line: it stays at this quantity."""
+
+    kind: Literal["only_kept"] = "only_kept"
+    product_name: str
+    quantity: int
 
 
 class QuantityTooHigh(BaseModel):
@@ -157,13 +251,6 @@ class DeliveryCost(BaseModel):
     wilaya: str
     cost: Decimal
     currency: str = "DZD"
-
-
-class AnswerCodFirst(BaseModel):
-    """keep: the "are you sure?" question is open, else "do you confirm?"."""
-
-    kind: Literal["answer_cod_first"] = "answer_cod_first"
-    keep: bool
 
 
 class AskDeliveryPlace(BaseModel):
@@ -191,12 +278,6 @@ class DraftClosed(BaseModel):
     kind: Literal["draft_closed"] = "draft_closed"
 
 
-class AskNewOrder(BaseModel):
-    kind: Literal["ask_new_order"] = "ask_new_order"
-    new_product: str | None
-    current_product: str
-
-
 class StillThere(BaseModel):
     """The lead of a Follow-up. The waiting question comes after it."""
 
@@ -205,8 +286,16 @@ class StillThere(BaseModel):
 
 Reply = (
     ProductList | ProductDetails | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
-    | AskWhich | CartChanged | OfferReplace | AskWilaya | AskCommune | AskStreet
-    | UnknownCommune | Summary | AskWhatToChange | OrderChanged | TooLateToChange | CannotChangeProduct | AnythingElse
-    | Goodbye | ProductUnavailable | QuantityTooHigh | OneMoment | DeliveryCost | AnswerCodFirst | AskDeliveryPlace | DeliveryUnknown | OrderStatusInfo
-    | NoOrder | DraftClosed | AskNewOrder | HowCanIHelp | NotUnderstood | StillThere
+    | AskWhich | AskOption | OptionSoldOut | OptionNotFound | CartChanged | AskWhichLine | CartFull
+    | SearchRest | PriceChanged | AskWilaya | AskCommune | AskStreet
+    | UnknownCommune | Summary | AskWhatToChange | OrderChanged | ConfirmChange | TooLateToChange | AnythingElse
+    | Goodbye | ProductUnavailable | QuantityTooHigh | OnlyKept | OneMoment | DeliveryCost | AskDeliveryPlace | DeliveryUnknown | OrderStatusInfo
+    | NoOrder | DraftClosed | HowCanIHelp | NotUnderstood | StillThere
+)
+
+# A Turn asks one question at most.
+QUESTIONS = (
+    AskProduct, AskWhich, AskWhichLine, AskOption, OptionSoldOut, OptionNotFound, AskWilaya, AskCommune, AskStreet,
+    NoMatch, QuantityTooHigh, UnknownCommune, AskWhatToChange, ProductUnavailable, AskDeliveryPlace,
+    SearchRest,
 )

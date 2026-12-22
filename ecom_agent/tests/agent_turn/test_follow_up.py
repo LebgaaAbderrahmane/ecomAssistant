@@ -44,9 +44,9 @@ def test_the_summary_that_waits_comes_again(make_deps, shop, store):
     fill_draft(make_deps)
     before = store.load("c1")
 
-    out, llm2 = remind(make_deps)
+    out, llm2 = remind(make_deps, llm2=phrases("Mazal m3ana? 2 x Nike Air Max, total 24000 DA."))
 
-    assert out.reply == "..."
+    assert out.reply == "Mazal m3ana? 2 x Nike Air Max, total 24000 DA."
     assert '"kind":"still_there"' in llm2.prompts[0] and '"kind":"summary"' in llm2.prompts[0]
     assert store.load("c1") == before
     # The answer to the reminder works like any answer, and LLM 1 reads the reminder in the chat.

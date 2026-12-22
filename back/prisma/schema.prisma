@@ -154,6 +154,7 @@ model Product {
   currency          String   @default("DZD")
   images            Json
   variants          Json
+  optionNames       Json     @default("[]")
   stockStatus       String   @default("in_stock")
   category          String?
   agentEnabled      Boolean  @default(true)
@@ -161,8 +162,8 @@ model Product {
   available         Boolean  @default(true)
   createdAt         DateTime @default(now())
 
-  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
-  orders   Order[]
+  merchant   Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
 
   @@unique([merchantId, platformProductId])
   @@index([merchantId])
@@ -206,9 +207,6 @@ model Order {
   wilaya           String
   commune          String
   address          String?
-  productId        String
-  productName      String
-  quantity         Int         @default(1)
   totalAmount      Float
   // The store's currency on the day of the order.
   currency         String      @default("DZD")
@@ -224,13 +222,31 @@ model Order {
   updatedAt        DateTime    @updatedAt
   merchant     Merchant      @relation(fields: [merchantId], references: [id], onDelete: Cascade)
   customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  product      Product       @relation(fields: [productId], references: [id])
+  items        OrderItem[]
   conversation Conversation? @relation("currentOrder")
 
   @@unique([merchantId, platformOrderId])
   @@index([merchantId])
   @@index([customerId])
   @@index([merchantId, noAnswerAt])
+}
+
+model OrderItem {
+  id          String  @id @default(cuid())
+  orderId     String
+  productId   String
+  productName String
+  variantId   String?
+  optionLabel String  @default("")
+  quantity    Int     @default(1)
+  unitPrice   Float
+  position    Int     @default(0)
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@index([productId])
 }
 
 model Conversation {

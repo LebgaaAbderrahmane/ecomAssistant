@@ -48,9 +48,6 @@ const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelati
   wilaya: 'Alger',
   commune: 'Bab Ezzouar',
   address: '12 rue des Tests',
-  productId: 'prod-1',
-  productName: 'Casque Bluetooth',
-  quantity: 1,
   totalAmount: 8900,
   deliveryCost: 400,
   status: 'CONFIRMED',
@@ -63,6 +60,19 @@ const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelati
   updatedAt: secondsAgo(100),
   customer: { id: 'cus-1', name: 'Karim', phone: '+213555000222' },
   conversation: null,
+  items: [
+    {
+      id: 'item-recent',
+      orderId: 'ord-recent',
+      productId: 'prod-1',
+      productName: 'Casque Bluetooth',
+      variantId: null,
+      optionLabel: '',
+      quantity: 1,
+      unitPrice: 8500,
+      position: 0,
+    },
+  ],
   ...overrides,
 });
 
@@ -81,7 +91,7 @@ const makePendingOrder = (
 ): PendingOrderAttentionRow => ({
   id: 'ord-pending-1',
   platformOrderId: '#0098',
-  productName: 'Chargeur rapide',
+  items: [{ productName: 'Chargeur rapide', optionLabel: '', quantity: 1 }],
   noAnswerAt: null,
   createdAt: secondsAgo(48 * 3600),
   customer: { id: 'cus-3', name: 'Sofiane', phone: '+213555000444' },
@@ -259,7 +269,10 @@ describe('buildDashboardSummary', () => {
     assert.equal(summary.recentOrders.length, 1);
     assert.equal(summary.recentOrders[0].customerName, 'Karim');
     assert.equal(summary.recentOrders[0].customerPhone, '+213555000222');
-    assert.equal(summary.recentOrders[0].productName, 'Casque Bluetooth');
+    assert.equal('productName' in summary.recentOrders[0], false);
+    assert.equal('quantity' in summary.recentOrders[0], false);
+    assert.equal(summary.recentOrders[0].items.length, 1);
+    assert.equal(summary.recentOrders[0].items[0].productName, 'Casque Bluetooth');
 
     assert.equal(summary.charts.orderTrend.length, 14);
     const todayPoint = summary.charts.orderTrend[13];

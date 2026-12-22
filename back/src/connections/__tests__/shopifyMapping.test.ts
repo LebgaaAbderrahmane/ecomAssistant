@@ -1,6 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { contactFromOrder, normalizePhone, productFromShopify } from '../shopifyMapping';
+import {
+  contactFromOrder,
+  normalizePhone,
+  orderLinesFromShopify,
+  orderTotalFromShopify,
+  productFromShopify,
+} from '../shopifyMapping';
 
 const snowboard = {
   id: 1, title: 'Snowboard', status: 'active', published_at: '2026-01-01', images: [{ src: 'https://x/1.png' }],
@@ -28,6 +34,25 @@ describe('productFromShopify', () => {
     assert.equal(available({ status: 'archived' }), false);
     assert.equal(available({ published_at: null }), false);
   });
+
+  it('sets price to the lowest in-stock variant price and saves optionNames', () => {
+    const shoes = {
+      ...snowboard,
+      title: 'Shoes',
+      options: [
+        { name: 'Size', position: 1, values: ['41', '42', '43'] },
+        { name: 'Color', position: 2, values: ['Black'] },
+      ],
+      variants: [
+        { id: 1, title: '41 / Black', option1: '41', option2: 'Black', price: '10000.00', inventory_management: 'shopify', inventory_policy: 'deny', inventory_quantity: 0 },
+        { id: 2, title: '42 / Black', option1: '42', option2: 'Black', price: '13000.00', inventory_management: 'shopify', inventory_policy: 'deny', inventory_quantity: 2 },
+        { id: 3, title: '43 / Black', option1: '43', option2: 'Black', price: '12000.00', inventory_management: 'shopify', inventory_policy: 'deny', inventory_quantity: 1 },
+      ],
+    };
+    const product = productFromShopify(shoes, 'DZD');
+    assert.equal(product.price, 12000);
+    assert.deepEqual(product.optionNames, ['Size', 'Color']);
+  });
 });
 
 describe('normalizePhone', () => {
@@ -54,5 +79,140 @@ describe('contactFromOrder', () => {
 
   it('an order with no address and no customer is still readable', () => {
     assert.deepEqual(contactFromOrder({}), { phone: null, name: 'Client', wilaya: '', commune: '', address: '' });
+  });
+});
+
+describe('orderLinesFromShopify', () => {
+  it('maps every line with option, variantId, position, and unit price after discounts', () => {
+    const order = {
+      line_items: [
+        {
+          product_id: 101,
+          variant_id: 201,
+          title: 'Shoes',
+          variant_title: '42 / Black',
+          quantity: 2,
+          price: '5000.00',
+          discount_allocations: [{ amount: '1000.00' }],
+        },
+        {
+          product_id: 102,
+          variant_id: 202,
+          title: 'Shirt',
+          variant_title: 'Default Title',
+          quantity: 1,
+          price: '3000.00',
+          discount_allocations: [],
+        },
+        {
+          product_id: null,
+          variant_id: null,
+          title: 'Gift wrap',
+          variant_title: null,
+          quantity: 3,
+          price: '100.00',
+          discount_allocations: [{ amount: '10.00' }, { amount: '5.00' }],
+        },
+      ],
+    };
+
+    assert.deepEqual(orderLinesFromShopify(order), [
+      {
+        platformProductId: '101',
+        title: 'Shoes',
+        variantId: '201',
+        optionLabel: '42 / Black',
+        quantity: 2,
+        unitPrice: 4500,
+        rawPrice: '5000.00',
+        position: 0,
+      },
+      {
+        platformProductId: '102',
+        title: 'Shirt',
+        variantId: '202',
+        optionLabel: '',
+        quantity: 1,
+        unitPrice: 3000,
+        rawPrice: '3000.00',
+        position: 1,
+      },
+      {
+        platformProductId: null,
+        title: 'Gift wrap',
+        variantId: null,
+        optionLabel: '',
+        quantity: 3,
+        unitPrice: 95,
+        rawPrice: '100.00',
+        position: 2,
+      },
+    ]);
+  });
+
+  it('rounds discounted unit price to 2 decimals and never goes below zero', () => {
+    const order = {
+      line_items: [
+        { product_id: 1, variant_id: 2, title: 'Pen', variant_title: '', quantity: 3, price: '100.00', discount_allocations: [{ amount: '10.00' }] },
+        { product_id: 3, variant_id: 4, title: 'Free', variant_title: 'Default Title', quantity: 1, price: '50.00', discount_allocations: [{ amount: '80.00' }] },
+      ],
+    };
+
+    const lines = orderLinesFromShopify(order);
+    assert.equal(lines[0].unitPrice, 96.67);
+    assert.equal(lines[1].unitPrice, 0);
+  });
+
+  it('uses current_quantity, drops zero-quantity lines, and divides discounts by original quantity', () => {
+    const order = {
+      total_price: '16000.00',
+      current_total_price: '5100.00',
+      line_items: [
+        {
+          product_id: 101,
+          variant_id: 201,
+          title: 'Removed',
+          variant_title: 'M',
+          quantity: 2,
+          current_quantity: 0,
+          price: '3000.00',
+          discount_allocations: [],
+        },
+        {
+          product_id: 102,
+          variant_id: 202,
+          title: 'ZeroQty',
+          variant_title: '',
+          quantity: 0,
+          price: '1000.00',
+          discount_allocations: [],
+        },
+        {
+          product_id: 103,
+          variant_id: 203,
+          title: 'Shoes',
+          variant_title: '42',
+          quantity: 2,
+          current_quantity: 1,
+          price: '5000.00',
+          discount_allocations: [{ amount: '1000.00' }],
+        },
+      ],
+    };
+
+    assert.deepEqual(orderLinesFromShopify(order), [
+      {
+        platformProductId: '103',
+        title: 'Shoes',
+        variantId: '203',
+        optionLabel: '42',
+        quantity: 1,
+        unitPrice: 4500,
+        rawPrice: '5000.00',
+        position: 0,
+      },
+    ]);
+    assert.equal(orderTotalFromShopify(order), 5100);
+    assert.equal(orderTotalFromShopify({ total_price: '9000.00' }), 9000);
   });
 });

@@ -54,7 +54,7 @@ currently emits it (liveness, not readiness).
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `tool_name` | string | One of the 11 contract tools (below). |
+| `tool_name` | string | One of the 12 contract tools (below). |
 | `entities_json` | string | JSON object of agent-supplied arguments. |
 | `identity` | Identity | `conversation_id` (required), `merchant_id`, `customer_id`. |
 | `idempotency_key` | string | Same value on every try of the same order. The agent sends the Draft id with `createOrder` only, because a Draft spans many messages (ADR 0007). Empty means the caller has none. Only `createOrder` reads it: it makes one order per key and returns the first order on a repeat. |
@@ -102,14 +102,15 @@ of the `error` text. The agent (`turn/infra/back.py`) maps it to typed results. 
 
 | Wire `error_code` | When |
 | --- | --- |
-| `ERROR_CODE_INVALID_ARGUMENT` | A tool argument is missing or wrong. |
+| `ERROR_CODE_INVALID_ARGUMENT` | A tool argument is missing or wrong (including a missing, unknown or foreign `variantId` on `createOrder` and `modifyOrder`). |
 | `ERROR_CODE_NOT_FOUND` | No such product, order, conversation or delivery cost. |
 | `ERROR_CODE_UNKNOWN_COMMUNE` | `createOrder` / `modifyOrder`: the commune is not known, or not in that wilaya. |
-| `ERROR_CODE_OUT_OF_STOCK` | `createOrder`: the product is out of stock. The `turn/` agent also treats `ERROR_CODE_NOT_FOUND` from `createOrder` (the product is gone) the same way: it tells the customer the product is no longer available. |
+| `ERROR_CODE_OUT_OF_STOCK` | `createOrder` / `modifyOrder`: the product or chosen option is out of stock (error names the product and option). The `turn/` agent also treats `ERROR_CODE_NOT_FOUND` from `createOrder` (the product is gone) the same way: it tells the customer the product (and option) is no longer available. |
 | `ERROR_CODE_ORDER_ALREADY_CANCELLED` | `cancelOrder`, `confirmOrder`: the order is already cancelled. The `turn/` agent treats it as "the order is cancelled" for both: it tells the customer the order is cancelled. Also answered when a parallel call cancelled the order between the read and the write. |
 | `ERROR_CODE_NO_PENDING_ORDER` | `confirmOrder`, `cancelOrder`, `modifyOrder`: the order can no longer change. `modifyOrder` and `cancelOrder` accept only `PENDING` and `CONFIRMED` orders with no `trackingNumber` (a chat order is `CONFIRMED` right after the yes); `confirmOrder` accepts only `PENDING` (a `CONFIRMED` order is a success). Anything from `SHIPPED` on, or a parcel (`trackingNumber`), is refused. `modifyOrder` also answers it for a `CANCELLED` or missing order. |
 | `ERROR_CODE_HUMAN_TAKEOVER` | A read tool was refused (see below). |
 | `ERROR_CODE_INTERNAL` | The tool crashed. |
+| `ERROR_CODE_ORDER_CHANGED` | `modifyOrder`: the order in `back` is not the `expected` one and does not already match the requested state. The agent reads the order again. |
 
 ### gRPC status codes (hard errors)
 
@@ -133,22 +134,25 @@ On `success=false` with a gRPC OK status, `data_json` may still carry useful
 context:
 
 - `searchProducts` NOT_FOUND → `{"query": "..."}` alongside the `error`.
+- `createOrder` / `modifyOrder` option refusal (`INVALID_ARGUMENT` or `OUT_OF_STOCK`) → `{"productId": "...", "variantId": "...", "optionError": "missing_option" | "unknown_option" | "out_of_stock"}` alongside the `error`, so the agent knows which line it is and can ask again instead of failing the Turn. `variantId` is absent when the line sent none.
+- `createOrder` / `modifyOrder` `NOT_FOUND` → `{"productId": "..."}`, the line whose product is gone.
+- `createOrder` / `modifyOrder` changed price (`INVALID_ARGUMENT`): a line's `unitPrice` differs from today's → `{"optionError": "price_changed", "productId", "variantId", "unitPrice", "priceChanges": [{"productId", "variantId", "unitPrice"}]}`. `priceChanges` lists every such line; `variantId` is null for a product with no options.
 - All other failures → `"{}"` with the explanation in `error`.
 
 ### data_json shapes per tool
 
 | Tool | `success=true` `data_json` shape |
 | --- | --- |
-| `searchProducts` | `{"products": [Product], "more"}` — `Product = {id, name, price, currency, stockStatus, description, imageUrl}`. `more` comes only with an empty query: the shop has more than the 20 products sent |
+| `searchProducts` | `{"products": [Product], "more"}` — `Product = {id, name, price, currency, stockStatus, description, imageUrl, options, optionNames}`, where each option is `{variantId, values, label, price, inStock}` (empty for "Default Title"). `more` comes only with an empty query: the shop has more than the 20 products sent |
 | `selectProduct` | `{"productId", "productName", "price", "currency", "stockStatus", "description"}` |
 | `getProductDetails` | `{"productId", "productName", "description", "price", "currency", "stockStatus", "category"}` |
 | `suggestProducts` | `{"products": [Product], "recommended": true, "basedOn": "preferences" \| "popular"}` |
 | `calculateShipping` | `{"wilaya", "cost"}` |
 | `checkCommune` | `{"wilaya", "commune"}`, the official names. `UNKNOWN_COMMUNE` when no commune is sure |
 | `getOrderStatus` | `{"orderId", "status", "trackingNumber"}` |
-| `createOrder` | `{"orderId", "productName", "quantity", "price", "totalAmount", "deliveryCost", "wilaya", "commune", "address"}` |
+| `createOrder` | `{"orderId", "items", "productName", "quantity", "totalAmount", "deliveryCost", "wilaya", "commune", "address", "currency"}` — input takes `items: [{productId, variantId?, quantity, unitPrice?}]`, `wilaya`, `commune`, optional `address` |
 | `confirmOrder` | `{"orderId", "productName", "status"}` |
-| `modifyOrder` | `{"orderId", "productName", "quantity", "wilaya", "commune", "address", "deliveryCost", "totalAmount"}` |
+| `modifyOrder` | `{"orderId", "items", "productName", "quantity", "wilaya", "commune", "address", "deliveryCost", "totalAmount", "currency"}` — input takes optional `items: [{productId, variantId?, quantity, unitPrice?}]` (full list), `wilaya`, `commune`, `address`, `expected: {items, wilaya, commune, address, deliveryCost}` |
 | `cancelOrder` | `{"orderId", "productName", "status"}` |
 | `escalateConversation` | `{"escalated": true, "reason"}` or `{"escalated": false}` (already taken over) |
 
@@ -180,7 +184,7 @@ Shopify order, the confirmation template, merchant messages).
 | Field | Type | Notes |
 | --- | --- | --- |
 | `customer` | `CustomerContext` | `name`, `language`, `wilaya`, `commune`. Empty string when unknown. |
-| `current_order` | `OrderContext` | From `Conversation.currentOrderId`. Unset when there is none. |
+| `current_order` | `OrderContext` | From `Conversation.currentOrderId`. Unset when there is none. Carries `items` (`repeated OrderLine`: `product_id`, `product_name`, `variant_id`, `option_label`, `quantity`, `unit_price`), totals, delivery cost, address, status, tracking number, and currency. |
 | `current_product` | `ProductContext` | From `Conversation.currentProductId`. Unset when there is none. |
 | `messages` | `repeated ContextMessage` | The last `message_limit` messages, oldest first, with `sender` (`SENDER_CUSTOMER`, `SENDER_AI`, `SENDER_MERCHANT`), `text` and `created_at` (ISO 8601, UTC). It includes the message being processed. |
 

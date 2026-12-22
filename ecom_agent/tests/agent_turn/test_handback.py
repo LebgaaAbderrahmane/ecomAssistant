@@ -21,7 +21,10 @@ def hand_back(make_deps):
 
 
 def merchant_edits(shop, **changes) -> None:
-    shop.orders[shop.current_order_id].update(changes)
+    order = shop.orders[shop.current_order_id]
+    if "quantity" in changes and order.get("items"):
+        order["items"][0]["quantity"] = changes["quantity"]
+    order.update(changes)
 
 
 def test_a_made_order_becomes_the_order_of_the_session(make_deps, shop, store):
@@ -52,8 +55,12 @@ def test_the_next_message_changes_the_order_the_merchant_made(make_deps, shop, s
     shop.calls.clear()
 
     _, sent = say(make_deps, "dir 3", cart_ops=[op("set_qty", quantity=3)])
+    assert '"kind":"confirm_change"' in sent and shop.calls == []
 
-    assert [(c["name"], c["args"]) for c in shop.calls] == [("modifyOrder", {"quantity": 3})]
+    _, sent = say(make_deps, "wah", answer="yes")
+
+    assert [c["name"] for c in shop.calls] == ["modifyOrder"]
+    assert shop.calls[0]["args"]["items"] == [{"productId": "p1", "quantity": 3, "unitPrice": 12000.0}]
     assert '"kind":"order_changed"' in sent
     assert '"quantity":3' in sent and "Nike Air Max" in sent
     assert store.load("c1").order.cart[0].quantity == 3
@@ -242,4 +249,4 @@ def test_a_paid_order_keeps_the_unread_message(make_deps, shop, store):
     run_turn(replace(handback(), trigger=Trigger.ORDER_CONFIRMED), make_deps(down(), phrases("...")))
 
     assert (store.load("c1").state, store.load("c1").order.id) == (State.ORDERED, "o1")
-    assert run_turn(failed, make_deps(understands(search="Nike"), phrases("3andna Nike."))).reply == "3andna Nike."
+    assert run_turn(failed, make_deps(understands(search="Nike"), phrases("3andna Nike b 12000 DA."))).reply == "3andna Nike b 12000 DA."

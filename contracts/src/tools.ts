@@ -19,7 +19,7 @@ export type ToolName = (typeof TOOL_NAMES)[number];
 
 export type ToolOutcome = 'SUCCESS' | 'NOT_FOUND' | 'AMBIGUOUS';
 
-export type ToolArgType = 'string' | 'integer' | 'number' | 'boolean' | 'string[]';
+export type ToolArgType = 'string' | 'integer' | 'number' | 'boolean' | 'string[]' | 'object' | 'object[]';
 
 export interface ToolArg {
   name: string;

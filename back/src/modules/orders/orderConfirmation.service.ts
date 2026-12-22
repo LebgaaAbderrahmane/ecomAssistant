@@ -8,7 +8,7 @@ import { waitsForCodConfirmation } from './confirmationRules';
 export const sendOrderConfirmation = async (orderId: string) => {
   const order = await prisma.order.findUniqueOrThrow({
     where: { id: orderId },
-    include: { customer: true },
+    include: { customer: true, items: { orderBy: { position: 'asc' } } },
   });
 
   if (!waitsForCodConfirmation(order.status)) {
@@ -29,10 +29,9 @@ export const sendOrderConfirmation = async (orderId: string) => {
 
   const messages = buildOrderConfirmationText(
     {
-      productName: order.productName,
-      quantity: order.quantity,
+      items: order.items,
       totalAmount: order.totalAmount,
-      currency: 'DZD',
+      currency: order.currency || 'DZD',
       wilaya: order.wilaya,
       commune: order.commune,
       clientName: order.customer.name,

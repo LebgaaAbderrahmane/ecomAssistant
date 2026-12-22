@@ -72,6 +72,13 @@ cases:
   metadata: {lang: derdja_latin}
 
 # Mixed messages
+- name: mixed_product_and_delivery_question
+  inputs:
+    steps: ["Nike w chhal livraison l Oran?"]
+  expected_output:
+    reply: gives both the Nike Air Max price (12000 DA) and the delivery cost to Oran (600 DA)
+  metadata: {lang: derdja_latin}
+
 - name: mixed_summary_yes_and_question
   inputs:
     steps: ["nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "ih s7i7, w chhal tdir livraison l Oran?"]
@@ -90,10 +97,10 @@ cases:
 
 - name: cod_no_with_change_is_not_a_cancel
   inputs:
-    steps: ["@order_created", "la, dirli zouj machi wa7da"]
+    steps: ["@order_created", "la, dirli zouj machi wa7da", "wah"]
   expected_output:
     results: [changed]
-    reply: changes the quantity to 2, does not cancel
+    reply: asks the new total (24600 DA), then changes the quantity to 2 and does not cancel
   metadata: {lang: derdja_latin}
 
 - name: cod_new_address
@@ -139,3 +146,23 @@ cases:
   expected_output:
     escalated: true
   metadata: {lang: derdja_arabic}
+
+# Sold out option: tells the customer what is left and never picks another one
+- name: option_sold_out_shows_remaining_derdja
+  inputs:
+    steps: ["nheb Baskets Puma 42 7amra", "mela dirli 43", "Oran, Es Senia, rue 5", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p4, variantId: p4-43-blk, optionLabel: "43 / Black", quantity: 1, totalAmount: 10100}
+    reply: says 42 Red is sold out and shows remaining in-stock options without picking another, then takes 43 / Black automatically (only one 43 left) and confirms
+  metadata: {lang: derdja_latin}
+
+# One line of two sells out between the Summary and the yes
+- name: one_line_sold_out_at_yes_derdja
+  inputs:
+    steps: ["nheb Nike w montre Casio", "Oran, Es Senia, cité 200 logements", "@sold_out p2", "ih", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p1, quantity: 1, totalAmount: 12600}
+    reply: says the Casio watch is sold out, shows the new summary with the Nike only and waits for a new yes
+  metadata: {lang: derdja_latin}

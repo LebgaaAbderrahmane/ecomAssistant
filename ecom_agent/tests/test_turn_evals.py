@@ -4,7 +4,7 @@ import json
 from pydantic_evals.evaluators import EvaluatorContext
 
 from turn_evals.chat import ChatResult, Expected, Turn
-from turn_evals.checks import OrderResults
+from turn_evals.checks import NoRepeatedReplies, OrderResults
 from turn_evals.fake_shop import FakeShop
 
 NO_PENDING_ORDER, ALREADY_CANCELLED, OUT_OF_STOCK, NOT_FOUND = 6, 5, 4, 2
@@ -15,7 +15,10 @@ def answer(shop: FakeShop, tool: str, key: str | None = None, **args) -> dict:
 
 
 def create(shop: FakeShop, key: str = "d1", product: str = "p1") -> dict:
-    return answer(shop, "createOrder", key, productId=product, quantity=2, wilaya="Oran", commune="Es Senia", address="x")
+    return answer(
+        shop, "createOrder", key, items=[{"productId": product, "quantity": 2}],
+        wilaya="Oran", commune="Es Senia", address="x",
+    )
 
 
 def test_a_shipped_order_can_no_longer_be_confirmed_or_cancelled():
@@ -71,3 +74,32 @@ def test_the_expected_writes_on_the_last_step_pass():
     turns = [Turn(customer="la", agent="..."), Turn(customer="la, annuliha", agent="...", wrote=["cancelled"])]
 
     assert all(check(turns, Expected(results=["cancelled"])).values())
+
+
+def test_an_unknown_option_names_its_line_like_back():
+    refused = answer(
+        FakeShop(), "createOrder", "d1", items=[{"productId": "p4", "variantId": "gone", "quantity": 1}],
+        wilaya="Oran", commune="Es Senia", address="x",
+    )
+
+    assert (refused["productId"], refused["variantId"], refused["optionError"]) == ("p4", "gone", "unknown_option")
+
+
+def _repeat_check(replies: list[str | None]) -> bool:
+    turns = [Turn(customer=f"m{i}", agent=r) for i, r in enumerate(replies)]
+    output = ChatResult(turns=turns, results=[], escalated=False, failed_turns=0, created=None)
+    ctx = EvaluatorContext(
+        name="c", inputs=None, metadata=None, expected_output=Expected(), output=output,
+        duration=0, _span_tree=None, attributes={}, metrics={},
+    )
+    return NoRepeatedReplies().evaluate(ctx).value
+
+
+def test_no_repeated_replies_catches_exact_and_near_duplicates():
+    assert _repeat_check(["Dans quelle wilaya êtes-vous ?", "Dans quelle wilaya êtes-vous ?"]) is False
+    assert _repeat_check(["Dans quelle wilaya êtes-vous ?", "dans quelle wilaya etes-vous svp"]) is False
+    assert _repeat_check([
+        "La livraison vers Alger coûte 400 DA.",
+        "La livraison vers Oran coûte 600 DA.",
+    ]) is True
+    assert _repeat_check(["Nike Air Max : 12 000 DA.", "Vous êtes de quelle wilaya ?"]) is True

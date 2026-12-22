@@ -6,6 +6,7 @@ import {
   decodeInboxCursor,
   encodeInboxCursor,
   parseInboxFilter,
+  serializeContextOrder,
   serializeMessage,
 } from '../inbox.helpers'
 
@@ -74,5 +75,78 @@ describe('inbox helpers', () => {
         .deliveryError,
       'timeout',
     )
+  })
+
+  it('serializes context orders with items and without top-level productName or quantity', () => {
+    const serialized = serializeContextOrder({
+      id: 'ord-1',
+      merchantId: 'mer-1',
+      customerId: 'cus-1',
+      platformOrderId: 'SHOP-42',
+      wilaya: 'Alger',
+      commune: 'Hydra',
+      address: '5 rue Didouche',
+      totalAmount: 12500,
+      currency: 'DZD',
+      deliveryCost: 500,
+      status: 'PENDING',
+      trackingNumber: null,
+      deliveryProvider: null,
+      noAnswerAt: null,
+      notifyPending: false,
+      createdAt: new Date('2026-12-18T10:00:00.000Z'),
+      updatedAt: new Date('2026-12-18T10:00:00.000Z'),
+      items: [
+        {
+          id: 'line-1',
+          orderId: 'ord-1',
+          productId: 'prod-1',
+          productName: 'Shoes',
+          variantId: 'var-1',
+          optionLabel: '42 / Black',
+          quantity: 2,
+          unitPrice: 4500,
+          position: 0,
+        },
+        {
+          id: 'line-2',
+          orderId: 'ord-1',
+          productId: 'prod-2',
+          productName: 'Shirt',
+          variantId: null,
+          optionLabel: '',
+          quantity: 1,
+          unitPrice: 3000,
+          position: 1,
+        },
+      ],
+    })
+
+    assert.equal('productName' in serialized, false)
+    assert.equal('quantity' in serialized, false)
+    assert.deepEqual(serialized.items, [
+      {
+        id: 'line-1',
+        orderId: 'ord-1',
+        productId: 'prod-1',
+        productName: 'Shoes',
+        variantId: 'var-1',
+        optionLabel: '42 / Black',
+        quantity: 2,
+        unitPrice: 4500,
+        position: 0,
+      },
+      {
+        id: 'line-2',
+        orderId: 'ord-1',
+        productId: 'prod-2',
+        productName: 'Shirt',
+        variantId: null,
+        optionLabel: '',
+        quantity: 1,
+        unitPrice: 3000,
+        position: 1,
+      },
+    ])
   })
 })

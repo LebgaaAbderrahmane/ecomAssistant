@@ -222,9 +222,9 @@ def test_the_message_sent_again_gets_its_answer(make_deps):
     goes_unanswered(customer_says("3andkom Nike?", message_id="m1"), make_deps(down(), phrases("...")))
     llm1 = understands(search="Nike")
 
-    out = run_turn(customer_says("3andkom Nike?", message_id="m1"), make_deps(llm1, phrases("3andna Nike.")))
+    out = run_turn(customer_says("3andkom Nike?", message_id="m1"), make_deps(llm1, phrases("3andna Nike b 12000 DA.")))
 
-    assert out.reply == "3andna Nike."
+    assert out.reply == "3andna Nike b 12000 DA."
     assert llm1.prompts[0].endswith("Customer message:\n3andkom Nike?")
 
 
@@ -233,9 +233,9 @@ def test_the_next_message_is_read_together_with_the_failed_one(make_deps, shop, 
     quick = FakeQuickCheck(yes=0.99)
     llm1 = understands(search="Nike")
 
-    out = run_turn(customer_says("ih", message_id="m2"), make_deps(llm1, phrases("ok"), quick))
+    out = run_turn(customer_says("ih", message_id="m2"), make_deps(llm1, phrases("Nike Air Max b 12000 DA."), quick))
 
-    assert out.reply == "ok"
+    assert out.reply == "Nike Air Max b 12000 DA."
     assert llm1.prompts[0].endswith("Customer message:\nla, dirli wa7da bark\nih")
     assert quick.prompts == []
     assert store.load("c1").unread == []
@@ -254,7 +254,7 @@ def test_three_failed_turns_in_a_row_escalate_with_stuck(make_deps):
     third = run_turn(customer_says("...", message_id="m-failed"), make_deps(down(), phrases("...")))
 
     assert third.escalation == "stuck"
-    assert third.reply == "Wahed men l'boutique ghadi yjawbek dorka."
+    assert third.reply == "Wahed men l'boutique rah yjawbek dorka."
 
 
 def test_a_good_turn_resets_the_failed_count(make_deps):
@@ -269,9 +269,9 @@ def test_a_good_turn_resets_the_failed_count(make_deps):
 def test_fallback_model_answers_when_the_main_model_fails(make_deps, shop):
     main, fallback = down(), understands(search="Nike")
 
-    out = run_turn(customer_says("3andkom Nike?"), make_deps([main, fallback], phrases("3andna Nike.")))
+    out = run_turn(customer_says("3andkom Nike?"), make_deps([main, fallback], phrases("3andna Nike b 12000 DA.")))
 
-    assert out.reply == "3andna Nike."
+    assert out.reply == "3andna Nike b 12000 DA."
     assert len(main.prompts) == 1
     assert shop.calls == [{"name": "searchProducts", "args": {"product": "Nike"}}]
 
@@ -280,9 +280,9 @@ def test_a_slow_main_model_times_out_and_the_fallback_answers(make_deps, monkeyp
     monkeypatch.setattr(budget, "LLM_CALL_SECONDS", 0.05)
     slow = FakeLLM("{}", sleeps=5)
 
-    out = run_turn(customer_says("3andkom Nike?"), make_deps([slow, understands(search="Nike")], phrases("3andna Nike.")))
+    out = run_turn(customer_says("3andkom Nike?"), make_deps([slow, understands(search="Nike")], phrases("3andna Nike b 12000 DA.")))
 
-    assert out.reply == "3andna Nike."
+    assert out.reply == "3andna Nike b 12000 DA."
 
 
 def test_a_turn_makes_at_most_three_llm_calls(make_deps):
@@ -297,7 +297,7 @@ def test_a_turn_makes_at_most_three_llm_calls(make_deps):
 
 def test_each_llm_call_gets_a_timeout_inside_the_turn_budget(make_deps, clock):
     llm1 = FakeLLM(understands(search="Nike").answer, clock=clock, takes=6.5)
-    llm2 = phrases("...")
+    llm2 = phrases("3andna Nike Air Max b 12000 DA.")
 
     run_turn(customer_says("3andkom Nike?"), make_deps(llm1, llm2))
 
@@ -306,7 +306,7 @@ def test_each_llm_call_gets_a_timeout_inside_the_turn_budget(make_deps, clock):
 
 
 def test_the_provider_sdk_never_retries_on_its_own(make_deps):
-    llm1, llm2 = understands(search="Nike"), phrases("...")
+    llm1, llm2 = understands(search="Nike"), phrases("3andna Nike Air Max b 12000 DA.")
 
     run_turn(customer_says("3andkom Nike?"), make_deps(llm1, llm2))
 
@@ -362,3 +362,30 @@ def test_the_same_question_reaches_llm2_once(make_deps, monkeypatch):
     run_turn(customer_says("Nike w Montre"), make_deps(understands(search="Nike"), llm2))
 
     assert llm2.prompts[0].count("ask_product") == 1
+
+
+def test_llm2_receives_last_4_shop_messages_and_reads_chat_only_once(make_deps, shop):
+    from dataclasses import replace
+    from datetime import UTC, datetime, timedelta
+    from models.backend import BackendMessage
+
+    start = datetime(2026, 12, 17, 10, 0, tzinfo=UTC)
+    lines = [
+        ("ai", "shop 1"), ("customer", "c1"),
+        ("ai", "shop 2"), ("customer", "c2"),
+        ("merchant", "shop 3"), ("customer", "c3"),
+        ("ai", "shop 4"), ("customer", "c4"),
+        ("ai", "shop 5"), ("customer", "3andkom Nike?"),
+    ]
+    shop.chat = [BackendMessage(sender=s, text=t, created_at=start + timedelta(minutes=i)) for i, (s, t) in enumerate(lines)]
+    turn = replace(customer_says("3andkom Nike?"), sent_at=shop.chat[-1].created_at)
+    llm2 = phrases("3andna Nike Air Max b 12000 DA.")
+
+    out = run_turn(turn, make_deps(understands(search="Nike"), llm2))
+
+    assert out.reply == "3andna Nike Air Max b 12000 DA."
+    assert len(shop.chat_calls) == 1
+    prompt = llm2.prompts[0]
+    assert "shop 1" not in prompt
+    assert all(f"shop {n}" in prompt for n in range(2, 6))
+    assert "3andkom Nike?" in prompt

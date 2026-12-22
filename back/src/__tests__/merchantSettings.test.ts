@@ -95,8 +95,11 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     });
     const order = await prisma.order.create({
       data: {
-        merchantId, customerId: customer.id, productId: product.id, platformOrderId: randomUUID(), productName: 'Nike',
+        merchantId, customerId: customer.id, platformOrderId: randomUUID(),
         totalAmount: 12000, wilaya: 'Oran', commune: 'Es Senia',
+        items: {
+          create: [{ productId: product.id, productName: 'Nike', variantId: null, optionLabel: '', quantity: 1, unitPrice: 12000, position: 0 }],
+        },
       },
     });
     const token = generateToken({ merchantId, email });
@@ -122,7 +125,8 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
   const allOrderMessages = async () => {
     const { merchantId, customer, order } = shop;
     const details = {
-      merchantId, customerId: customer.id, customerName: 'Client', customerPhone: customer.phone!, productName: 'Nike',
+      merchantId, customerId: customer.id, customerName: 'Client', customerPhone: customer.phone!,
+      items: [{ productName: 'Nike', optionLabel: '', quantity: 1 }],
       platformOrderId: order.platformOrderId, totalAmount: 12000, wilaya: 'Oran',
     };
     await load.sendOrderConfirmation(order.id);
@@ -214,7 +218,10 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
       'x-shopify-hmac-sha256': hmac, 'x-shopify-shop-domain': shopDomain,
     });
     assert.equal(res.status, 200);
-    return prisma.order.findFirstOrThrow({ where: { merchantId, platformOrderId: body.id }, include: { customer: true } });
+    return prisma.order.findFirstOrThrow({
+      where: { merchantId, platformOrderId: body.id },
+      include: { customer: true, items: { orderBy: { position: 'asc' } } },
+    });
   };
 
   it('website order with the phone in the delivery address only: the customer is asked', async () => {
@@ -351,14 +358,66 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     const again = await websiteOrder(shopifyOrder({ line_items: [bag] }));
     const custom = await websiteOrder(shopifyOrder({ line_items: [{ ...bag, product_id: null, title: 'Gift card' }] }));
 
-    assert.deepEqual([order.productName, order.quantity, order.status], ['Blue bag', 2, 'PENDING']);
-    assert.equal(again.productId, order.productId);
-    assert.notEqual(custom.productId, order.productId);
-    const product = await prisma.product.findUniqueOrThrow({ where: { id: order.productId } });
+    assert.deepEqual([order.items[0].productName, order.items[0].quantity, order.status], ['Blue bag', 2, 'PENDING']);
+    assert.equal(again.items[0].productId, order.items[0].productId);
+    assert.notEqual(custom.items[0].productId, order.items[0].productId);
+    const product = await prisma.product.findUniqueOrThrow({ where: { id: order.items[0].productId } });
     assert.deepEqual([product.platformProductId, product.price, product.available], ['987', 6000, false]);
     // Once for each product, not for each order.
     assert.equal(await prisma.notification.count({ where: { merchantId, type: 'order_unknown_product' } }), 2);
     await until(() => sent.length === 3);
+  });
+
+  it('multi-line Shopify order saves every line with options, discounts, exact total, and notifies once per order for unknown products', async () => {
+    const { prisma } = load;
+    const { merchantId } = shop;
+    const order = await websiteOrder(
+      shopifyOrder({
+        total_price: '12600.00',
+        total_shipping_price_set: { shop_money: { amount: '600.00' } },
+        line_items: [
+          {
+            product_id: 701,
+            variant_id: 801,
+            title: 'Shoes',
+            variant_title: '42 / Black',
+            quantity: 2,
+            price: '5000.00',
+            discount_allocations: [{ amount: '1000.00' }],
+          },
+          {
+            product_id: 702,
+            variant_id: 802,
+            title: 'Shirt',
+            variant_title: 'Default Title',
+            quantity: 1,
+            price: '3000.00',
+            discount_allocations: [],
+          },
+        ],
+      }),
+    );
+
+    assert.equal(order.totalAmount, 12600);
+    assert.equal(order.deliveryCost, 600);
+    assert.deepEqual(
+      order.items.map((i) => ({
+        productName: i.productName,
+        variantId: i.variantId,
+        optionLabel: i.optionLabel,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        position: i.position,
+      })),
+      [
+        { productName: 'Shoes', variantId: '801', optionLabel: '42 / Black', quantity: 2, unitPrice: 4500, position: 0 },
+        { productName: 'Shirt', variantId: '802', optionLabel: '', quantity: 1, unitPrice: 3000, position: 1 },
+      ],
+    );
+    // Two unknown products in one order -> one notification for that order.
+    assert.equal(await prisma.notification.count({ where: { merchantId, type: 'order_unknown_product' } }), 1);
+    await until(() => sent.length === 1);
+    assert.match(sent[0], /Shoes 42 \/ Black x2, Shirt x1/);
   });
 
   it('old synced order with an unknown product: it is kept, with no notification', async () => {
@@ -366,8 +425,43 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     const { merchantId } = shop;
     await syncOrders([shopifyOrder({ created_at: new Date(Date.now() - 25 * HOUR).toISOString(), line_items: [{ product_id: 5, title: 'Old bag', quantity: 1, price: '1' }] })]);
 
-    assert.equal(await prisma.order.count({ where: { merchantId, productName: 'Old bag' } }), 1);
+    assert.equal(await prisma.order.count({ where: { merchantId, items: { some: { productName: 'Old bag' } } } }), 1);
     assert.equal(await prisma.notification.count({ where: { merchantId, type: 'order_unknown_product' } }), 0);
+  });
+
+  it('skips a Shopify order whose lines are all removed and uses current_total_price when a line is dropped', async () => {
+    const { prisma } = load;
+    const { merchantId } = shop;
+    const emptyOrderId = randomUUID();
+    const editedOrderId = randomUUID();
+
+    await syncOrders([
+      shopifyOrder({
+        id: emptyOrderId,
+        line_items: [{ product_id: 901, title: 'Gone', quantity: 2, current_quantity: 0, price: '3000.00' }],
+      }),
+      shopifyOrder({
+        id: editedOrderId,
+        total_price: '10600.00',
+        current_total_price: '5100.00',
+        total_shipping_price_set: { shop_money: { amount: '600.00' } },
+        line_items: [
+          { product_id: 902, title: 'Removed', quantity: 1, current_quantity: 0, price: '5000.00' },
+          { product_id: 903, title: 'Kept', quantity: 2, current_quantity: 1, price: '5000.00', discount_allocations: [{ amount: '1000.00' }] },
+        ],
+      }),
+    ]);
+
+    assert.equal(await prisma.order.findFirst({ where: { merchantId, platformOrderId: emptyOrderId } }), null);
+    const saved = await prisma.order.findFirstOrThrow({
+      where: { merchantId, platformOrderId: editedOrderId },
+      include: { items: { orderBy: { position: 'asc' } } },
+    });
+    assert.equal(saved.totalAmount, 5100);
+    assert.deepEqual(
+      saved.items.map((i) => ({ productName: i.productName, quantity: i.quantity, unitPrice: i.unitPrice })),
+      [{ productName: 'Kept', quantity: 1, unitPrice: 4500 }],
+    );
   });
 
   it('a shop that had "Confirmed" as default status: an unpaid order still asks the customer', async () => {

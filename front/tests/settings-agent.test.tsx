@@ -48,9 +48,10 @@ describe('AgentSettings', () => {
     expect(textarea.value).not.toContain('{orderId}')
     expect(screen.getByText(/Ahmed Benali/)).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Product name' }))
-    expect(textarea.value).toContain('[Product name]')
+    fireEvent.click(screen.getByRole('button', { name: 'Products' }))
+    expect(textarea.value).toContain('[Products]')
     expect(textarea.value).not.toContain('{productName}')
+    expect(screen.getByText(/full list of products/i)).toBeInTheDocument()
   })
 
   it('keeps save disabled until dirty, resets and posts the full config', async () => {

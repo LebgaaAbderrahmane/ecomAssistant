@@ -11,6 +11,8 @@ import { orderInclude, serializeOrder, type OrderWithRelations } from './seriali
 import { holdAgent } from './holdAgent';
 import { announceOrderCreated } from './announceOrder';
 import { FakeOrderInput } from '../../validators/order.validator';
+import { resolveOrderVariant } from '../../connections/productOptions';
+import { roundMoney } from './orderItems';
 import eventBus from '../../events/eventBus';
 import { assertUsageLimit } from '../billing/billing.quota';
 
@@ -44,7 +46,16 @@ export const getOrders = async (
     where.OR = [
       { customer: { name: { contains: search, mode: 'insensitive' } } },
       { customer: { phone: { contains: search } } },
-      { productName: { contains: search, mode: 'insensitive' } },
+      {
+        items: {
+          some: {
+            OR: [
+              { productName: { contains: search, mode: 'insensitive' } },
+              { optionLabel: { contains: search, mode: 'insensitive' } },
+            ],
+          },
+        },
+      },
     ];
   }
   if (dateRange) {
@@ -149,6 +160,14 @@ export const ingestOrder = async (input: FakeOrderInput) => {
     throw new Error(`Product ${input.productId} not found for merchant ${input.merchantId}`);
   }
 
+  const resolved = resolveOrderVariant(product, input.variantId);
+  if (!resolved.ok) {
+    const err: any = new Error(resolved.error);
+    err.status = 400;
+    err.code = resolved.errorCode;
+    throw err;
+  }
+
   const customer = await prisma.customer.upsert({
     where: { merchantId_phone: { merchantId: input.merchantId, phone: input.customerPhone } },
     update: { name: input.customerName },
@@ -164,7 +183,7 @@ export const ingestOrder = async (input: FakeOrderInput) => {
     console.warn(`[orders] no delivery cost configured for wilaya "${input.wilaya}" — defaulting to 0`);
   }
   const deliveryCostValue = deliveryCost?.cost ?? 0;
-  const totalAmount = product.price * input.quantity + deliveryCostValue;
+  const totalAmount = roundMoney(resolved.unitPrice * input.quantity + deliveryCostValue);
 
   const platformOrderId = input.platformOrderId ?? `FAKE-${Date.now()}`;
 
@@ -178,12 +197,22 @@ export const ingestOrder = async (input: FakeOrderInput) => {
         wilaya: input.wilaya,
         commune: input.commune ?? "",
         address: input.address,
-        productId: product.id,
-        productName: product.name, // snapshot at order time — product name/price can change later
-        quantity: input.quantity,
         totalAmount,
         currency: product.currency,
         deliveryCost: deliveryCostValue,
+        items: {
+          create: [
+            {
+              productId: product.id,
+              productName: product.name,
+              variantId: resolved.variantId,
+              optionLabel: resolved.optionLabel,
+              quantity: input.quantity,
+              unitPrice: resolved.unitPrice,
+              position: 0,
+            },
+          ],
+        },
       },
     });
   } catch (err: any) {
@@ -291,7 +320,16 @@ export const listOrderIds = async (
     where.OR = [
       { customer: { name: { contains: search, mode: 'insensitive' } } },
       { customer: { phone: { contains: search } } },
-      { productName: { contains: search, mode: 'insensitive' } },
+      {
+        items: {
+          some: {
+            OR: [
+              { productName: { contains: search, mode: 'insensitive' } },
+              { optionLabel: { contains: search, mode: 'insensitive' } },
+            ],
+          },
+        },
+      },
     ];
   }
   if (dateRange) {

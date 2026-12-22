@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 export const orderInclude = {
   customer: { select: { id: true, name: true, phone: true } },
   conversation: { select: { takenOverByHuman: true } },
+  items: { orderBy: { position: 'asc' as const } },
 } satisfies Prisma.OrderInclude;
 
 export type OrderWithRelations = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;

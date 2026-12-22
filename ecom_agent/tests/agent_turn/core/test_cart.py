@@ -1,9 +1,9 @@
 import pytest
 
 from turn.core.reply import (
-    AskProduct, AskWhich, AskWilaya, CartChanged, NoMatch, NotUnderstood, OfferReplace, ProductList, QuantityTooHigh,
+    AskProduct, AskWhich, AskWilaya, CartChanged, CartFull, NoMatch, NotUnderstood, ProductList, QuantityTooHigh,
 )
-from turn.core.session import CartItem, Draft, PickProduct, Product, ReplaceItem, Session, State
+from turn.core.session import CartItem, Draft, PickProduct, Product, Session, State
 from turn.core.transition import Say, SearchProducts, SearchResult, transition as _transition
 from turn.core.understood import CartOp, Understood
 
@@ -182,11 +182,10 @@ WATCH_GUESS = Product(id="p4", name="Montre Guess", price=5000, currency="DZD", 
 @pytest.mark.parametrize(
     ("shown", "cart_op", "reply"),
     [
-        ([WATCH], op("add"), OfferReplace(current=NIKE, new=WATCH)),
         ([NIKE, WATCH], op("add"), AskWhich(products=[NIKE, WATCH])),
         ([WATCH, WATCH_GUESS], op("add", quantity=2), AskWhich(products=[WATCH, WATCH_GUESS])),
     ],
-    ids=["one-shown", "many-shown", "number-but-cart-product-not-shown"],
+    ids=["many-shown", "number-but-cart-product-not-shown"],
 )
 def test_it_means_what_was_just_shown(shown, cart_op, reply):
     session, effects = transition(collecting((NIKE, 2), shown=shown), heard(cart_ops=[cart_op]))
@@ -218,49 +217,22 @@ def test_an_empty_cart_asks_for_a_product_and_keeps_the_draft():
     assert effects == [Say(reply=CartChanged(cart=[])), Say(reply=AskProduct())]
 
 
-def test_a_second_product_asks_to_replace_the_first():
+def test_a_second_product_is_added_beside_the_first():
     session, effects = transition(collecting((NIKE, 2)), heard(cart_ops=[op("add", position=2, quantity=1)]))
 
-    assert cart_of(session) == [("Nike Air Max", 2)]
-    assert session.open_question == ReplaceItem(offered=CartItem(product=WATCH, quantity=1))
-    assert effects == [Say(reply=OfferReplace(current=NIKE, new=WATCH))]
-
-
-def test_removing_the_cart_item_while_offering_another_swaps_them():
-    ops = [op("add", position=2), op("remove", product="nike")]
-
-    session, effects = transition(collecting((NIKE, 2)), heard(cart_ops=ops))
-
-    assert cart_of(session) == [("Montre Casio", 1)]
+    assert cart_of(session) == [("Nike Air Max", 2), ("Montre Casio", 1)]
     assert session.open_question is None
     assert effects[-1] == Say(reply=AskWilaya())
 
 
-@pytest.mark.parametrize(
-    ("answer", "cart", "reply"),
-    [
-        ("yes", [("Montre Casio", 1)], AskWilaya()),
-        ("no", [("Nike Air Max", 2)], AskWilaya()),
-    ],
-)
-def test_the_answer_to_replace(answer, cart, reply):
-    asked, _ = transition(collecting((NIKE, 2)), heard(cart_ops=[op("add", position=2, quantity=1)]))
+def test_more_than_ten_lines_says_the_limit_and_keeps_the_ten():
+    lines = [
+        Product(id=f"x{n}", name=f"Item {n}", price=100, currency="DZD", stock_status="in_stock") for n in range(10)
+    ]
+    session, effects = transition(collecting(*((p, 1) for p in lines), shown=[WATCH]), heard(cart_ops=[op("add", position=1)]))
 
-    session, effects = transition(asked, heard(answer=answer))
-
-    assert cart_of(session) == cart
-    assert session.open_question is None
-    assert effects[-1] == Say(reply=reply)
-
-
-def test_a_message_with_nothing_in_it_asks_the_replace_offer_again():
-    asked, _ = transition(collecting((NIKE, 2)), heard(cart_ops=[op("add", position=2, quantity=1)]))
-
-    session, effects = transition(asked, heard())
-
-    assert cart_of(session) == [("Nike Air Max", 2)]
-    assert session.open_question == asked.open_question
-    assert effects == [Say(reply=NotUnderstood()), Say(reply=OfferReplace(current=NIKE, new=WATCH))]
+    assert len(session.draft.cart) == 10
+    assert Say(reply=CartFull(product_name="Montre Casio", max_items=10)) in effects
 
 
 def test_a_new_draft_takes_the_given_id_and_keeps_it():
@@ -302,7 +274,7 @@ def test_a_new_order_over_the_max_quantity_is_refused():
         op("replace", position=2, quantity=21),
         op("add", position=2, quantity=21),
     ],
-    ids=["set-qty", "adding-up", "replace", "replace-offer"],
+    ids=["set-qty", "adding-up", "replace", "second-product"],
 )
 def test_a_change_over_the_max_quantity_keeps_the_cart(cart_op):
     session, effects = transition(collecting((NIKE, 2)), heard(cart_ops=[cart_op]))

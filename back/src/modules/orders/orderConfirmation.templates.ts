@@ -3,10 +3,10 @@
 // to interpret from the customer. Returns 1-3 messages split at natural conversational
 // boundaries, matching the multi-message format of LLM #2 replies.
 // The yes/no COD question comes last: the agent reads the next "yes" as a confirmation.
+import { formatOrderItems, formatOrderLineName, type OrderLineLike } from './orderItems';
 
 interface ConfirmationTemplateInput {
-  productName: string;
-  quantity: number;
+  items: readonly OrderLineLike[];
   totalAmount: number;
   currency: string;
   wilaya: string;
@@ -19,17 +19,19 @@ export function buildOrderConfirmationText(
   language: string,
 ): string[] {
   const {
-    productName,
-    quantity,
+    items,
     totalAmount,
     currency,
     wilaya,
     commune,
-    clientName
+    clientName,
   } = input;
 
   const location = `${commune}, ${wilaya}`;
   const name = clientName ? ` ${clientName}` : '';
+  const single = items.length === 1 ? items[0] : null;
+  const singleName = single ? formatOrderLineName(single) : '';
+  const itemsText = formatOrderItems(items);
 
   // Algerian Darija (Latin) - default
   if (
@@ -37,8 +39,9 @@ export function buildOrderConfirmationText(
     language === "darija" ||
     language === "auto"
   ) {
+    const what = single ? `${single.quantity} ${singleName}` : itemsText;
     return [
-      `Salam${name}, nta li dit 3lina ${quantity} ${productName}?`,
+      `Salam${name}, nta li dit 3lina ${what}?`,
       `Total ja: ${totalAmount} ${currency} w la livraison l ${location}.`,
       `Choufha mlih, ila kayn kch 7aja khasa ttbadel 9olli.\nTconfirmi la commande, w tkhalles ki toslek?`,
     ];
@@ -46,17 +49,23 @@ export function buildOrderConfirmationText(
 
   // French
   if (language === "fr") {
+    const body = single
+      ? `Produit : ${singleName}\nQuantité : ${single.quantity}`
+      : `Produits : ${itemsText}`;
     return [
       `Bonjour${name}, voici le récapitulatif de votre commande :`,
-      `Produit : ${productName}\nQuantité : ${quantity}\nPrix total : ${totalAmount} ${currency}\nLivraison : ${location}`,
+      `${body}\nPrix total : ${totalAmount} ${currency}\nLivraison : ${location}`,
       `Vérifiez les informations. S'il y a quelque chose à modifier, dites-le-moi.\nConfirmez-vous cette commande, avec paiement à la livraison ?`,
     ];
   }
 
   // Arabic (MSA)
+  const body = single
+    ? `المنتج: ${singleName}\nالكمية: ${single.quantity}`
+    : `المنتجات: ${itemsText}`;
   return [
     `مرحباً${name}، هذا ملخص طلبك:`,
-    `المنتج: ${productName}\nالكمية: ${quantity}\nالسعر الإجمالي: ${totalAmount} ${currency}\nمكان التوصيل: ${location}`,
+    `${body}\nالسعر الإجمالي: ${totalAmount} ${currency}\nمكان التوصيل: ${location}`,
     `راجع المعلومات، وإذا كان هناك أي شيء يحتاج إلى تعديل أخبرني به.\nهل تؤكد هذا الطلب، مع الدفع عند الاستلام؟`,
   ];
 }

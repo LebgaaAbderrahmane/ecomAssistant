@@ -1,8 +1,9 @@
 from decimal import Decimal
 
 from turn.core.reply import (
-    AnswerCodFirst, AskNewOrder, AskWhich, CartChanged, DeliveryCost, OrderChanged, OrderStatusInfo, ProductDetails, ProductList, Reply,
-    Summary,
+    AskOption, AskWhich, AskWhichLine, CartChanged, ConfirmChange, DeliveryCost, OptionGroup,
+    OptionNotFound, OptionPrice, OptionSoldOut, OnlyKept, OrderCancelled, OrderChanged, OrderConfirmed, OrderStatusInfo,
+    PriceChanged, ProductDetails, ProductList, Reply, SearchRest, Summary,
 )
 from turn.core.session import CartItem, DeliveryAddress, Product
 from turn.core.understood import Language
@@ -32,6 +33,48 @@ _NO_PHOTO: dict[Language, str] = {
     "french": "Nous n'avons pas de photo pour le moment.",
     "arabic": "لا تتوفر لدينا صورة له حاليًا.",
 }
+_PRICE_FROM: dict[Language, str] = {
+    "derdja_latin": "men {price} {currency}",
+    "derdja_arabic": "من {price} {currency}",
+    "french": "à partir de {price} {currency}",
+    "arabic": "ابتداءً من {price} {currency}",
+}
+_ASK_OPTION_NAMED: dict[Language, str] = {
+    "derdja_latin": "L {product}, wach men {names} thab?",
+    "derdja_arabic": "لـ {product}، واش من {names} تحب؟",
+    "french": "Pour {product}, quel choix ({names}) voulez-vous ?",
+    "arabic": "بالنسبة لـ {product}، أي {names} تريد؟",
+}
+_ASK_OPTION_PLAIN: dict[Language, str] = {
+    "derdja_latin": "L {product}, wach men option thab?",
+    "derdja_arabic": "لـ {product}، واش من اختيار تحب؟",
+    "french": "Pour {product}, quelle option voulez-vous ?",
+    "arabic": "بالنسبة لـ {product}، أي خيار تريد؟",
+}
+_OPTION_SOLD_OUT: dict[Language, str] = {
+    "derdja_latin": 'Smahli, "{product}" ({wanted}) ma b9ach disponible. Hadou li b9aw:',
+    "derdja_arabic": 'سمحلي، «{product}» ({wanted}) ما بقاش متوفر. هادو لي بقاو:',
+    "french": "Désolé, « {product} » ({wanted}) n'est plus disponible. Voici ce qu'il reste :",
+    "arabic": "عذرًا، «{product}» ({wanted}) غير متوفر حاليًا. هذا ما تبقى لدينا:",
+}
+_OPTION_NOT_FOUND: dict[Language, str] = {
+    "derdja_latin": 'Ma 3andnach "{wanted}" f "{product}". Hadou li kaynin:',
+    "derdja_arabic": 'ما عندناش «{wanted}» في «{product}». هادو لي كاينين:',
+    "french": "Nous n'avons pas « {wanted} » pour « {product} ». Voici ce qui est disponible :",
+    "arabic": "لا يتوفر لدينا «{wanted}» لـ «{product}». المتوفر لدينا:",
+}
+_ORDER_CONFIRMED_NAMED: dict[Language, str] = {
+    "derdja_latin": "Saha! La commande ta3ek ({product}) confirmée. Nab3atholek f a9rab wa9t.",
+    "derdja_arabic": "صحة! الكوموند تاعك ({product}) تأكدت. نبعثوهالك في أقرب وقت.",
+    "french": "Merci ! Votre commande ({product}) est confirmée. Nous l'expédions très vite.",
+    "arabic": "شكرًا! تم تأكيد طلبك ({product}) وسنرسله إليك في أقرب وقت.",
+}
+_ORDER_CANCELLED_NAMED: dict[Language, str] = {
+    "derdja_latin": "Sayi, annulina la commande ta3ek ({product}).",
+    "derdja_arabic": "صايي، لغينا الكوموند تاعك ({product}).",
+    "french": "Votre commande ({product}) est annulée.",
+    "arabic": "تم إلغاء طلبك ({product}).",
+}
 _ASK_WHICH: dict[Language, str] = {
     "derdja_latin": "Wach men wa7ed thab?",
     "derdja_arabic": "واش من واحد تحب؟",
@@ -43,6 +86,31 @@ _CART: dict[Language, str] = {
     "derdja_arabic": "الكوموند تاعك:",
     "french": "Votre commande :",
     "arabic": "طلبك:",
+}
+_ASK_WHICH_LINE: dict[Language, str] = {
+    "derdja_latin": "3la ana wa7ed f la commande rak tahder?",
+    "derdja_arabic": "على أنا واحد في الكوموند راك تهدر؟",
+    "french": "De quel article de la commande parlez-vous ?",
+    "arabic": "أي منتج في الطلب تقصد؟",
+}
+_SEARCH_REST: dict[Language, str] = {
+    "derdja_latin": "Mazal ma choftch: {products}. Nkemmel nchouf fihom?",
+    "derdja_arabic": "مازال ما شفتش: {products}. نكمل نشوف فيهم؟",
+    "french": "Je n'ai pas encore vérifié : {products}. Je continue ?",
+    "arabic": "لم أتحقق بعد من: {products}. هل أكمل؟",
+}
+_PRICE_CHANGED: dict[Language, str] = {
+    "derdja_latin": "Smahli, soum ta3 {product} tbedel: dorka {price} {currency}.",
+    "derdja_arabic": "سمحلي، السومة تاع {product} تبدلت: دركا {price} {currency}.",
+    "french": "Désolé, le prix de {product} a changé : il est maintenant de {price} {currency}.",
+    "arabic": "عذرًا، تغيّر سعر {product}: أصبح {price} {currency}.",
+}
+# Ends the "not available" sentences when no other question follows.
+_ASK_OTHER: dict[Language, str] = {
+    "derdja_latin": "Wach thab haja okhra?",
+    "derdja_arabic": "واش تحب حاجة أخرى؟",
+    "french": "Voulez-vous autre chose ?",
+    "arabic": "هل تريد شيئًا آخر؟",
 }
 _CART_EMPTY: dict[Language, str] = {
     "derdja_latin": "Commande ta3ek fergha.",
@@ -75,23 +143,29 @@ _ORDER_CHANGED: dict[Language, str] = {
     "french": "C'est fait, votre commande est modifiée :",
     "arabic": "تم تعديل طلبك:",
 }
+_ORDER_TOTAL: dict[Language, str] = {
+    "derdja_latin": "Total: {total}",
+    "derdja_arabic": "المجموع: {total}",
+    "french": "Total : {total}",
+    "arabic": "المجموع: {total}",
+}
+_CONFIRM_CHANGE_TOTAL: dict[Language, str] = {
+    "derdja_latin": "Total ywalli {new} (f blaset {old}).",
+    "derdja_arabic": "المجموع يولي {new} (في بلاصة {old}).",
+    "french": "Le nouveau total est de {new} (au lieu de {old}).",
+    "arabic": "المجموع الجديد هو {new} (بدلاً من {old}).",
+}
+_CONFIRM_CHANGE_ASK: dict[Language, str] = {
+    "derdja_latin": "Nbedlou la commande?",
+    "derdja_arabic": "نبدلو الكوموند؟",
+    "french": "On valide ce changement ?",
+    "arabic": "هل نعتمد هذا التعديل؟",
+}
 _DELIVERY_COST: dict[Language, str] = {
     "derdja_latin": "La livraison l {wilaya}: {cost} {currency}.",
     "derdja_arabic": "الليفريزون ل {wilaya}: {cost} {currency}.",
     "french": "La livraison vers {wilaya} coûte {cost} {currency}.",
     "arabic": "تكلفة التوصيل إلى {wilaya}: {cost} {currency}.",
-}
-_ANSWER_COD_FIRST: dict[Language, str] = {
-    "derdja_latin": "Awel haja, jawbni 3la la commande ta3ek li rahi mazalha: t'confirmiha?",
-    "derdja_arabic": "أول حاجة، جاوبني على الكوموند تاعك لي مازالها: تأكدها؟",
-    "french": "D'abord, répondez pour votre commande en attente : la confirmez-vous ?",
-    "arabic": "أولاً، أجبني عن طلبك المعلّق: هل تؤكده؟",
-}
-_ANSWER_COD_FIRST_KEEP: dict[Language, str] = {
-    "derdja_latin": "Awel haja, jawbni 3la la commande ta3ek: nkhalliwha?",
-    "derdja_arabic": "أول حاجة، جاوبني على الكوموند تاعك: نخليوها؟",
-    "french": "D'abord, répondez pour votre commande : la garde-t-on ?",
-    "arabic": "أولاً، أجبني عن طلبك: هل نبقي عليه؟",
 }
 _ORDER_STATUS: dict[Language, str] = {
     "derdja_latin": "La commande ta3ek ({quantity} x {product}): {status}.{tracking}",
@@ -105,21 +179,9 @@ _TRACKING: dict[Language, str] = {
     "french": " Numéro de suivi : {number}",
     "arabic": " رقم التتبع: {number}",
 }
-_ASK_NEW_ORDER: dict[Language, str] = {
-    "derdja_latin": "3andek déjà commande ({current}) w qadra tetbedel. Thab commande jdida l {new}?",
-    "derdja_arabic": "عندك كوموند ({current}) وتقدر تتبدل. تحب كوموند جديدة ل {new}؟",
-    "french": "Vous avez déjà une commande ({current}) qui peut encore changer. Une nouvelle commande pour {new} ?",
-    "arabic": "لديك طلب ({current}) لا يزال قابلاً للتعديل. هل تريد طلبًا جديدًا لـ {new}؟",
-}
-_THIS_PRODUCT: dict[Language, str] = {
-    "derdja_latin": "had le produit",
-    "derdja_arabic": "هذا المنتوج",
-    "french": "ce produit",
-    "arabic": "هذا المنتج",
-}
 _HUMAN_WILL_REPLY: dict[Language, str] = {
-    "derdja_latin": "Wahed men l'boutique ghadi yjawbek dorka.",
-    "derdja_arabic": "واحد من البوتيك غادي يجاوبك دركا.",
+    "derdja_latin": "Wahed men l'boutique rah yjawbek dorka.",
+    "derdja_arabic": "واحد من البوتيك راه يجاوبك دركا.",
     "french": "Une personne de la boutique va vous répondre bientôt.",
     "arabic": "سيرد عليك أحد موظفي المتجر قريبًا.",
 }
@@ -142,10 +204,10 @@ _NOT_READ: dict[str, dict[Language, str]] = {
 # Replies with no list: the {placeholders} are the Reply fields.
 _TEXT: dict[str, dict[Language, str]] = {
     "no_match": {
-        "derdja_latin": 'Ma3andnach "{query}". Wach thab haja okhra?',
-        "derdja_arabic": 'ماعندناش "{query}". واش تحب حاجة أخرى؟',
-        "french": "Nous n'avons pas « {query} ». Vous cherchez autre chose ?",
-        "arabic": "للأسف لا يتوفر لدينا «{query}». هل تبحث عن شيء آخر؟",
+        "derdja_latin": 'Ma3andnach "{query}".',
+        "derdja_arabic": 'ماعندناش "{query}".',
+        "french": "Nous n'avons pas « {query} ».",
+        "arabic": "للأسف لا يتوفر لدينا «{query}».",
     },
     "ask_product": {
         "derdja_latin": "Wach men produit thab?",
@@ -189,11 +251,17 @@ _TEXT: dict[str, dict[Language, str]] = {
         "french": "Votre commande est annulée.",
         "arabic": "تم إلغاء طلبك.",
     },
-    "offer_replace": {
-        "derdja_latin": "Nqedrou nab3thou ghir produit wa7ed f la commande. Tbedel {current[name]} b {new[name]}?",
-        "derdja_arabic": "نقدرو نبعثو غير منتوج واحد في الكوموند. تبدل {current[name]} ب {new[name]}؟",
-        "french": "Une commande ne peut contenir qu'un seul produit. Remplacer {current[name]} par {new[name]} ?",
-        "arabic": "يمكن أن يحتوي الطلب على منتج واحد فقط. هل تريد استبدال {current[name]} بـ {new[name]}؟",
+    "only_kept": {
+        "derdja_latin": "Sam7ili, ma nqedrouch nzidou {product_name}: b9aw ghir {quantity} f la commande.",
+        "derdja_arabic": "سمحلي، ما نقدروش نزيدو {product_name}: بقاو غير {quantity} في الكوموند.",
+        "french": "Désolé, impossible d'ajouter plus de {product_name} : la commande en garde {quantity}.",
+        "arabic": "عذراً، لا يمكن إضافة المزيد من {product_name}: بقيت {quantity} فقط في الطلب.",
+    },
+    "cart_full": {
+        "derdja_latin": "Max {max_items} produits f commande wahda, donc ma zedtch: {product_name}.",
+        "derdja_arabic": "الماكس {max_items} منتوجات في كوموند وحدة، على هذيك ما زدتش: {product_name}.",
+        "french": "Une commande contient au maximum {max_items} produits, je n'ai donc pas ajouté : {product_name}.",
+        "arabic": "الحد الأقصى {max_items} منتجات في الطلب الواحد، لذلك لم أضف: {product_name}.",
     },
     "ask_wilaya": {
         "derdja_latin": "Men ay wilaya nta?",
@@ -238,16 +306,10 @@ _TEXT: dict[str, dict[Language, str]] = {
         "arabic": "عفوًا! إذا احتجت إلى أي شيء فأنا هنا.",
     },
     "product_unavailable": {
-        "derdja_latin": "Smahli, \"{product_name}\" ma b9ach disponible. Wach thab haja okhra?",
-        "derdja_arabic": "سماحلي، «{product_name}» ما بقاش متوفر. واش تحب حاجة أخرى؟",
-        "french": "Désolé, « {product_name} » n'est plus disponible. Voulez-vous autre chose ?",
-        "arabic": "عذرًا، «{product_name}» لم يعد متوفرًا. هل تريد شيئًا آخر؟",
-    },
-    "cannot_change_product": {
-        "derdja_latin": "La commande rahi msejla. Nqedrou nbedlou ghir l quantité wela l'adresse.",
-        "derdja_arabic": "الكوموند راهي مسجلة. نقدرو نبدلو غير الكمية ولا العنوان.",
-        "french": "La commande est déjà passée. On peut seulement changer la quantité ou l'adresse.",
-        "arabic": "تم تسجيل الطلب. يمكننا تغيير الكمية أو العنوان فقط.",
+        "derdja_latin": "Smahli, \"{product_name}\" ma b9ach disponible.",
+        "derdja_arabic": "سماحلي، «{product_name}» ما بقاش متوفر.",
+        "french": "Désolé, « {product_name} » n'est plus disponible.",
+        "arabic": "عذرًا، «{product_name}» لم يعد متوفرًا.",
     },
     "anything_else": {
         "derdja_latin": "La commande ta3ek msejla. Thab haja okhra?",
@@ -320,38 +382,99 @@ def _address(address: DeliveryAddress, language: Language) -> str:
     return _ADDRESS[language].format(wilaya=address.wilaya, commune=address.commune, street=address.street)
 
 
-def _line(p: Product) -> str:
+def _line(p: Product, language: Language, price_from: dict[str, Decimal] | None = None) -> str:
+    if price_from and p.id in price_from:
+        low = _PRICE_FROM[language].format(price=_price(price_from[p.id]), currency=p.currency)
+        return f"- {p.name}: {low}"
     return f"- {p.name}: {_price(p.price)} {p.currency}"
 
 
+def _option_group_lines(groups: list[OptionGroup]) -> list[str]:
+    lines: list[str] = []
+    for g in groups:
+        vals = ", ".join(g.values)
+        lines.append(f"- {g.group}: {vals}" if g.group else f"- {vals}")
+    return lines
+
+
+def _option_price_lines(prices: list[OptionPrice], currency: str) -> list[str]:
+    lines: list[str] = []
+    for entry in prices:
+        parts = [f"{g.group}: {', '.join(g.values)}" if g.group else ", ".join(g.values) for g in entry.options]
+        detail = f" ({'; '.join(parts)})" if parts else ""
+        lines.append(f"- {_price(entry.price)} {currency}{detail}")
+    return lines
+
+
 def _item(item: CartItem) -> str:
-    return f"- {item.quantity} x {item.product.name}: {_price(item.product.price * item.quantity)} {item.product.currency}"
+    return f"- {item.quantity} x {item.display_name()}: {_price(item.unit_price() * item.quantity)} {item.product.currency}"
 
 
 def template_reply(reply: Reply, language: Language) -> str:
+    if isinstance(reply, OrderConfirmed) and reply.product_name:
+        return _ORDER_CONFIRMED_NAMED[language].format(product=reply.product_name)
+    if isinstance(reply, OrderCancelled) and reply.product_name:
+        return _ORDER_CANCELLED_NAMED[language].format(product=reply.product_name)
     if reply.kind in _TEXT:
-        return _TEXT[reply.kind][language].format(**reply.model_dump())
+        text = _TEXT[reply.kind][language].format(**reply.model_dump())
+        return f"{text} {_ASK_OTHER[language]}" if getattr(reply, "ask_other", False) else text
     match reply:
-        case ProductList(products=products, more=more):
-            lines = [_PRODUCTS_INTRO[language], *(_line(p) for p in products)]
+        case ProductList(products=products, more=more, price_from=pf, option_prices=op_prices, available_options=avail):
+            if len(products) == 1 and op_prices:
+                p = products[0]
+                lines = [_PRODUCTS_INTRO[language], f"- {p.name}:", *_option_price_lines(op_prices, p.currency)]
+            elif len(products) == 1 and avail:
+                p = products[0]
+                lines = [_PRODUCTS_INTRO[language], _line(p, language, pf), *_option_group_lines(avail)]
+            else:
+                lines = [_PRODUCTS_INTRO[language], *(_line(p, language, pf) for p in products)]
             return "\n".join(lines + ([_MORE_PRODUCTS[language]] if more else []))
-        case ProductDetails(product=product, description=description, has_photo=has_photo):
-            lines = [f"{product.name}: {_price(product.price)} {product.currency}", description]
+        case ProductDetails(
+            product=product, description=description, has_photo=has_photo,
+            option_prices=op_prices, available_options=avail,
+        ):
+            if op_prices:
+                head = [product.name, *_option_price_lines(op_prices, product.currency)]
+            else:
+                head = [f"{product.name}: {_price(product.price)} {product.currency}"]
+            lines = [*head, description]
+            if avail and not op_prices:
+                lines += _option_group_lines(avail)
             lines += [_SOLD_OUT[language] if product.sold_out() else "", "" if has_photo else _NO_PHOTO[language]]
             return "\n".join(line for line in lines if line)
+        case AskOption(product_name=name, missing_names=names, chosen=chosen, groups=groups):
+            product_label = f"{name} ({' / '.join(chosen)})" if chosen else name
+            header = (
+                _ASK_OPTION_NAMED[language].format(product=product_label, names=", ".join(names))
+                if names
+                else _ASK_OPTION_PLAIN[language].format(product=product_label)
+            )
+            return "\n".join([header, *_option_group_lines(groups)])
+        case OptionSoldOut(product_name=name, wanted=wanted, available=avail):
+            header = _OPTION_SOLD_OUT[language].format(product=name, wanted=wanted)
+            return "\n".join([header, *_option_group_lines(avail)])
+        case OptionNotFound(product_name=name, wanted=wanted, available=avail):
+            header = _OPTION_NOT_FOUND[language].format(product=name, wanted=wanted)
+            return "\n".join([header, *_option_group_lines(avail)])
         case DeliveryCost(wilaya=wilaya, cost=cost, currency=currency):
             return _DELIVERY_COST[language].format(wilaya=wilaya, cost=_price(cost), currency=currency)
-        case AnswerCodFirst(keep=keep):
-            return (_ANSWER_COD_FIRST_KEEP if keep else _ANSWER_COD_FIRST)[language]
         case OrderStatusInfo(status=status, product_name=name, quantity=quantity, tracking_number=tracking):
             return _ORDER_STATUS[language].format(
                 status=status, product=name, quantity=quantity,
                 tracking=_TRACKING[language].format(number=tracking) if tracking else "",
             )
-        case AskNewOrder(new_product=new_product, current_product=current):
-            return _ASK_NEW_ORDER[language].format(current=current, new=new_product or _THIS_PRODUCT[language])
-        case AskWhich(products=products):
-            return "\n".join([_ASK_WHICH[language], *(_line(p) for p in products)])
+        case AskWhich(products=products, price_from=pf):
+            return "\n".join([_ASK_WHICH[language], *(_line(p, language, pf) for p in products)])
+        case AskWhichLine(cart=items):
+            lines = [f"{n}. {i.quantity} x {i.display_name()}" for n, i in enumerate(items, start=1)]
+            return "\n".join([_ASK_WHICH_LINE[language], *lines])
+        case SearchRest(products=names):
+            return _SEARCH_REST[language].format(products=", ".join(names))
+        case PriceChanged(lines=changed):
+            return "\n".join(
+                _PRICE_CHANGED[language].format(product=c.product_name, price=_price(c.price), currency=c.currency)
+                for c in changed
+            )
         case CartChanged(cart=[]):
             return _CART_EMPTY[language]
         case CartChanged(cart=items):
@@ -363,9 +486,24 @@ def template_reply(reply: Reply, language: Language) -> str:
                 _SUMMARY_TOTAL[language].format(total=f"{_price(total)} {currency}"),
                 _address(address, language), _SUMMARY_ASK[language],
             ])
-        case OrderChanged(cart=items, delivery_address=address):
+        case ConfirmChange(cart=items, old_total=old_total, new_total=new_total, delivery_address=address):
+            currency = items[0].product.currency if items else "DZD"
+            lines = [_CART[language], *(_item(i) for i in items)]
+            if address:
+                lines.append(_address(address, language))
+            lines.append(_CONFIRM_CHANGE_TOTAL[language].format(
+                old=f"{_price(old_total)} {currency}", new=f"{_price(new_total)} {currency}",
+            ))
+            lines.append(_CONFIRM_CHANGE_ASK[language])
+            return "\n".join(lines)
+        case OrderChanged(cart=items, delivery_address=address, total_amount=total):
+            currency = items[0].product.currency if items else "DZD"
             lines = [_ORDER_CHANGED[language], *(_item(i) for i in items)]
-            return "\n".join(lines + ([_address(address, language)] if address else []))
+            if address:
+                lines.append(_address(address, language))
+            if total is not None:
+                lines.append(_ORDER_TOTAL[language].format(total=f"{_price(total)} {currency}"))
+            return "\n".join(lines)
     raise KeyError(f"no template for {reply.kind}")
 
 

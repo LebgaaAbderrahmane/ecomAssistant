@@ -54,8 +54,14 @@ A reminder the agent sends when the customer stops answering while a Draft is op
 _Avoid_: nudge, relance
 
 **Cart**:
-The products in a Draft, each with a quantity. The customer can add, remove, replace a product or change a quantity.
+The products in a Draft, each with its chosen option (if any) and a quantity. A line is one product and option: the same product in two options is two lines. At most 10 lines and 20 pieces per line. The customer can add, remove, replace a product or change a quantity.
 _Avoid_: basket, items
+
+**Product option**:
+One buyable version of a product (size, color, etc.), from Shopify `Product.variants`, with its own price and stock. A product whose only variant is "Default Title" has no options.
+
+**Order line**:
+One product in an order, with its option, quantity and the unit price of that day (`OrderItem`). An order can hold many.
 
 **Summary**:
 The message that lists a full Draft and asks the customer to say yes or no. A yes creates the order.
@@ -68,7 +74,7 @@ The yes or no question about an order that came from the shop's website. The ord
 A Draft is ready when every piece it needs is known, so the agent can run the tool. For an order, that includes the Delivery address. Until then it is still being collected.
 
 **Session**:
-What the agent remembers about one Conversation: where the Conversation is now, the Draft, the open question, the products shown to the customer, the Delivery address and the customer's language.
+What the agent remembers about one Conversation: where the Conversation is now, the Draft, any pending edit to the made order, the open question, the products shown to the customer, the Delivery address and the customer's language.
 _Avoid_: conversation notes, memory, flow
 
 **Open question**:

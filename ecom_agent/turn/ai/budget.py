@@ -27,8 +27,11 @@ class TurnBudget:
         self._deadline = clock() + TURN_SECONDS
         self._calls_left = MAX_LLM_CALLS
 
+    def remaining(self) -> float:
+        return self._deadline - self._clock()
+
     def seconds_left(self) -> float:
-        left = self._deadline - self._clock()
+        left = self.remaining()
         if left < MIN_CALL_SECONDS:
             raise BudgetSpent(f"Turn has {max(left, 0):.2f}s left")
         return left

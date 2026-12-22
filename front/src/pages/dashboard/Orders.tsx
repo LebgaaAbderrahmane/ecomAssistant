@@ -22,6 +22,7 @@ import {
 import { toast } from 'sonner'
 import { Page } from '../../components/layout/Page.js'
 import { OrderDrawer } from '../../components/orders/OrderDrawer.js'
+import { OrderLinesSummary, orderProductSortKey } from '../../components/orders/OrderLines.js'
 import { ProviderShipModal } from '../../components/ui/ProviderShipModal.js'
 import { TrackingModal } from '../../components/ui/TrackingModal.js'
 import {
@@ -396,7 +397,10 @@ export function Orders() {
           primary = collator.compare(a.customerPhone, b.customerPhone)
           break
         case 'productName':
-          primary = collator.compare(a.productName, b.productName)
+          primary = collator.compare(
+            orderProductSortKey(a.items),
+            orderProductSortKey(b.items),
+          )
           break
         case 'wilaya':
           primary = collator.compare(a.wilaya, b.wilaya)
@@ -745,11 +749,8 @@ export function Orders() {
         )
       case 'product':
         return (
-          <TableCell key={column} className={cn(cellClass, 'truncate')}>
-            <span className="block truncate" title={`${order.productName} ×${order.quantity}`}>
-              {order.productName}{' '}
-              <span className="tabular text-ink-faint">×{order.quantity}</span>
-            </span>
+          <TableCell key={column} className={cn(cellClass, 'min-w-0')}>
+            <OrderLinesSummary items={order.items} language={i18n.language} />
           </TableCell>
         )
       case 'wilaya':
@@ -1268,10 +1269,12 @@ export function Orders() {
                   <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
                     <div className="col-span-2 min-w-0">
                       <p className="text-xs text-ink-faint">{t('columns.product')}</p>
-                      <p className="truncate text-ink">
-                        {order.productName}{' '}
-                        <span className="tabular text-ink-muted">×{order.quantity}</span>
-                      </p>
+                      <OrderLinesSummary
+                        items={order.items}
+                        language={i18n.language}
+                        className="text-ink"
+                        suffixClassName="text-ink-muted"
+                      />
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs text-ink-faint">{t('columns.wilaya')}</p>

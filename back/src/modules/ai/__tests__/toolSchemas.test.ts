@@ -61,16 +61,25 @@ describe('tool schemas: injected identity contract (M6-1)', () => {
     }
   });
 
-  it('modifyOrder receives the current order via orderId', () => {
-    assert.ok(!(ModifyOrderArgsSchema.safeParse({ quantity: 2 }).success), 'must reject without identity');
+  it('modifyOrder receives the current order via orderId and refuses empty items or legacy quantity', () => {
+    assert.ok(!(ModifyOrderArgsSchema.safeParse({ items: [{ productId: 'p1', quantity: 2 }] }).success), 'must reject without identity');
     const injected = ModifyOrderArgsSchema.safeParse({
       merchantId: 'm1',
       customerId: 'c1',
-      quantity: 2,
+      items: [{ productId: 'p1', variantId: 'v1', quantity: 2 }],
       orderId: 'ord_1',
     });
     assert.equal(injected.success, true);
     assert.ok(injected.success && injected.data.orderId === 'ord_1');
+    // Empty items list or legacy top-level quantity is refused.
+    assert.equal(
+      ModifyOrderArgsSchema.safeParse({ merchantId: 'm1', customerId: 'c1', orderId: 'ord_1', items: [] }).success,
+      false,
+    );
+    assert.equal(
+      ModifyOrderArgsSchema.safeParse({ merchantId: 'm1', customerId: 'c1', orderId: 'ord_1', quantity: 2 }).success,
+      false,
+    );
   });
 
   it('searchProducts accepts a product name or an empty catalog browse query', () => {
@@ -140,33 +149,35 @@ describe('tool schemas: injected identity contract (M6-1)', () => {
     );
   });
 
-  it('createOrder requires productId, quantity, wilaya, commune plus identity', () => {
+  it('createOrder requires items, wilaya, commune plus identity', () => {
     const parsed = CreateOrderArgsSchema.safeParse({
       merchantId: 'm1',
       customerId: 'c1',
       conversationId: 'conv_1',
-      productId: 'prod_1',
-      quantity: 2,
+      items: [{ productId: 'prod_1', variantId: 'var_1', quantity: 2 }],
       wilaya: 'Alger',
       commune: 'Bab Ezzouar',
     });
     assert.equal(parsed.success, true);
-    if (parsed.success) assert.equal(parsed.data.productId, 'prod_1');
+    if (parsed.success) assert.deepEqual(parsed.data.items, [{ productId: 'prod_1', variantId: 'var_1', quantity: 2 }]);
 
-    // No product-id fallback: the product NAME is not accepted — order tools
-    // are context-free, productId must be explicit.
+    // Empty items or legacy top-level productId are rejected.
     assert.equal(
-      CreateOrderArgsSchema.safeParse({ merchantId: 'm1', customerId: 'c1', conversationId: 'conv_1', product: 'iPhone', quantity: 1, wilaya: 'Alger', commune: 'Bab Ezzouar' }).success,
+      CreateOrderArgsSchema.safeParse({ merchantId: 'm1', customerId: 'c1', conversationId: 'conv_1', items: [], wilaya: 'Alger', commune: 'Bab Ezzouar' }).success,
       false,
     );
-    // No wilaya/commune/quantity → rejected.
     assert.equal(
-      CreateOrderArgsSchema.safeParse({ merchantId: 'm1', customerId: 'c1', conversationId: 'conv_1', productId: 'prod_1' }).success,
+      CreateOrderArgsSchema.safeParse({ merchantId: 'm1', customerId: 'c1', conversationId: 'conv_1', productId: 'prod_1', quantity: 1, wilaya: 'Alger', commune: 'Bab Ezzouar' }).success,
+      false,
+    );
+    // No wilaya/commune → rejected.
+    assert.equal(
+      CreateOrderArgsSchema.safeParse({ merchantId: 'm1', customerId: 'c1', conversationId: 'conv_1', items: [{ productId: 'prod_1', quantity: 1 }] }).success,
       false,
     );
     // quantity has no default — must be explicit.
     assert.equal(
-      CreateOrderArgsSchema.safeParse({ merchantId: 'm1', customerId: 'c1', conversationId: 'conv_1', productId: 'prod_1', wilaya: 'Alger', commune: 'Bab Ezzouar' }).success,
+      CreateOrderArgsSchema.safeParse({ merchantId: 'm1', customerId: 'c1', conversationId: 'conv_1', items: [{ productId: 'prod_1' }], wilaya: 'Alger', commune: 'Bab Ezzouar' }).success,
       false,
     );
   });

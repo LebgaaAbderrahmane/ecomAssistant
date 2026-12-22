@@ -11,6 +11,18 @@ export interface ListResponse<T> {
   pagination: Pagination
 }
 
+export interface OrderLine {
+  id: string
+  orderId: string
+  productId: string
+  productName: string
+  variantId: string | null
+  optionLabel: string
+  quantity: number
+  unitPrice: number
+  position: number
+}
+
 export interface Order {
   id: string
   platformOrderId: string
@@ -20,8 +32,7 @@ export interface Order {
   wilaya: string
   commune: string | null
   address: string
-  productName: string
-  quantity: number
+  items: OrderLine[]
   totalAmount: number
   currency: string
   deliveryCost: number
@@ -216,8 +227,7 @@ export interface InboxMessage {
 export interface InboxOrderContext {
   id: string
   platformOrderId: string
-  productName: string
-  quantity: number
+  items: OrderLine[]
   totalAmount: number
   currency: string
   deliveryCost: number

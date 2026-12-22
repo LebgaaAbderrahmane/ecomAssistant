@@ -2,12 +2,12 @@ import json
 from collections.abc import Sequence
 from typing import assert_never
 
-from turn.core import address
+from turn.core import address, options
 from turn.core.chat import ChatLine
 from turn.core.reply import AskCommune, AskStreet, AskWilaya
 from turn.core.session import (
-    AnythingElseQuestion, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, NewOrderQuestion, PickProduct, ReplaceItem,
-    Session, State,
+    AnythingElseQuestion, ConfirmChange, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, PickLine, PickOption, PickProduct,
+    Product, SearchRest, Session, State,
 )
 
 # back writes it before what it sees in a photo (whatsapp.controller.ts).
@@ -50,14 +50,26 @@ Never guess. Only fill what the message says.
   Null when the question names no place. It is never the customer's own address: wilaya, commune and street stay null.
 - cart_ops: changes to the order, in the order the customer said them. One entry per change:
   - add: the customer wants a product ("nheb", "bghit", "je veux", "zid", "أريد").
+    Two products are two entries, each with its own name, quantity and options.
   - remove: the customer takes a product out of the order ("na7i", "enlève").
   - set_qty: the customer gives a new total quantity for a product already in the order.
-  - replace: the customer wants this product instead of the one in the order ("bedel", "plutôt").
+  - replace: the customer wants this instead of something in the order ("bedel", "plutôt"). product = the new
+    one, replaces = the name of the one it takes the place of, null when they do not name it. Only when the
+    customer asks to swap: a second product is an add, never a replace.
+  replaces is null for add, remove and set_qty.
   product = the product name the customer used, null for "it", "this one" or "the first one".
   position = its number in "Products we showed" when the customer points at one ("the first one" = 1,
   "lewla" = 1, "tanya" = 2). Else null.
   quantity = how many, only when the customer says a number ("2", "zouj", "deux"). Else null.
+  options = the product option values the customer asked for (size, color, etc.), e.g. ["42", "Black"].
+  Empty list [] when the customer named no option. When you see the product's options below, write the shop's
+  exact option word ("k7la" or "noir" -> "Black", "rouge" -> "Red", "abyad" -> "White"). If the customer asks
+  for an option the shop does not list (like "45" or "violet"), still put their word in options.
+  When our last question asks for an option, a bare value like "42" is an option (options ["42"], quantity null,
+  street null), never a quantity or a street. "2 en 42" or "zouj f 42" is quantity 2, options ["42"].
   "zid wa7ed" (one more) with no product = add with product null, quantity 1.
+  "both in 42" is one entry per product it is about, each with options ["42"]. "one in 42 and one in 43" is two
+  entries with quantity 1.
   A number inside a street address is never a quantity.
 - wilaya, commune, street: the customer's delivery place, only what this message says.
   Write wilaya and commune in Latin letters with their usual French spelling, even when the customer writes
@@ -72,10 +84,18 @@ Examples (other fields null, false or []):
 - "3andkom Nike?" -> search "Nike", question "other"
 - "wach kayen les produits 3ndkom ?" / "what products do you have?" / "quels produits avez-vous ?" -> question "products", search null
 - "a3tini details ta3 Nike" / "vous avez une photo de la Nike ?" -> search "Nike", question "details"
-- "nheb nakhod 2 Nike" -> cart_ops [add product "Nike" quantity 2]
-- "bghit lewla" -> cart_ops [add position 1]
-- "dir 3" (the order holds a product) -> cart_ops [set_qty quantity 3]
-- "wah" after "replace X with Y?" -> answer "yes"
+- "nheb nakhod 2 Nike" -> cart_ops [add product "Nike" quantity 2 options []]
+- "nheb Puma 42 k7la" (options have 42, Black) -> cart_ops [add product "Puma" quantity null options ["42", "Black"]]
+- "42" after "Which size/color?" -> cart_ops [add product null quantity null options ["42"]], street null
+- "2 en 42" after "Which size/color?" -> cart_ops [add product null quantity 2 options ["42"]]
+- "bghit lewla" -> cart_ops [add position 1 options []]
+- "nheb Puma 42 w veste M" -> cart_ops [add product "Puma" options ["42"], add product "veste" options ["M"]]
+- "2 f noir w wa7da f blanc" after "Which color?" -> cart_ops [add product null quantity 2 options ["Black"],
+  add product null quantity 1 options ["White"]]
+- "zid wa7da 43" -> cart_ops [add product null quantity 1 options ["43"]]
+- "43 plutôt" -> cart_ops [add product null quantity null options ["43"]]
+- "la chemise, machi les chaussures" -> cart_ops [replace product "chemise" replaces "chaussures"]
+- "dir 3" (the order holds a product) -> cart_ops [set_qty quantity 3 options []]
 - "la dirli 3 machi wa7da" after the summary -> answer "no", cart_ops [set_qty quantity 3]
 - "la la khaliha, nconfirmi" after "keep the order?" -> answer "yes" (khaliha = leave it as it is, nconfirmi = I confirm)
 - "ih annuliha" after "keep the order?" -> answer "no" (annuliha = cancel it)
@@ -106,22 +126,51 @@ A "no" with a change ("la, dirli 3", "non, plutôt la montre") is answer "no": w
 _ANYTHING_ELSE = """\
 We asked if the customer needs anything else (the order is made). yes = they do, no = they don't.
 A thank you alone ("shukran", "merci") has no answer."""
-_NEW_ORDER = """\
-The customer's order is made and can still change, but it holds one product. We asked: a new, separate order for
-the new product? yes = a new order, no = no new order (only the current order stays)."""
+_CONFIRM_CHANGE = """\
+We showed the changed order with its new total and asked: do we save this change? yes = save it, no = drop the change and keep the old order.
+A change in the same message ("wah, w zid hoodie") goes in cart_ops too.
+A yes with a question ("ih, w chhal livraison?") is answer "yes", and the question goes in its fields too.
+A "no" with another change ("la, dir 3") is answer "no" with the new cart_ops."""
 _KEEP_ORDER = """\
 You said no. Are you sure? Do you want to keep the order? yes = keep it, no = cancel it.
 A message that asks to cancel is "no", even when it starts with "wah" or "oui".
 A message that asks to keep or confirm it is "yes", even when it starts with "la" ("la la khaliha", "non non je garde")."""
 
 
+def _product_options_hint(product: Product) -> str:
+    if not product.options:
+        return ""
+    # Show all distinct values per axis (including sold out) so LLM 1 can map "rouge" -> "Red" accurately.
+    axis_count = max((len(o.values) for o in product.options), default=0)
+    if axis_count == 0:
+        labels = list(dict.fromkeys(o.label for o in product.options if o.label))
+        return f" [options: {', '.join(labels)}]" if labels else ""
+    parts: list[str] = []
+    for idx in range(axis_count):
+        vals = list(dict.fromkeys(o.values[idx] for o in product.options if idx < len(o.values)))
+        name = product.option_names[idx] if idx < len(product.option_names) else f"option {idx + 1}"
+        if vals:
+            parts.append(f"{name}: {', '.join(vals)}")
+    return f" [{'; '.join(parts)}]" if parts else ""
+
+
 def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = ()) -> str:
-    shown = [f"{i}. {p.name}" for i, p in enumerate(session.shown_products, start=1)]
-    if session.order:
+    shown = [f"{i}. {p.name}{_product_options_hint(p)}" for i, p in enumerate(session.shown_products, start=1)]
+    if session.edit:
+        items, title = session.edit.cart, "The customer's order (changes waiting for confirmation)"
+    elif session.order:
         items, title = session.order.cart, "The customer's order (already made, changes still possible)"
     else:
         items, title = (session.draft.cart if session.draft else []), "The customer's order"
-    cart = [f"- {item.quantity} x {item.product.name}" for item in items]
+    cart = [
+        f"- {item.quantity} x {item.display_name()}"
+        + (
+            f" (waiting for option{_product_options_hint(item.product)}"
+            + (f", chosen so far: {', '.join(options.ordered_values(item.chosen))}" if item.chosen else "") + ")"
+            if options.needs_option(item) else ""
+        )
+        for item in items
+    ]
     parts = [
         "Products we showed:\n" + ("\n".join(shown) or "(none)"),
         f"{title}:\n" + ("\n".join(cart) or "(empty)"),
@@ -130,7 +179,9 @@ def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = 
     if saved.wilaya or saved.commune or saved.street:
         place = [f"{name}: {value}" for name, value in saved if value]
         parts.append("Saved delivery address:\n" + "\n".join(place))
-    question = last_question(session)
+    missing = _missing_for_delivery(session)
+    # While an order's new address is not complete, that is what we asked, not the open order question.
+    question = None if missing else last_question(session)
     if question:
         parts.append(f"Our last question:\n{question}")
     if session.asked_delivery_place:
@@ -139,7 +190,6 @@ def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = 
             "A place in the message answers that: question \"delivery\", delivery_question_place = the place, "
             "wilaya, commune and street null."
         )
-    missing = _missing_for_delivery(session)
     if missing:
         parts.append(f"Missing for delivery:\n{missing}")
     if recent:
@@ -161,27 +211,50 @@ def last_question(session: Session) -> str | None:
             return _CONFIRM_ORDER
         case KeepCodOrder():
             return _KEEP_ORDER
-        case ReplaceItem(offered=offered):
-            current = session.draft.cart[-1].product.name
-            return f"An order holds one product. Replace {current} with {offered.product.name}?"
         case PickProduct(products=products):
             names = "\n".join(f"{i}. {p.name}" for i, p in enumerate(products, start=1))
             return f"Which one do you want?\n{names}"
+        case PickOption(line_index=idx, chosen=chosen):
+            active = session.edit.cart if session.edit else (session.draft.cart if session.draft else [])
+            if 0 <= idx < len(active):
+                product = active[idx].product
+                chosen_vals = options.ordered_values(chosen)
+                chosen_text = f" (chosen so far: {', '.join(chosen_vals)})" if chosen_vals else ""
+                return (
+                    f"Which option do you want for {product.name}{chosen_text}?{_product_options_hint(product)}\n"
+                    "Put the customer's chosen option word(s) in cart_ops (op \"add\", options [...]). "
+                    "A bare size/number like \"42\" is an option, NOT a quantity or a street."
+                )
+            return "Which option do you want?"
+        case PickLine():
+            active = session.edit.cart if session.edit else (session.draft.cart if session.draft else [])
+            lines = "\n".join(f"{i}. {item.quantity} x {item.display_name()}" for i, item in enumerate(active, 1))
+            return (
+                f"Which product of the order do you mean?\n{lines}\n"
+                "Put it in cart_ops: position = its number in this list, or its name or option words."
+            )
+        case SearchRest():
+            names = ", ".join(op.product for op in session.waiting_ops if op.product)
+            return f"We have not checked these products yet: {names}. Do we continue? yes = check them, no = drop them."
         case ConfirmSummary():
             return _CONFIRM_SUMMARY
+        case ConfirmChange():
+            return _CONFIRM_CHANGE
         case AnythingElseQuestion():
             return _ANYTHING_ELSE
-        case NewOrderQuestion():
-            return _NEW_ORDER
         case _:
             assert_never(session.open_question)
 
 
 def _missing_for_delivery(session: Session) -> str | None:
     """So LLM 1 can tell what a bare place name or street means."""
-    if session.state != State.COLLECTING or not session.draft.cart or session.open_question:
+    if session.edit and session.edit.delivery_address and isinstance(session.open_question, ConfirmCodOrder | KeepCodOrder | None):
+        place = session.edit.delivery_address
+    elif session.state == State.COLLECTING and session.draft.cart and not session.open_question:
+        place = session.delivery_address
+    else:
         return None
-    match address.next_reply(session.delivery_address):
+    match address.next_reply(place):
         case AskWilaya():
             return "the wilaya (province)"
         case AskCommune(wilaya=wilaya):
