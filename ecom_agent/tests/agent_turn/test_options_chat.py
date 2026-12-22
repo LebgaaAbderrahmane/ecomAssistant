@@ -252,6 +252,9 @@ def test_cod_and_handback_carry_the_option_from_back(make_deps, shop, store):
     run_turn(order_created(), make_deps(understands(), phrases("...")))
 
     _, _, sent = say(make_deps, "dir 2", cart_ops=[op("set_qty", quantity=2)])
+    assert '"kind":"confirm_change"' in sent and "42 / Black" in sent
+
+    _, _, sent = say(make_deps, "wah", answer="yes")
 
     assert '"kind":"order_changed"' in sent
     assert "42 / Black" in sent
@@ -461,7 +464,7 @@ def test_chosen_option_survives_a_second_product(make_deps, store):
     assert [i.product.name for i in store.load("c1").draft.cart] == ["Baskets Puma", "Montre Casio"]
 
 
-def test_after_order_an_op_with_option_words_gets_cannot_change_product(make_deps, shop, store):
+def test_after_order_an_op_with_option_words_adds_second_line_and_asks_new_total(make_deps, shop, store):
     say(make_deps, "nheb Puma 42 Black", cart_ops=[op("add", "Puma", 1, options=["42", "Black"])])
     say(make_deps, "Oran, Es Senia, rue 5", wilaya="Oran", commune="Es Senia", street="rue 5")
     say(make_deps, "wah", answer="yes")
@@ -469,7 +472,8 @@ def test_after_order_an_op_with_option_words_gets_cannot_change_product(make_dep
 
     _, _, sent = say(make_deps, "zid wa7da 43", cart_ops=[op("add", quantity=1, options=["43"])])
 
-    assert '"kind":"cannot_change_product"' in sent
+    assert '"kind":"confirm_change"' in sent
+    assert '"old_total":"10100.00","new_total":"19600.00"' in sent
     assert shop.calls == []
     assert store.load("c1").order.cart[0].quantity == 1
     assert store.load("c1").order.cart[0].option.label == "42 / Black"

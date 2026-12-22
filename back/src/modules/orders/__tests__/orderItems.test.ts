@@ -126,4 +126,32 @@ describe('recalculateOrderTotal', () => {
     });
     assert.equal(total, 65.53);
   });
+
+  it('never drops below the new delivery cost when a big discount exceeds the remaining lines', () => {
+    // 2 items @ 5000 + 600 delivery - 6000 coupon = 4600. Removing one item gives 4600 - 5000 = -400 -> clamped to 600.
+    const total = recalculateOrderTotal({
+      oldTotal: 4600,
+      oldLines: [
+        { quantity: 1, unitPrice: 5000 },
+        { quantity: 1, unitPrice: 5000 },
+      ],
+      newLines: [{ quantity: 1, unitPrice: 5000 }],
+      oldDeliveryCost: 600,
+      newDeliveryCost: 600,
+    });
+    assert.equal(total, 600);
+
+    // Delivery drops to 400 too: still clamped at 400.
+    const cheaperDelivery = recalculateOrderTotal({
+      oldTotal: 4600,
+      oldLines: [
+        { quantity: 1, unitPrice: 5000 },
+        { quantity: 1, unitPrice: 5000 },
+      ],
+      newLines: [{ quantity: 1, unitPrice: 5000 }],
+      oldDeliveryCost: 600,
+      newDeliveryCost: 400,
+    });
+    assert.equal(cheaperDelivery, 400);
+  });
 });

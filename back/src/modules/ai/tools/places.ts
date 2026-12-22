@@ -59,10 +59,14 @@ export async function resolveCommune(
   return found ? { wilaya: getWilayaName(wilayaCode)!, commune: found } : null;
 }
 
-export const findDeliveryCost = async (merchantId: string, wilaya: string) => {
+export const findDeliveryCost = async (
+  merchantId: string,
+  wilaya: string,
+  db: Pick<typeof prisma, 'wilayaDeliveryCost'> = prisma,
+) => {
   const wilayaCode = getWilayaCode(wilaya);
   return wilayaCode
-    ? prisma.wilayaDeliveryCost.findUnique({ where: { merchantId_wilayaCode: { merchantId, wilayaCode } } })
+    ? db.wilayaDeliveryCost.findUnique({ where: { merchantId_wilayaCode: { merchantId, wilayaCode } } })
     : null;
 };
 

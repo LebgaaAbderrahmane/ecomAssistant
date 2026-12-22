@@ -51,5 +51,5 @@ export const recalculateOrderTotal = (input: {
 }): number => {
   const deltaLines = linesSubtotal(input.newLines) - linesSubtotal(input.oldLines);
   const deltaDelivery = input.newDeliveryCost - input.oldDeliveryCost;
-  return roundMoney(input.oldTotal + deltaLines + deltaDelivery);
+  return roundMoney(Math.max(input.newDeliveryCost, input.oldTotal + deltaLines + deltaDelivery));
 };

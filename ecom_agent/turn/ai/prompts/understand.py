@@ -6,7 +6,7 @@ from turn.core import address, options
 from turn.core.chat import ChatLine
 from turn.core.reply import AskCommune, AskStreet, AskWilaya
 from turn.core.session import (
-    AnythingElseQuestion, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, NewOrderQuestion, PickLine, PickOption, PickProduct,
+    AnythingElseQuestion, ConfirmChange, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, PickLine, PickOption, PickProduct,
     Product, SearchRest, Session, State,
 )
 
@@ -126,9 +126,11 @@ A "no" with a change ("la, dirli 3", "non, plutôt la montre") is answer "no": w
 _ANYTHING_ELSE = """\
 We asked if the customer needs anything else (the order is made). yes = they do, no = they don't.
 A thank you alone ("shukran", "merci") has no answer."""
-_NEW_ORDER = """\
-The customer's order is made and can still change, but no product can be added to it. We asked: a new, separate
-order for the new product? yes = a new order, no = no new order (only the current order stays)."""
+_CONFIRM_CHANGE = """\
+We showed the changed order with its new total and asked: do we save this change? yes = save it, no = drop the change and keep the old order.
+A change in the same message ("wah, w zid hoodie") goes in cart_ops too.
+A yes with a question ("ih, w chhal livraison?") is answer "yes", and the question goes in its fields too.
+A "no" with another change ("la, dir 3") is answer "no" with the new cart_ops."""
 _KEEP_ORDER = """\
 You said no. Are you sure? Do you want to keep the order? yes = keep it, no = cancel it.
 A message that asks to cancel is "no", even when it starts with "wah" or "oui".
@@ -154,7 +156,9 @@ def _product_options_hint(product: Product) -> str:
 
 def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = ()) -> str:
     shown = [f"{i}. {p.name}{_product_options_hint(p)}" for i, p in enumerate(session.shown_products, start=1)]
-    if session.order:
+    if session.edit:
+        items, title = session.edit.cart, "The customer's order (changes waiting for confirmation)"
+    elif session.order:
         items, title = session.order.cart, "The customer's order (already made, changes still possible)"
     else:
         items, title = (session.draft.cart if session.draft else []), "The customer's order"
@@ -210,8 +214,9 @@ def last_question(session: Session) -> str | None:
             names = "\n".join(f"{i}. {p.name}" for i, p in enumerate(products, start=1))
             return f"Which one do you want?\n{names}"
         case PickOption(line_index=idx, chosen=chosen):
-            if session.draft and 0 <= idx < len(session.draft.cart):
-                product = session.draft.cart[idx].product
+            active = session.edit.cart if session.edit else (session.draft.cart if session.draft else [])
+            if 0 <= idx < len(active):
+                product = active[idx].product
                 chosen_vals = options.ordered_values(chosen)
                 chosen_text = f" (chosen so far: {', '.join(chosen_vals)})" if chosen_vals else ""
                 return (
@@ -221,7 +226,8 @@ def last_question(session: Session) -> str | None:
                 )
             return "Which option do you want?"
         case PickLine():
-            lines = "\n".join(f"{i}. {item.quantity} x {item.display_name()}" for i, item in enumerate(session.draft.cart, 1))
+            active = session.edit.cart if session.edit else (session.draft.cart if session.draft else [])
+            lines = "\n".join(f"{i}. {item.quantity} x {item.display_name()}" for i, item in enumerate(active, 1))
             return (
                 f"Which product of the order do you mean?\n{lines}\n"
                 "Put it in cart_ops: position = its number in this list, or its name or option words."
@@ -231,10 +237,10 @@ def last_question(session: Session) -> str | None:
             return f"We have not checked these products yet: {names}. Do we continue? yes = check them, no = drop them."
         case ConfirmSummary():
             return _CONFIRM_SUMMARY
+        case ConfirmChange():
+            return _CONFIRM_CHANGE
         case AnythingElseQuestion():
             return _ANYTHING_ELSE
-        case NewOrderQuestion():
-            return _NEW_ORDER
         case _:
             assert_never(session.open_question)
 

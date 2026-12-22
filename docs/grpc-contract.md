@@ -110,6 +110,7 @@ of the `error` text. The agent (`turn/infra/back.py`) maps it to typed results. 
 | `ERROR_CODE_NO_PENDING_ORDER` | `confirmOrder`, `cancelOrder`, `modifyOrder`: the order can no longer change. `modifyOrder` and `cancelOrder` accept only `PENDING` and `CONFIRMED` orders with no `trackingNumber` (a chat order is `CONFIRMED` right after the yes); `confirmOrder` accepts only `PENDING` (a `CONFIRMED` order is a success). Anything from `SHIPPED` on, or a parcel (`trackingNumber`), is refused. `modifyOrder` also answers it for a `CANCELLED` or missing order. |
 | `ERROR_CODE_HUMAN_TAKEOVER` | A read tool was refused (see below). |
 | `ERROR_CODE_INTERNAL` | The tool crashed. |
+| `ERROR_CODE_ORDER_CHANGED` | `modifyOrder`: the order in `back` is not the `expected` one and does not already match the requested state. The agent reads the order again. |
 
 ### gRPC status codes (hard errors)
 
@@ -149,9 +150,9 @@ context:
 | `calculateShipping` | `{"wilaya", "cost"}` |
 | `checkCommune` | `{"wilaya", "commune"}`, the official names. `UNKNOWN_COMMUNE` when no commune is sure |
 | `getOrderStatus` | `{"orderId", "status", "trackingNumber"}` |
-| `createOrder` | `{"orderId", "items", "productName", "quantity", "totalAmount", "deliveryCost", "wilaya", "commune", "address"}` — input takes `items: [{productId, variantId?, quantity, unitPrice?}]`, `wilaya`, `commune`, optional `address` |
+| `createOrder` | `{"orderId", "items", "productName", "quantity", "totalAmount", "deliveryCost", "wilaya", "commune", "address", "currency"}` — input takes `items: [{productId, variantId?, quantity, unitPrice?}]`, `wilaya`, `commune`, optional `address` |
 | `confirmOrder` | `{"orderId", "productName", "status"}` |
-| `modifyOrder` | `{"orderId", "items", "productName", "quantity", "wilaya", "commune", "address", "deliveryCost", "totalAmount"}` |
+| `modifyOrder` | `{"orderId", "items", "productName", "quantity", "wilaya", "commune", "address", "deliveryCost", "totalAmount", "currency"}` — input takes optional `items: [{productId, variantId?, quantity, unitPrice?}]` (full list), `wilaya`, `commune`, `address`, `expected: {items, wilaya, commune, address, deliveryCost}` |
 | `cancelOrder` | `{"orderId", "productName", "status"}` |
 | `escalateConversation` | `{"escalated": true, "reason"}` or `{"escalated": false}` (already taken over) |
 

@@ -49,8 +49,8 @@ const defaultItems = [
 ];
 
 // One order in a fake database. Only the calls the handlers make are faked.
-const fakeOrder = (row: Row | null) => {
-  const orderRow = row && {
+const fakeOrder = (row: Row | null, products: FakeProductRow[] = [makeProduct({ id: 'p1', name: 'Nike', price: 12000 })]) => {
+  let orderRow = row && {
     merchantId: 'm1',
     customerId: 'c1',
     wilaya: 'Oran',
@@ -63,21 +63,44 @@ const fakeOrder = (row: Row | null) => {
     ...row,
   };
   const updates: Record<string, unknown>[] = [];
-  fakeModel('order', {
+  const orderMethods = {
     findFirst: async () => orderRow,
     update: async (args: { data: Record<string, unknown> }) => {
       updates.push(args.data);
-      const nextItems = orderRow ? orderRow.items.map((item) => ({ ...item })) : [];
-      const itemUpdate = (args.data.items as { update?: { where: { id: string }; data: { quantity?: number } } } | undefined)?.update;
-      if (itemUpdate) {
-        const target = nextItems.find((i) => i.id === itemUpdate.where.id);
-        if (target && itemUpdate.data.quantity !== undefined) target.quantity = itemUpdate.data.quantity;
+      let nextItems = orderRow ? orderRow.items.map((item) => ({ ...item })) : [];
+      const itemCreate = (args.data.items as { create?: Array<Record<string, any>> } | undefined)?.create;
+      if (itemCreate) {
+        nextItems = itemCreate.map((line, idx) => ({ id: `oi-${idx}`, orderId: orderRow!.id, ...line })) as any;
       }
-      return { ...orderRow, ...args.data, items: nextItems };
+      orderRow = orderRow ? { ...orderRow, ...args.data, items: nextItems } : null;
+      return orderRow;
     },
-  });
+  };
+  const productMethods = {
+    findMany: async ({ where }: { where: Record<string, any> }) =>
+      products.filter((p) => {
+        if (where.merchantId !== undefined && p.merchantId !== where.merchantId) return false;
+        if (where.agentEnabled !== undefined && p.agentEnabled !== where.agentEnabled) return false;
+        if (where.available !== undefined && p.available !== where.available) return false;
+        if (where.id?.in && !where.id.in.includes(p.id)) return false;
+        return true;
+      }),
+  };
+  fakeModel('order', orderMethods);
+  fakeModel('product', productMethods);
   fakeModel('conversation', { update: async () => ({}) });
   fakeModel('customer', { update: async () => ({}) });
+  const tx = {
+    $queryRaw: async () => (orderRow ? [{ id: orderRow.id }] : []),
+    order: orderMethods,
+    product: productMethods,
+    customer: { update: async () => ({}) },
+    // Each test fakes the delivery cost on prisma after this call.
+    wilayaDeliveryCost: {
+      findUnique: () => (prisma as unknown as { wilayaDeliveryCost: { findUnique: () => unknown } }).wilayaDeliveryCost.findUnique(),
+    },
+  };
+  fakeModel('$transaction', async (fn: (t: typeof tx) => unknown) => fn(tx));
   return { updates };
 };
 
@@ -616,7 +639,7 @@ describe('searchProducts', () => {
 });
 
 describe('modifyOrder', () => {
-  const args = { orderId: 'o1', merchantId: 'm1', customerId: 'c1', quantity: 3 };
+  const args = { orderId: 'o1', merchantId: 'm1', customerId: 'c1', items: [{ productId: 'p1', quantity: 3 }] };
 
   for (const status of ['PENDING', 'CONFIRMED']) {
     it(`changes a ${status} order with no tracking number`, async () => {
@@ -638,7 +661,10 @@ describe('modifyOrder', () => {
 
   it('keeps the price the customer ordered at and preserves a Shopify discount', async () => {
     // 1 item @ 12000 + 600 delivery - 1000 discount = 11600. Changing qty to 3 adds 24000 -> 35600.
-    const db = fakeOrder({ id: 'o1', status: 'PENDING', trackingNumber: null, totalAmount: 11600 });
+    const db = fakeOrder(
+      { id: 'o1', status: 'PENDING', trackingNumber: null, totalAmount: 11600 },
+      [makeProduct({ id: 'p1', name: 'Nike', price: 15000 })],
+    );
     const street = { orderId: 'o1', merchantId: 'm1', customerId: 'c1', address: 'rue 5' };
 
     await executeTool('modifyOrder', street);
@@ -646,25 +672,35 @@ describe('modifyOrder', () => {
 
     assert.deepEqual(db.updates[0], { address: 'rue 5', totalAmount: 11600 });
     assert.equal(db.updates[1].totalAmount, 35600);
-    assert.deepEqual(db.updates[1].items, { update: { where: { id: 'item-1' }, data: { quantity: 3 } } });
+    assert.equal((db.updates[1].items as any).create[0].quantity, 3);
+    assert.equal((db.updates[1].items as any).create[0].unitPrice, 12000);
   });
 
-  it('allows an address change on a multi-line order and refuses a quantity change', async () => {
+  it('allows changing lines and address on a multi-line order and refuses an empty list', async () => {
     const twoLines = [
       { id: 'i1', orderId: 'o1', productId: 'p1', productName: 'Shoes', variantId: null, optionLabel: '42', quantity: 1, unitPrice: 5000, position: 0 },
       { id: 'i2', orderId: 'o1', productId: 'p2', productName: 'Shirt', variantId: null, optionLabel: 'L', quantity: 2, unitPrice: 2000, position: 1 },
     ];
-    const db = fakeOrder({ id: 'o1', status: 'PENDING', trackingNumber: null, totalAmount: 9600, deliveryCost: 600, items: twoLines });
+    const db = fakeOrder(
+      { id: 'o1', status: 'PENDING', trackingNumber: null, totalAmount: 9600, deliveryCost: 600, items: twoLines },
+      [makeProduct({ id: 'p1', name: 'Shoes', price: 5000 }), makeProduct({ id: 'p2', name: 'Shirt', price: 2000 })],
+    );
     fakeModel('wilayaDeliveryCost', { findUnique: async () => ({ cost: 400 }) });
 
     const addrResult = await executeTool('modifyOrder', { orderId: 'o1', merchantId: 'm1', customerId: 'c1', wilaya: 'Alger' });
     assert.equal(addrResult.success, true);
     assert.equal(addrResult.data?.totalAmount, 9400);
 
-    const qtyResult = await executeTool('modifyOrder', { orderId: 'o1', merchantId: 'm1', customerId: 'c1', quantity: 5 });
-    assert.equal(qtyResult.success, false);
-    assert.equal(qtyResult.errorCode, 'INVALID_ARGUMENT');
-    assert.equal(db.updates.length, 1);
+    const dropOne = await executeTool('modifyOrder', {
+      orderId: 'o1', merchantId: 'm1', customerId: 'c1', items: [{ productId: 'p1', quantity: 1 }],
+    });
+    assert.equal(dropOne.success, true);
+    assert.equal(dropOne.data?.totalAmount, 5400);
+
+    const emptyResult = await executeTool('modifyOrder', { orderId: 'o1', merchantId: 'm1', customerId: 'c1', items: [] });
+    assert.equal(emptyResult.success, false);
+    assert.equal(emptyResult.errorCode, 'INVALID_ARGUMENT');
+    assert.equal(db.updates.length, 2);
   });
 
   it('refuses a CONFIRMED order that has a parcel', async () => {

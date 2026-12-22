@@ -86,6 +86,17 @@ def _changeable(order: dict) -> bool:
     return order["status"] in ("PENDING", "CONFIRMED") and not order["trackingNumber"]
 
 
+def _snapshot(order: dict) -> tuple:
+    """Like back's orderSnapshot: what the agent saw of the order."""
+    return (
+        [
+            (i["productId"], i.get("variantId") or "", i["quantity"], round(float(i["unitPrice"]), 2))
+            for i in order["items"]
+        ],
+        order["wilaya"] or "", order["commune"] or "", order["address"] or "", round(float(order["deliveryCost"]), 2),
+    )
+
+
 def _refused(error: str, code: int, **data: Any) -> str:
     return json.dumps({"outcome": _R.OUTCOME_NOT_FOUND, "error": error, "error_code": code, **data}, ensure_ascii=False)
 
@@ -123,6 +134,7 @@ class FakeShop:
         self.orders: dict[str, dict] = {}
         # Like back's conversation.currentOrderId: used when the agent sends no orderId.
         self.current_order_id: str | None = None
+        self._next_order = 1
         if website_order is not None:
             self.add_order({**copy.deepcopy(WEBSITE_ORDER), **website_order})
         self.down = set(down)
@@ -135,7 +147,6 @@ class FakeShop:
         self.chat: list[BackendMessage] = []
         # What back really wrote, in order: created, confirmed, cancelled, changed.
         self.done: list[str] = []
-        self._next_order = 1
 
     def add_order(self, order: dict) -> None:
         self.orders[order["orderId"]] = order
@@ -181,6 +192,7 @@ class FakeShop:
             total_amount=o["totalAmount"], delivery_cost=o["deliveryCost"],
             wilaya=o["wilaya"], commune=o["commune"], address=o["address"] or "",
             tracking_number=o["trackingNumber"] or "",
+            currency=o.get("currency") or "DZD",
         ))
 
     def _match_products(self, query: str) -> list[dict]:
@@ -341,7 +353,7 @@ class FakeShop:
             return _refused("Order can no longer change", _R.ERROR_CODE_NO_PENDING_ORDER)
         if order["status"] == "PENDING":
             self.done.append("confirmed")
-        order["status"] = "CONFIRMED"
+            order["status"] = "CONFIRMED"
         return json.dumps(order, ensure_ascii=False)
 
     def _cancelOrder(self, entities: dict, _key: str | None) -> str:
@@ -356,20 +368,150 @@ class FakeShop:
         self.done.append("cancelled")
         return json.dumps(order, ensure_ascii=False)
 
+    def _resolve_catalog_line(self, line: dict) -> tuple[dict | None, str | None]:
+        product = next((p for p in self.products if p["id"] == line.get("productId")), None)
+        if product is None:
+            return None, _refused("Product not found", _R.ERROR_CODE_NOT_FOUND, productId=line.get("productId"))
+        opts = product.get("options") or []
+        wanted_vid = line.get("variantId") or ""
+        variant_id = ""
+        option_label = ""
+        unit_price = product["price"]
+        if opts:
+            if not wanted_vid:
+                return None, _refused(
+                    f'Missing option for product "{product["name"]}"',
+                    _R.ERROR_CODE_INVALID_ARGUMENT, productId=product["id"], optionError="missing_option",
+                )
+            opt = next((o for o in opts if str(o["variantId"]) == str(wanted_vid)), None)
+            if opt is None:
+                return None, _refused(
+                    f'Unknown option for product "{product["name"]}"',
+                    _R.ERROR_CODE_INVALID_ARGUMENT, productId=product["id"], variantId=str(wanted_vid),
+                    optionError="unknown_option",
+                )
+            if not opt.get("inStock", True) or product["stockStatus"] == "OUT_OF_STOCK":
+                return None, _refused(
+                    f'Product "{product["name"]}" ({opt["label"]}) is out of stock',
+                    _R.ERROR_CODE_OUT_OF_STOCK, productId=product["id"], variantId=str(opt["variantId"]),
+                    optionError="out_of_stock",
+                )
+            variant_id, option_label, unit_price = str(opt["variantId"]), str(opt["label"]), opt["price"]
+        else:
+            if wanted_vid:
+                return None, _refused(
+                    f'Unknown option for product "{product["name"]}"',
+                    _R.ERROR_CODE_INVALID_ARGUMENT, productId=product["id"], variantId=str(wanted_vid),
+                    optionError="unknown_option",
+                )
+            if product["stockStatus"] == "OUT_OF_STOCK":
+                return None, _refused(
+                    f'Product "{product["name"]}" is out of stock',
+                    _R.ERROR_CODE_OUT_OF_STOCK, productId=product["id"], optionError="out_of_stock",
+                )
+        return {
+            "productId": product["id"], "productName": product["name"], "variantId": variant_id,
+            "optionLabel": option_label, "quantity": int(line.get("quantity") or 1), "unitPrice": unit_price,
+        }, None
+
     def _modifyOrder(self, entities: dict, _key: str | None) -> str:
         order = self._order(entities)
         if order is None or not _changeable(order):
             return _refused("Order can no longer change", _R.ERROR_CODE_NO_PENDING_ORDER)
-        if "quantity" in entities and len(order["items"]) != 1:
-            return _refused("Cannot change quantity on multi-line order", _R.ERROR_CODE_INVALID_ARGUMENT)
+        if "items" in entities:
+            wanted_items = entities["items"]
+            if not isinstance(wanted_items, list) or not wanted_items:
+                return _refused("Empty items list", _R.ERROR_CODE_INVALID_ARGUMENT)
+        else:
+            wanted_items = None
         if "commune" in entities and (refused := _unknown_commune(entities)):
             return refused
-        if "quantity" in entities:
-            old_qty = order["items"][0]["quantity"]
-            new_qty = int(entities["quantity"])
-            order["items"][0]["quantity"] = new_qty
-            order["quantity"] = new_qty
-            order["totalAmount"] = round(order["totalAmount"] + order["items"][0]["unitPrice"] * (new_qty - old_qty), 2)
-        order.update({k: v for k, v in entities.items() if k not in ("orderId", "quantity")})
+
+        items_match = wanted_items is None or (
+            len(order["items"]) == len(wanted_items)
+            and all(
+                s["productId"] == w.get("productId")
+                and (s.get("variantId") or "") == (w.get("variantId") or "")
+                and s["quantity"] == int(w.get("quantity") or 1)
+                for s, w in zip(order["items"], wanted_items)
+            )
+        )
+        addr_match = (
+            ("address" not in entities or order.get("address") == entities["address"])
+            and ("commune" not in entities or order.get("commune") == entities["commune"])
+            and ("wilaya" not in entities or order.get("wilaya") == entities["wilaya"])
+        )
+        if items_match and addr_match:
+            return json.dumps(order, ensure_ascii=False)
+        expected = entities.get("expected")
+        if expected and _snapshot(expected) != _snapshot(order):
+            return _refused("Order changed since it was read", _R.ERROR_CODE_ORDER_CHANGED)
+
+        new_items = list(order["items"])
+        if wanted_items is not None:
+            unused = list(order["items"])
+
+            def claim(w: dict, same_price: bool) -> dict | None:
+                for i, s in enumerate(unused):
+                    if (s["productId"], s.get("variantId") or "") != (w.get("productId"), w.get("variantId") or ""):
+                        continue
+                    if not same_price or (w.get("unitPrice") is not None and round(float(w["unitPrice"]), 2) == round(float(s["unitPrice"]), 2)):
+                        return unused.pop(i)
+                return None
+
+            at_price = [claim(w, True) for w in wanted_items]
+            new_items = []
+            price_changes: list[dict] = []
+            for w, saved in zip(wanted_items, at_price):
+                saved = saved or claim(w, False)
+                qty = int(w.get("quantity") or 1)
+                if saved is not None:
+                    if qty > saved["quantity"]:
+                        _, err = self._resolve_catalog_line({
+                            "productId": saved["productId"], "variantId": saved.get("variantId") or "", "quantity": qty,
+                        })
+                        if err:
+                            return err
+                    new_items.append({**saved, "quantity": qty})
+                else:
+                    resolved, err = self._resolve_catalog_line(w)
+                    if err:
+                        return err
+                    told = w.get("unitPrice")
+                    if told is not None and round(float(told), 2) != round(float(resolved["unitPrice"]), 2):
+                        price_changes.append({
+                            "productId": resolved["productId"], "variantId": resolved["variantId"],
+                            "unitPrice": resolved["unitPrice"],
+                        })
+                    new_items.append(resolved)
+            if price_changes:
+                first = price_changes[0]
+                return _refused(
+                    "The price changed", _R.ERROR_CODE_INVALID_ARGUMENT, productId=first["productId"],
+                    variantId=first["variantId"], optionError="price_changed", priceChanges=price_changes,
+                )
+
+        old_sub = sum(i["unitPrice"] * i["quantity"] for i in order["items"])
+        new_sub = sum(i["unitPrice"] * i["quantity"] for i in new_items)
+        old_delivery = order["deliveryCost"]
+        new_wilaya = entities.get("wilaya") or order["wilaya"]
+        if new_wilaya != order["wilaya"] and order.get("currency", "DZD") == "DZD":
+            hit = SHIPPING.get(str(new_wilaya).strip().lower())
+            new_delivery = hit[1] if hit else old_delivery
+        else:
+            new_delivery = old_delivery
+        new_total = round(max(new_delivery, order["totalAmount"] + (new_sub - old_sub) + (new_delivery - old_delivery)), 2)
+
+        order["items"] = new_items
+        order["deliveryCost"] = new_delivery
+        order["totalAmount"] = new_total
+        line_name = lambda i: f'{i["productName"]} {i["optionLabel"]}'.strip()
+        order["productName"] = line_name(new_items[0]) if len(new_items) == 1 else ", ".join(
+            f'{line_name(i)} x{i["quantity"]}' for i in new_items
+        )
+        order["quantity"] = sum(i["quantity"] for i in new_items)
+        for field in ("wilaya", "commune", "address"):
+            if field in entities:
+                order[field] = entities[field]
         self.done.append("changed")
         return json.dumps(order, ensure_ascii=False)

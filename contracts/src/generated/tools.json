@@ -178,13 +178,19 @@
     },
     {
       "name": "modifyOrder",
-      "description": "Update an order's quantity, wilaya, commune, or street address by its id and recompute the total. Works until the order is shipped.",
+      "description": "Update an order's lines, wilaya, commune, or street address by its id in one transaction and recompute the total. Works until the order is shipped.",
       "args": [
         {
           "name": "orderId",
           "type": "string",
           "required": true,
           "description": "Order id to update"
+        },
+        {
+          "name": "items",
+          "type": "object[]",
+          "required": false,
+          "description": "Full list of wanted order lines: [{productId, variantId?, quantity, unitPrice?}]"
         },
         {
           "name": "wilaya",
@@ -199,16 +205,16 @@
           "description": "New delivery commune"
         },
         {
-          "name": "quantity",
-          "type": "integer",
-          "required": false,
-          "description": "New quantity"
-        },
-        {
           "name": "address",
           "type": "string",
           "required": false,
           "description": "New street address"
+        },
+        {
+          "name": "expected",
+          "type": "object",
+          "required": false,
+          "description": "The order as last seen: {items, wilaya, commune, address, deliveryCost}, to detect concurrent changes"
         }
       ]
     },

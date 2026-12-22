@@ -123,22 +123,23 @@ class ConfirmSummary(BaseModel):
     kind: Literal["confirm_summary"] = "confirm_summary"
 
 
+class ConfirmChange(BaseModel):
+    """Wanted lines move the order's total. Yes saves them, no drops them."""
+
+    kind: Literal["confirm_change"] = "confirm_change"
+    old_total: Decimal
+    new_total: Decimal
+
+
 class AnythingElseQuestion(BaseModel):
     """Stays open after the closing reply."""
 
     kind: Literal["anything_else"] = "anything_else"
 
 
-class NewOrderQuestion(BaseModel):
-    """ops go into the new Draft on a yes."""
-
-    kind: Literal["new_order"] = "new_order"
-    ops: list[CartOp]
-
-
 OpenQuestion = Annotated[
     ConfirmCodOrder | KeepCodOrder | PickProduct | PickOption | PickLine | SearchRest | ConfirmSummary
-    | AnythingElseQuestion | NewOrderQuestion,
+    | ConfirmChange | AnythingElseQuestion,
     Field(discriminator="kind"),
 ]
 
@@ -149,6 +150,23 @@ class PlacedOrder(BaseModel):
     delivery_address: DeliveryAddress
     # False until confirmOrder works. The next Turn tries again.
     confirmed: bool = False
+    # None only on rows saved before #188 (ReadOrder fills them).
+    total_amount: Decimal | None = None
+    delivery_cost: Decimal = Decimal(0)
+
+
+class OrderEdit(BaseModel):
+    """Wanted lines (and optional address) waiting to be saved to session.order."""
+
+    cart: list[CartItem]
+    delivery_address: DeliveryAddress | None = None
+    # COD_PENDING: customer already said yes to the order alongside this change ("wah w zid tricot").
+    confirm_after: bool = False
+    # The delivery cost of the new wilaya, once back said it.
+    priced_wilaya: str | None = None
+    delivery_cost: Decimal = Decimal(0)
+    # COD_PENDING: which COD question to restore if the edit finishes or is dropped without confirming.
+    cod_question: Literal["confirm", "keep"] | None = None
 
 
 class UnreadMessage(BaseModel):
@@ -172,6 +190,8 @@ class Session(BaseModel):
     delivery_address: DeliveryAddress = DeliveryAddress()
     # Made in the chat, or read from back. None until the Session knows it.
     order: PlacedOrder | None = None
+    # Pending edit to `order` until saved or dropped.
+    edit: OrderEdit | None = None
     # Kept after `order` is cleared, so a handback does not take it for a new order.
     last_order_id: str | None = None
     # The (wilaya, commune) back knows. Another one is checked before the Summary.
@@ -186,7 +206,7 @@ class Session(BaseModel):
         question = data.get("open_question") if isinstance(data, dict) else None
         if not isinstance(question, dict):
             return data
-        if question.get("kind") == "replace_item":
+        if question.get("kind") in ("replace_item", "new_order"):
             return {**data, "open_question": None}
         cart = (data.get("draft") or {}).get("cart") or []
         index = question.get("line_index")

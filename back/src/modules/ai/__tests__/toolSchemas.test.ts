@@ -61,16 +61,25 @@ describe('tool schemas: injected identity contract (M6-1)', () => {
     }
   });
 
-  it('modifyOrder receives the current order via orderId', () => {
-    assert.ok(!(ModifyOrderArgsSchema.safeParse({ quantity: 2 }).success), 'must reject without identity');
+  it('modifyOrder receives the current order via orderId and refuses empty items or legacy quantity', () => {
+    assert.ok(!(ModifyOrderArgsSchema.safeParse({ items: [{ productId: 'p1', quantity: 2 }] }).success), 'must reject without identity');
     const injected = ModifyOrderArgsSchema.safeParse({
       merchantId: 'm1',
       customerId: 'c1',
-      quantity: 2,
+      items: [{ productId: 'p1', variantId: 'v1', quantity: 2 }],
       orderId: 'ord_1',
     });
     assert.equal(injected.success, true);
     assert.ok(injected.success && injected.data.orderId === 'ord_1');
+    // Empty items list or legacy top-level quantity is refused.
+    assert.equal(
+      ModifyOrderArgsSchema.safeParse({ merchantId: 'm1', customerId: 'c1', orderId: 'ord_1', items: [] }).success,
+      false,
+    );
+    assert.equal(
+      ModifyOrderArgsSchema.safeParse({ merchantId: 'm1', customerId: 'c1', orderId: 'ord_1', quantity: 2 }).success,
+      false,
+    );
   });
 
   it('searchProducts accepts a product name or an empty catalog browse query', () => {

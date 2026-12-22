@@ -74,7 +74,7 @@ The yes or no question about an order that came from the shop's website. The ord
 A Draft is ready when every piece it needs is known, so the agent can run the tool. For an order, that includes the Delivery address. Until then it is still being collected.
 
 **Session**:
-What the agent remembers about one Conversation: where the Conversation is now, the Draft, the open question, the products shown to the customer, the Delivery address and the customer's language.
+What the agent remembers about one Conversation: where the Conversation is now, the Draft, any pending edit to the made order, the open question, the products shown to the customer, the Delivery address and the customer's language.
 _Avoid_: conversation notes, memory, flow
 
 **Open question**:

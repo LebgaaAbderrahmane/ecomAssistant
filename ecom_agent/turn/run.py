@@ -22,7 +22,7 @@ from turn.core.chat import ChatLine
 from turn.core.options import fix_option_answer
 from turn.core.quick_check import quick_understood
 from turn.core.reply import (
-    QUESTIONS, AskOption, CartFull, NoMatch, OptionNotFound, OptionSoldOut, ProductDetails, ProductUnavailable, Reply, Summary,
+    QUESTIONS, AskCodConfirm, AskKeepOrder, AskOption, CartFull, ConfirmChange, NoMatch, OptionNotFound, OptionSoldOut, ProductDetails, ProductUnavailable, Reply, Summary,
 )
 from turn.core.session import Session, UnreadMessage
 from turn.core.shop_settings import ShopSettings, reply_language
@@ -32,15 +32,16 @@ from turn.core.transition import (
     MAX_SEARCHES, ReadOrder, Say, SearchDeferred, SearchProducts, SearchResult, ShippingFound, ToolCall, TurnFailed, transition,
 )
 from turn.core.understood import Language, Understood
-from turn.infra.back import BackTools, CommuneUnknown, LineRefused, OrderCancelled, OrderRefused, ToolFailed
+from turn.infra.back import BackTools, CommuneUnknown, LineRefused, OrderCancelled, OrderRefused, OrderStale, ToolFailed
 from turn.infra.session_store import SessionStore
 from turn_guard import TurnGuard, TurnResult
 
 logger = logging.getLogger(__name__)
 
-# The most reads: the old order, the product searches, a commune check and a delivery cost. A yes to the Summary needs 2 writes: createOrder, confirmOrder.
+# The most reads: the old order, the product searches, a commune check and a delivery cost.
+# A yes to the Summary can need 3 writes when a lost createOrder is caught up with modifyOrder before confirmOrder.
 MAX_READS = MAX_SEARCHES + 3
-MAX_WRITES = 2
+MAX_WRITES = 3
 # A read from back's own database: it must leave the Turn time for LLM 1 and LLM 2.
 RECENT_CHAT_SECONDS = 2.0
 
@@ -51,10 +52,6 @@ class TooManySteps(RuntimeError):
 
 class TriggerFailed(RuntimeError):
     """Nothing is counted or saved: back must send the trigger again."""
-
-
-class WriteUnsure(ToolFailed):
-    """back may have changed the order before the call failed."""
 
 
 class TurnUnanswered(RuntimeError):
@@ -138,7 +135,7 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
                 # No customer waits for this. back sends the trigger again, so the Session stays as it is.
                 raise TriggerFailed(f"{turn.trigger} for conversation={turn.conversation_id}") from exc
             language = first.language if isinstance(first, Understood) else None
-            return _fail(turn, before, language, deps, budget, unsure=isinstance(exc, WriteUnsure))
+            return _fail(turn, before, language, deps, budget)
     _close(turn, session, deps)
     # The Session keeps the customer's own language: LLM 1 reads the next message with it, and "auto" goes back to it.
     language = reply_language(turn.shop.language, session.language)
@@ -205,12 +202,12 @@ def _quick_understood(turn: TurnInput, session: Session, deps: TurnDeps, budget:
 
 
 def _fail(
-    turn: TurnInput, before: Session, language: Language | None, deps: TurnDeps, budget: TurnBudget, unsure: bool = False,
+    turn: TurnInput, before: Session, language: Language | None, deps: TurnDeps, budget: TurnBudget,
 ) -> TurnResult:
     """Keeps the last saved Session, and the message as unread. back sends it again, until the limit."""
     saved = deps.store.load(turn.conversation_id).model_copy(update={"failed_turns": before.failed_turns})
     # A write worked, then the Turn failed: reading the message again could do the write twice.
-    read_again = not unsure and saved == before
+    read_again = saved == before
     unread = _unread(turn, before)
     if read_again and unread[0].id != turn.message_id:
         # One outage fails every message of a burst. Only the tries of the oldest one count.
@@ -301,7 +298,10 @@ def _tidy(replies: list[Reply]) -> list[Reply]:
                 same.query = f"{same.query}, {reply.query}"
             case _:
                 tidy.append(reply)
-    asked = any(isinstance(r, (*QUESTIONS, Summary)) and not isinstance(r, ProductUnavailable | NoMatch) for r in tidy)
+    asked = any(
+        isinstance(r, (*QUESTIONS, Summary, ConfirmChange, AskCodConfirm, AskKeepOrder)) and not isinstance(r, ProductUnavailable | NoMatch)
+        for r in tidy
+    )
     for reply in reversed(tidy):
         if isinstance(reply, ProductUnavailable | NoMatch):
             reply.ask_other = not asked
@@ -342,7 +342,11 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
             return SearchResult(request=effect, products=products, more=more)
         case CreateOrder(draft_id=draft_id, items=items, delivery_address=address):
             try:
-                return OrderMade(order_id=tools.create_order(draft_id, items, address, timeout=timeout))
+                made = tools.create_order(draft_id, items, address, timeout=timeout)
+                return OrderMade(
+                    order_id=made.order_id, items=made.items, total_amount=made.total_amount,
+                    delivery_cost=made.delivery_cost, delivery_address=made.delivery_address,
+                )
             except CommuneUnknown:
                 return CommuneRejected(request=effect)
             except LineRefused as exc:
@@ -372,14 +376,25 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
                 return CancelResult(product_name=tools.cancel_order(timeout=timeout))
             except OrderRefused:
                 return OrderLocked(request=effect)
-        case ModifyOrder(quantity=quantity, delivery_address=address):
+        case ModifyOrder(items=items, delivery_address=address, seen=seen):
             try:
-                changed = tools.modify_order(quantity=quantity, address=address, timeout=timeout)
+                changed = tools.modify_order(
+                    items=items, address=address, seen=seen, timeout=timeout,
+                )
             except CommuneUnknown:
                 return CommuneRejected(request=effect)
-            except ToolFailed as exc:
-                # "zid wa7ed" read twice would add two. The other writes are safe to repeat.
-                raise WriteUnsure(str(exc)) from exc
-            return ModifyResult(request=effect, refused=not changed)
+            except OrderStale:
+                return ModifyResult(request=effect, stale=True)
+            except LineRefused as exc:
+                return ProductGone(
+                    request=effect, option_error=exc.option_error,
+                    product_id=exc.product_id, variant_id=exc.variant_id, prices=exc.prices,
+                )
+            if changed is None:
+                return ModifyResult(request=effect, refused=True)
+            return ModifyResult(
+                request=effect, items=changed.items, total_amount=changed.total_amount,
+                delivery_cost=changed.delivery_cost, delivery_address=changed.delivery_address,
+            )
         case _:
             assert_never(effect)

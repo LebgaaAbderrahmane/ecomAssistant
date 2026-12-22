@@ -38,15 +38,14 @@ def test_a_website_order_with_many_lines_reaches_the_session_with_all_its_lines(
     ]
 
 
-def test_quantity_change_on_a_multi_line_order_is_refused_politely(make_deps, shop, store):
+def test_unnamed_quantity_change_on_a_multi_line_order_asks_which_line(make_deps, shop, store):
     shop.add_order({**TWO_LINE_ORDER, "status": "PENDING"})
     website_order(make_deps)
     shop.calls.clear()
 
     _, sent = say(make_deps, "dir 3", cart_ops=[op("set_qty", quantity=3)])
 
-    assert "cannot_change_product" in sent
-    assert "ask_cod_confirm" in sent
+    assert "ask_which_line" in sent
     assert [c["name"] for c in shop.calls] == []
     assert len(store.load("c1").order.cart) == 2
 
@@ -58,14 +57,12 @@ def test_address_change_still_works_on_a_multi_line_order(make_deps, shop, store
 
     _, sent = say(make_deps, "bedel l'adresse l rue 5", street="rue 5")
 
-    assert [(c["name"], c["args"]) for c in shop.calls] == [
-        ("modifyOrder", {"wilaya": "Oran", "commune": "Bir El Djir", "address": "rue 5"}),
-    ]
+    assert [(c["name"], c["args"]["address"]) for c in shop.calls] == [("modifyOrder", "rue 5")]
     assert "order_changed" in sent
     assert len(store.load("c1").order.cart) == 2
 
 
-def test_status_and_new_order_question_do_not_crash_on_a_multi_line_order(make_deps, shop, store):
+def test_status_and_adding_a_product_work_on_a_multi_line_order(make_deps, shop, store):
     shop.add_order({**TWO_LINE_ORDER, "status": "CONFIRMED"})
     run_turn(handback(), make_deps(understands(), phrases("...")))
     shop.calls.clear()
@@ -74,24 +71,27 @@ def test_status_and_new_order_question_do_not_crash_on_a_multi_line_order(make_d
     assert '"kind":"order_status"' in status_sent
     assert "Nike Air Max" in status_sent and "Montre Casio" in status_sent
 
-    _, new_sent = say(make_deps, "nheb hoodie", cart_ops=[op("add", "hoodie", 1)])
-    assert '"kind":"ask_new_order"' in new_sent
+    _, add_sent = say(make_deps, "nheb hoodie", cart_ops=[op("add", "hoodie", 1)])
+    assert '"kind":"confirm_change"' in add_sent
+    assert '"old_total":"21600.00","new_total":"27600.00"' in add_sent
     assert store.load("c1").state == State.ORDERED
 
 
-def test_removing_one_line_from_a_multi_line_confirmed_order_does_not_start_cancel_flow(make_deps, shop, store):
+def test_removing_one_line_from_a_multi_line_confirmed_order_asks_confirm_change_not_cancel(make_deps, shop, store):
     shop.add_order({**TWO_LINE_ORDER, "status": "CONFIRMED"})
     run_turn(handback(), make_deps(understands(), phrases("...")))
     shop.calls.clear()
 
     _, sent_remove = say(make_deps, "nahi la montre", cart_ops=[op("remove", "montre")])
-    assert "cannot_change_product" in sent_remove
+    assert "confirm_change" in sent_remove
     assert "ask_keep_order" not in sent_remove
     assert store.load("c1").state == State.ORDERED
     assert shop.calls == []
 
+    say(make_deps, "la", answer="no")
+
     _, sent_zero = say(make_deps, "dir 0 montre", cart_ops=[op("set_qty", "montre", 0)])
-    assert "cannot_change_product" in sent_zero
+    assert "confirm_change" in sent_zero
     assert "ask_keep_order" not in sent_zero
     assert store.load("c1").state == State.ORDERED
     assert shop.calls == []

@@ -3,7 +3,7 @@ import pytest
 
 from turn.ai.prompts.understand import UNDERSTAND
 from turn.core.session import (
-    ConfirmCodOrder, ConfirmSummary, DeliveryAddress, NewOrderQuestion, PickProduct, PlacedOrder, State,
+    ConfirmChange, ConfirmCodOrder, ConfirmSummary, DeliveryAddress, PickProduct, PlacedOrder, State,
 )
 from turn.run import run_turn
 
@@ -327,13 +327,20 @@ def test_a_product_question_in_cod_pending_is_answered_and_the_question_comes_ba
     assert (session.state, session.open_question) == (State.COD_PENDING, ConfirmCodOrder())
 
 
-def test_a_quantity_change_in_cod_pending_changes_the_order_and_asks_again(make_deps, shop, store):
+def test_a_quantity_change_in_cod_pending_asks_the_new_total_then_changes_and_asks_cod_again(make_deps, shop, store):
     website_order(make_deps)
 
     sent = say(make_deps, "dir 3", cart_ops=[op("set_qty", quantity=3)])[1]
 
-    assert [(c["name"], c["args"]) for c in shop.calls] == [("modifyOrder", {"quantity": 3})]
+    assert shop.calls == []
     assert len(shop.context_calls) == 1
+    assert "confirm_change" in sent and "36600" in sent
+    assert isinstance(store.load("c1").open_question, ConfirmChange)
+
+    sent = say(make_deps, "wah", answer="yes")[1]
+
+    assert [c["name"] for c in shop.calls] == ["modifyOrder"]
+    assert shop.calls[0]["args"]["items"] == [{"productId": "p1", "quantity": 3, "unitPrice": 12000.0}]
     assert "order_changed" in sent and "Nike Air Max" in sent and "ask_cod_confirm" in sent
     session = store.load("c1")
     assert (session.state, session.open_question) == (State.COD_PENDING, ConfirmCodOrder())
@@ -349,9 +356,10 @@ def test_an_address_in_cod_pending_is_saved_and_changes_the_order(make_deps, sho
 
     say(make_deps, "rue Larbi Ben M'hidi", street="rue Larbi Ben M'hidi")
 
-    assert [(c["name"], c["args"]) for c in shop.calls] == [
-        ("modifyOrder", {"wilaya": "Oran", "commune": "Bir El Djir", "address": "rue Larbi Ben M'hidi"}),
-    ]
+    assert [c["name"] for c in shop.calls] == ["modifyOrder"]
+    assert {k: shop.calls[0]["args"][k] for k in ("wilaya", "commune", "address")} == {
+        "wilaya": "Oran", "commune": "Bir El Djir", "address": "rue Larbi Ben M'hidi",
+    }
     session = store.load("c1")
     assert session.delivery_address.street == "rue Larbi Ben M'hidi"
     assert session.order.delivery_address.street == "rue Larbi Ben M'hidi"
@@ -369,10 +377,16 @@ def test_a_new_commune_in_cod_pending_asks_the_street_first(make_deps, shop, sto
     assert store.load("c1").open_question == ConfirmCodOrder()
 
 
-def test_a_yes_with_a_change_changes_the_order_then_confirms_it(make_deps, shop, store):
+def test_a_yes_with_a_change_asks_the_new_total_then_changes_and_confirms(make_deps, shop, store):
     website_order(make_deps)
 
     sent = say(make_deps, "wah, dir 3", answer="yes", cart_ops=[op("set_qty", quantity=3)])[1]
+
+    assert shop.calls == []
+    assert "confirm_change" in sent
+    assert store.load("c1").state == State.COD_PENDING
+
+    sent = say(make_deps, "wah", answer="yes")[1]
 
     assert called(shop) == ["modifyOrder", "confirmOrder"]
     assert "order_changed" in sent and "order_confirmed" in sent
@@ -407,37 +421,32 @@ def second_order_ready(make_deps, shop, **order) -> None:
     shop.context_calls.clear()
 
 
-def test_a_new_product_while_the_order_can_still_change_asks_once(make_deps, shop, store):
+def test_a_new_product_while_the_order_can_still_change_is_added_and_asks_new_total(make_deps, shop, store):
     second_order_ready(make_deps, shop)
 
     sent = say(make_deps, "nheb montre", cart_ops=[op("add", "montre", 1)])[1]
 
-    assert '"kind":"ask_new_order","new_product":"montre","current_product":"Nike Air Max"' in sent
-    assert shop.calls == []
+    assert '"kind":"confirm_change"' in sent
+    assert '"old_total":"24600.00","new_total":"29100.00"' in sent
+    assert called(shop) == ["searchProducts"]
     session = store.load("c1")
     assert session.state == State.ORDERED
-    assert isinstance(session.open_question, NewOrderQuestion)
-    assert session.draft is None and session.order.cart[0].product.id == "p1"
+    assert isinstance(session.open_question, ConfirmChange)
+    assert session.draft is None and len(session.edit.cart) == 2
 
 
-def test_yes_to_a_new_order_opens_a_new_draft_with_a_new_key(make_deps, shop, store):
+def test_yes_to_adding_a_product_saves_it_on_the_same_order(make_deps, shop, store):
     second_order_ready(make_deps, shop)
     say(make_deps, "nheb montre", cart_ops=[op("add", "montre", 1)])
+    shop.calls.clear()
 
-    sent = say(make_deps, "wah, order jdid", answer="yes")[1]
+    sent = say(make_deps, "wah", answer="yes")[1]
 
+    assert called(shop) == ["modifyOrder"]
+    assert "order_changed" in sent and "29100" in sent
     session = store.load("c1")
-    assert called(shop) == ["searchProducts"]
-    assert [i.product.name for i in session.draft.cart] == ["Montre Casio"]
-    assert session.order is None and session.state == State.SUMMARY_SENT
-    assert '"kind":"summary"' in sent
-
-    say(make_deps, "wah", answer="yes")
-
-    create = next(c for c in shop.calls if c["name"] == "createOrder")
-    assert create["args"]["items"] == [{"productId": "p2", "quantity": 1, "unitPrice": 4500.0}]
-    assert create["key"] == session.draft.id
-    assert store.load("c1").order.cart[0].product.id == "p2"
+    assert [i.product.name for i in session.order.cart] == ["Nike Air Max", "Montre Casio"]
+    assert session.edit is None and session.draft is None
 
 
 def test_llm1_is_told_which_question_it_reads_the_answer_to(make_deps, shop):
@@ -447,7 +456,7 @@ def test_llm1_is_told_which_question_it_reads_the_answer_to(make_deps, shop):
 
     run_turn(customer_says("wah"), make_deps(llm1, phrases("...")))
 
-    assert "Our last question:\nThe customer's order is made and can still change" in llm1.prompts[0]
+    assert "Our last question:\nWe showed the changed order with its new total" in llm1.prompts[0]
 
 
 def test_the_instructions_keep_the_place_asked_about_apart_from_the_address():
@@ -455,15 +464,18 @@ def test_the_instructions_keep_the_place_asked_about_apart_from_the_address():
     assert "never the customer's own address" in UNDERSTAND
 
 
-def test_no_to_a_new_order_keeps_the_order_and_does_not_ask_again(make_deps, shop, store):
+def test_no_to_the_new_total_keeps_the_order_and_drops_the_change(make_deps, shop, store):
     second_order_ready(make_deps, shop)
     say(make_deps, "nheb montre", cart_ops=[op("add", "montre", 1)])
+    shop.calls.clear()
 
     sent = say(make_deps, "la", answer="no")[1]
 
-    assert "anything_else" in sent and "ask_new_order" not in sent
+    assert "anything_else" in sent and "confirm_change" not in sent
+    assert shop.calls == []
     session = store.load("c1")
-    assert session.draft is None and session.order.cart[0].product.id == "p1"
+    assert session.draft is None and session.edit is None
+    assert [i.product.id for i in session.order.cart] == ["p1"]
     assert session.state == State.ORDERED
 
 
@@ -477,7 +489,7 @@ def test_a_new_product_after_a_finished_order_starts_a_new_draft(make_deps, shop
 
     sent = say(make_deps, "nheb montre", cart_ops=[op("add", "montre", 1)])[1]
 
-    assert "ask_new_order" not in sent
+    assert "confirm_change" not in sent
     assert called(shop) == ["searchProducts"] and len(shop.context_calls) == 1
     session = store.load("c1")
     assert [i.product.name for i in session.draft.cart] == ["Montre Casio"]
@@ -492,7 +504,7 @@ def test_a_new_product_when_back_has_no_order_starts_a_new_draft(make_deps, shop
 
     sent = say(make_deps, "nheb montre", cart_ops=[op("add", "montre", 1)])[1]
 
-    assert "ask_new_order" not in sent
+    assert "confirm_change" not in sent
     assert [i.product.name for i in store.load("c1").draft.cart] == ["Montre Casio"]
 
 
@@ -501,8 +513,8 @@ def test_the_same_product_after_the_order_is_not_a_second_order(make_deps, shop,
 
     sent = say(make_deps, "nheb Nike", cart_ops=[op("add", "Nike")])[1]
 
-    assert "ask_new_order" not in sent
-    assert shop.calls == [] and shop.context_calls == []
+    assert "confirm_change" not in sent
+    assert shop.calls == []
 
 
 def test_an_old_order_does_not_close_the_draft_of_a_second_order_at_a_handback(make_deps, shop, store):
@@ -526,8 +538,11 @@ def test_a_change_to_a_confirmed_website_order_shows_the_real_cart(make_deps, sh
     assert store.load("c1").order is None
 
     sent = say(make_deps, "dir 3", cart_ops=[op("set_qty", quantity=3)])[1]
+    assert "confirm_change" in sent and shop.calls == []
 
-    assert [(c["name"], c["args"]) for c in shop.calls] == [("modifyOrder", {"quantity": 3})]
+    sent = say(make_deps, "wah", answer="yes")[1]
+
+    assert [c["name"] for c in shop.calls] == ["modifyOrder"]
     assert '"kind":"order_changed","cart":[{"product":{"id":"p1","name":"Nike Air Max"' in sent
     assert '"quantity":3' in sent
     assert store.load("c1").order.cart[0].quantity == 3

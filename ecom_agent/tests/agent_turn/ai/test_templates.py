@@ -6,13 +6,13 @@ import pytest
 from turn.ai.prompts.phrase import phrase_prompt
 from turn.ai.prompts.templates import human_will_reply, template_reply, template_text
 from turn.core.reply import (
-    AnswerCodFirst, AskDeliveryPlace, AskOption, HowCanIHelp, NotUnderstood, OptionGroup, OptionNotFound, OptionPrice,
-    OptionSoldOut, StillThere, AskNewOrder, DeliveryCost, DeliveryUnknown, DraftClosed, NoOrder, OrderStatusInfo,
-    AnythingElse, AskCodConfirm, AskWhatToChange, CannotChangeProduct, Goodbye, OrderChanged, ProductUnavailable,
+    AskDeliveryPlace, AskOption, ConfirmChange, HowCanIHelp, NotUnderstood, OptionGroup, OptionNotFound, OptionPrice,
+    OptionSoldOut, StillThere, DeliveryCost, DeliveryUnknown, DraftClosed, NoOrder, OrderStatusInfo,
+    AnythingElse, AskCodConfirm, AskWhatToChange, Goodbye, OrderChanged, ProductUnavailable,
     Summary, TooLateToChange,
     UnknownCommune, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
     AskWhichLine, CartFull, NoMatch, OneMoment, OrderCancelled, OrderConfirmed, PriceChange, PriceChanged, ProductDetails,
-    ProductList, QuantityTooHigh, Reply, SearchRest,
+    OnlyKept, ProductList, QuantityTooHigh, Reply, SearchRest,
 )
 from turn.core.session import CartItem, DeliveryAddress, Option, Product
 from turn.core.shop_settings import ShopSettings
@@ -65,17 +65,19 @@ ONE_OF_EACH = {
     AskWhatToChange: AskWhatToChange(),
     UnknownCommune: UnknownCommune(commune="Arzew", wilaya="Oran"),
     OrderChanged: OrderChanged(
-        cart=[CartItem(product=NIKE, quantity=3)], quantity=3, delivery_address=None,
+        cart=[CartItem(product=NIKE, quantity=3)], quantity=3, delivery_address=None, total_amount=Decimal("36600"),
+    ),
+    ConfirmChange: ConfirmChange(
+        cart=[CartItem(product=NIKE, quantity=2)], old_total=Decimal("12600"), new_total=Decimal("24600"),
     ),
     TooLateToChange: TooLateToChange(),
-    CannotChangeProduct: CannotChangeProduct(),
     AnythingElse: AnythingElse(),
     Goodbye: Goodbye(),
     ProductUnavailable: ProductUnavailable(product_name="Nike Air Max"),
+    OnlyKept: OnlyKept(product_name="Nike Air Max", quantity=1),
     QuantityTooHigh: QuantityTooHigh(max_quantity=20),
     DeliveryCost: DeliveryCost(wilaya="Alger", cost=Decimal("400")),
     AskDeliveryPlace: AskDeliveryPlace(),
-    AnswerCodFirst: AnswerCodFirst(keep=False),
     DeliveryUnknown: DeliveryUnknown(place="Tizi Ouzou"),
     OrderStatusInfo: OrderStatusInfo(status="SHIPPED", product_name="Nike Air Max", quantity=2, tracking_number="TRK1"),
     NoOrder: NoOrder(),
@@ -83,13 +85,13 @@ ONE_OF_EACH = {
     HowCanIHelp: HowCanIHelp(),
     NotUnderstood: NotUnderstood(),
     StillThere: StillThere(),
-    AskNewOrder: AskNewOrder(new_product="montre", current_product="Nike Air Max"),
 }
 
 
-def test_the_keep_question_of_answer_cod_first_has_its_own_text():
+def test_confirm_change_shows_old_and_new_totals_in_every_language():
     for language in get_args(Language):
-        assert template_reply(AnswerCodFirst(keep=True), language) != template_reply(AnswerCodFirst(keep=False), language)
+        text = template_reply(ONE_OF_EACH[ConfirmChange], language)
+        assert "12600" in text and "24600" in text and "Nike Air Max" in text
 
 
 def test_every_reply_kind_has_a_sample():

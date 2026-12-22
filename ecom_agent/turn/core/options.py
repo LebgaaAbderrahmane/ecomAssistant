@@ -222,11 +222,10 @@ def option_prices(product: Product) -> list[OptionPrice]:
 def fix_option_answer(heard: Understood, session: Session, text: str) -> Understood:
     """When PickOption waits, a value like '42' is an option, never a quantity or street number."""
     question = session.open_question
-    if not isinstance(question, PickOption) or not session.draft:
+    lines = session.edit.cart if session.edit is not None else (session.draft.cart if session.draft else [])
+    if not isinstance(question, PickOption) or not (0 <= question.line_index < len(lines)):
         return heard
-    if not (0 <= question.line_index < len(session.draft.cart)):
-        return heard
-    product = session.draft.cart[question.line_index].product
+    product = lines[question.line_index].product
     if not product.options:
         return heard
 

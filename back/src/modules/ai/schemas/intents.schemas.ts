@@ -149,16 +149,28 @@ export const ConfirmOrderArgsSchema = z.object({
 
 export const ModifyOrderArgsSchema = z.object({
   orderId: z.string().min(1),
+  items: z.array(OrderLineArgSchema).min(1).optional(),
   wilaya: z.string().min(1).optional(),
   commune: z.string().min(1).optional(),
-  quantity: z.number().int().positive().optional(),
   address: z.string().min(1).optional(),
+  // The order as the agent saw it. When back's row differs and does not already match, back returns ORDER_CHANGED.
+  expected: z
+    .object({
+      items: z.array(
+        z.object({ productId: z.string(), variantId: z.string().nullish(), quantity: z.number(), unitPrice: z.number() }),
+      ),
+      wilaya: z.string(),
+      commune: z.string(),
+      address: z.string(),
+      deliveryCost: z.number(),
+    })
+    .optional(),
   ...InjectedMerchantId,
   ...InjectedCustomerId,
 }).refine(
   data =>
-    data.wilaya !== undefined || data.commune !== undefined || data.quantity !== undefined || data.address !== undefined,
-  { message: 'At least one of wilaya, commune, quantity, or address must be provided' },
+    data.items !== undefined || data.wilaya !== undefined || data.commune !== undefined || data.address !== undefined,
+  { message: 'At least one of items, wilaya, commune, or address must be provided' },
 );
 
 export const CancelOrderArgsSchema = z.object({

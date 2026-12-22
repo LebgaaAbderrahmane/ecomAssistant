@@ -71,7 +71,7 @@ def failing(shop, name: str, times: int = 1):
             raise tool_grpc.ToolCallError("UNAVAILABLE: back is down")
         return shop.fake_call_tool(tool, args, **kwargs)
 
-    return BackTools(call_tool=call_tool)
+    return BackTools(call_tool=call_tool, get_context=shop.fake_get_context)
 
 
 def test_a_failed_confirm_is_remembered_and_tried_again_next_turn(make_deps, shop, store):
@@ -260,12 +260,18 @@ def test_a_message_after_the_order_makes_no_second_order(make_deps, shop, store)
     [([op("set_qty", quantity=3)], 3), ([op("add", quantity=1)], 3), ([op("set_qty", "nike", 5)], 5)],
     ids=["dir-3", "zid-wa7ed", "nike-5"],
 )
-def test_a_quantity_change_after_the_order_uses_modify_order(make_deps, shop, store, cart_ops, quantity):
+def test_a_quantity_change_after_the_order_asks_the_new_total_then_uses_modify_order(make_deps, shop, store, cart_ops, quantity):
     ordered(make_deps, shop)
 
     _, sent = say(make_deps, "...", cart_ops=cart_ops)
 
-    assert [(c["name"], c["args"]) for c in shop.calls] == [("modifyOrder", {"quantity": quantity})]
+    assert shop.calls == []
+    assert "confirm_change" in sent
+
+    _, sent = say(make_deps, "wah", answer="yes")
+
+    assert [c["name"] for c in shop.calls] == ["modifyOrder"]
+    assert shop.calls[0]["args"]["items"] == [{"productId": "p1", "quantity": quantity, "unitPrice": 12000.0}]
     assert "order_changed" in sent
     session = store.load("c1")
     assert session.state == State.ORDERED
@@ -278,9 +284,10 @@ def test_a_new_street_after_the_order_uses_modify_order(make_deps, shop, store):
 
     say(make_deps, "rue Larbi Ben M'hidi", street="rue Larbi Ben M'hidi")
 
-    assert [(c["name"], c["args"]) for c in shop.calls] == [
-        ("modifyOrder", {"wilaya": "Oran", "commune": "Es Senia", "address": "rue Larbi Ben M'hidi"}),
-    ]
+    assert [c["name"] for c in shop.calls] == ["modifyOrder"]
+    assert {k: shop.calls[0]["args"][k] for k in ("wilaya", "commune", "address")} == {
+        "wilaya": "Oran", "commune": "Es Senia", "address": "rue Larbi Ben M'hidi",
+    }
     assert store.load("c1").order.delivery_address.street == "rue Larbi Ben M'hidi"
 
 
@@ -294,9 +301,10 @@ def test_a_new_commune_after_the_order_asks_the_street_first(make_deps, shop, st
 
     say(make_deps, "cité 5", street="cité 5")
 
-    assert [(c["name"], c["args"]) for c in shop.calls] == [
-        ("modifyOrder", {"wilaya": "Oran", "commune": "Bir El Djir", "address": "cité 5"}),
-    ]
+    assert [c["name"] for c in shop.calls] == ["modifyOrder"]
+    assert {k: shop.calls[0]["args"][k] for k in ("wilaya", "commune", "address")} == {
+        "wilaya": "Oran", "commune": "Bir El Djir", "address": "cité 5",
+    }
 
 
 def test_cancel_after_the_order_asks_are_you_sure_first(make_deps, shop, store):
@@ -317,17 +325,18 @@ def test_cancel_after_the_order_asks_are_you_sure_first(make_deps, shop, store):
 
 def test_a_change_after_shipping_says_it_is_too_late(make_deps, shop, store):
     ordered(make_deps, shop)
+    say(make_deps, "dir 3", cart_ops=[op("set_qty", quantity=3)])
 
     def call_tool(tool: str, args: dict, **kwargs) -> str:
         shop.calls.append({"name": tool, "args": dict(args)})
         return json.dumps({"outcome": 2, "error": "No order that can still change", "error_code": 6})
 
-    deps = make_deps(understands(cart_ops=[op("set_qty", quantity=3)]), phrases("..."))
-    deps.tools = BackTools(call_tool=call_tool)
+    deps = make_deps(understands(answer="yes"), phrases("..."))
+    deps.tools = BackTools(call_tool=call_tool, get_context=shop.fake_get_context)
     llm2 = phrases("...")
     deps.phrase_models = [llm2.model]
 
-    run_turn(customer_says("dir 3"), deps)
+    run_turn(customer_says("wah"), deps)
 
     assert "too_late_to_change" in llm2.prompts[0]
     assert store.load("c1").order.cart[0].quantity == 2

@@ -8,6 +8,7 @@ export const TOOL_ERROR_CODES = [
   'NO_PENDING_ORDER',
   'HUMAN_TAKEOVER',
   'INTERNAL',
+  'ORDER_CHANGED',
 ] as const;
 
 export type ToolErrorCode = (typeof TOOL_ERROR_CODES)[number];

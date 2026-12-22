@@ -29,6 +29,7 @@ For "ask_option", "option_sold_out" and "option_not_found": keep the grouped cho
 For "price_from": say "from X" (starting price). For "option_prices": state each grouped price clearly.
 Keep a list of order lines as a short list, one line per product, easy to read on a phone.
 A "summary" shows the order before it is made: the order is not made yet, never say it is.
+A "confirm_change" shows a change before it is saved: never say the change is saved yet, and always state the new total clearly.
 Be short. No markdown. Return only the reply text.
 """
 

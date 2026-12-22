@@ -116,12 +116,19 @@ def line_key(item: CartItem) -> tuple:
     return item.product.id, None, tuple(sorted(item.chosen.items())), tuple(item.said)
 
 
-def set_quantity(draft: Draft, item: CartItem, quantity: int) -> bool:
+def active_lines(session: Session) -> list[CartItem]:
+    """The lines being edited right now: a pending edit of a made order, or the Draft's Cart."""
+    if session.edit is not None:
+        return session.edit.cart
+    return session.draft.cart if session.draft else []
+
+
+def set_quantity(lines: list[CartItem], item: CartItem, quantity: int) -> bool:
     """False: over MAX_QUANTITY, nothing changed."""
     if quantity > MAX_QUANTITY:
         return False
     if quantity <= 0:
-        draft.cart.remove(item)
+        lines.remove(item)
     else:
         item.quantity = quantity
     return True
@@ -129,7 +136,7 @@ def set_quantity(draft: Draft, item: CartItem, quantity: int) -> bool:
 
 def put(session: Session, item: CartItem, *, add: bool) -> Literal["ok", "too_high", "full"]:
     """add=False: the same line said again without a number changes nothing."""
-    items = session.draft.cart if session.draft else []
+    items = active_lines(session)
     existing = next((i for i in items if line_key(i) == line_key(item)), None)
     if existing and not add:
         return "ok"
@@ -139,6 +146,8 @@ def put(session: Session, item: CartItem, *, add: bool) -> Literal["ok", "too_hi
         existing.quantity += item.quantity
     elif len(items) >= MAX_CART_ITEMS:
         return "full"
+    elif session.edit is not None:
+        session.edit.cart.append(item)
     else:
         open_draft(session).cart.append(item)
     return "ok"

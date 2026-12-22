@@ -55,6 +55,8 @@ function zodToType(type: z.ZodTypeAny): ToolArgType {
       return 'string';
     case 'ZodBoolean':
       return 'boolean';
+    case 'ZodObject':
+      return 'object';
     case 'ZodArray': {
       const elem = unwrap((inner._def as { type: z.ZodTypeAny }).type);
       return elem._def.typeName === 'ZodObject' ? 'object[]' : 'string[]';

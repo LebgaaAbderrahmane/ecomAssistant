@@ -196,20 +196,27 @@ class AskWhatToChange(BaseModel):
 
 
 class OrderChanged(BaseModel):
-    """cart is the order now; quantity and delivery_address are what changed."""
+    """cart is the order now; delivery_address is set when it changed; total_amount is back's saved total."""
 
     kind: Literal["order_changed"] = "order_changed"
     cart: list[CartItem]
-    quantity: int | None
-    delivery_address: DeliveryAddress | None
+    quantity: int | None = None
+    delivery_address: DeliveryAddress | None = None
+    total_amount: Decimal | None = None
+
+
+class ConfirmChange(BaseModel):
+    """The edit moves the total. Yes saves it, no keeps the order as it is."""
+
+    kind: Literal["confirm_change"] = "confirm_change"
+    cart: list[CartItem]
+    old_total: Decimal
+    new_total: Decimal
+    delivery_address: DeliveryAddress | None = None
 
 
 class TooLateToChange(BaseModel):
     kind: Literal["too_late_to_change"] = "too_late_to_change"
-
-
-class CannotChangeProduct(BaseModel):
-    kind: Literal["cannot_change_product"] = "cannot_change_product"
 
 
 class AnythingElse(BaseModel):
@@ -227,6 +234,14 @@ class ProductUnavailable(BaseModel):
     ask_other: bool = True
 
 
+class OnlyKept(BaseModel):
+    """back cannot add more of an ordered line: it stays at this quantity."""
+
+    kind: Literal["only_kept"] = "only_kept"
+    product_name: str
+    quantity: int
+
+
 class QuantityTooHigh(BaseModel):
     kind: Literal["quantity_too_high"] = "quantity_too_high"
     max_quantity: int
@@ -237,13 +252,6 @@ class DeliveryCost(BaseModel):
     wilaya: str
     cost: Decimal
     currency: str = "DZD"
-
-
-class AnswerCodFirst(BaseModel):
-    """keep: the "are you sure?" question is open, else "do you confirm?"."""
-
-    kind: Literal["answer_cod_first"] = "answer_cod_first"
-    keep: bool
 
 
 class AskDeliveryPlace(BaseModel):
@@ -271,12 +279,6 @@ class DraftClosed(BaseModel):
     kind: Literal["draft_closed"] = "draft_closed"
 
 
-class AskNewOrder(BaseModel):
-    kind: Literal["ask_new_order"] = "ask_new_order"
-    new_product: str | None
-    current_product: str
-
-
 class StillThere(BaseModel):
     """The lead of a Follow-up. The waiting question comes after it."""
 
@@ -287,14 +289,14 @@ Reply = (
     ProductList | ProductDetails | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
     | AskWhich | AskOption | OptionSoldOut | OptionNotFound | CartChanged | AskWhichLine | CartFull
     | SearchRest | PriceChanged | AskWilaya | AskCommune | AskStreet
-    | UnknownCommune | Summary | AskWhatToChange | OrderChanged | TooLateToChange | CannotChangeProduct | AnythingElse
-    | Goodbye | ProductUnavailable | QuantityTooHigh | OneMoment | DeliveryCost | AnswerCodFirst | AskDeliveryPlace | DeliveryUnknown | OrderStatusInfo
-    | NoOrder | DraftClosed | AskNewOrder | HowCanIHelp | NotUnderstood | StillThere
+    | UnknownCommune | Summary | AskWhatToChange | OrderChanged | ConfirmChange | TooLateToChange | AnythingElse
+    | Goodbye | ProductUnavailable | QuantityTooHigh | OnlyKept | OneMoment | DeliveryCost | AskDeliveryPlace | DeliveryUnknown | OrderStatusInfo
+    | NoOrder | DraftClosed | HowCanIHelp | NotUnderstood | StillThere
 )
 
 # A Turn asks one question at most.
 QUESTIONS = (
     AskProduct, AskWhich, AskWhichLine, AskOption, OptionSoldOut, OptionNotFound, AskWilaya, AskCommune, AskStreet,
-    NoMatch, QuantityTooHigh, UnknownCommune, AskWhatToChange, ProductUnavailable, AskNewOrder, AskDeliveryPlace,
+    NoMatch, QuantityTooHigh, UnknownCommune, AskWhatToChange, ProductUnavailable, AskDeliveryPlace,
     SearchRest,
 )

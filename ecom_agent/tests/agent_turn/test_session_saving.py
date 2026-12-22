@@ -15,7 +15,7 @@ from psycopg.types.json import Jsonb
 from tools.grpc import ToolCallError
 from turn import run
 from turn.core.session import (
-    CartItem, DeliveryAddress, NewOrderQuestion, PickProduct, PlacedOrder, Product, Session, State,
+    CartItem, ConfirmChange, DeliveryAddress, OrderEdit, PickProduct, PlacedOrder, Product, Session, State,
     UnreadMessage,
 )
 from turn.core.transition import SearchProducts, TurnFailed
@@ -215,13 +215,30 @@ def test_a_made_order_and_its_exact_prices_survive_a_save(any_store, conversatio
     assert any_store.load(conversation_id) == session
 
 
-def test_a_new_order_question_and_the_last_order_id_survive_a_save(any_store, conversation_id):
-    asked = NewOrderQuestion(ops=[CartOp(op="add", product="montre", position=None, quantity=1)])
-    session = Session(conversation_id=conversation_id, state=State.ORDERED, open_question=asked, last_order_id="o1")
+def test_a_confirm_change_and_the_last_order_id_survive_a_save(any_store, conversation_id):
+    product = Product(id="p1", name="Nike Air Max", price=Decimal("12000"), currency="DZD", stock_status="in_stock")
+    asked = ConfirmChange(old_total=Decimal("12600"), new_total=Decimal("24600"))
+    edit = OrderEdit(cart=[CartItem(product=product, quantity=2)])
+    session = Session(
+        conversation_id=conversation_id, state=State.ORDERED, open_question=asked, edit=edit, last_order_id="o1",
+    )
 
     any_store.save(session)
 
     assert any_store.load(conversation_id) == session
+
+
+def test_an_old_session_with_new_order_question_still_loads():
+    saved = {
+        "conversation_id": "c1",
+        "state": "ordered",
+        "open_question": {"kind": "new_order", "ops": [{"op": "add", "product": "montre", "position": None, "quantity": 1}]},
+    }
+
+    loaded = Session.model_validate(saved)
+
+    assert loaded.open_question is None
+    assert loaded.state == State.ORDERED
 
 
 def test_an_old_session_json_without_options_still_loads_and_recovers_at_yes(make_deps, shop, postgres_url, conversation_id):

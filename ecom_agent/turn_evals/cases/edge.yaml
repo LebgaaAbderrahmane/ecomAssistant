@@ -90,10 +90,10 @@ cases:
 
 - name: cod_no_with_change_is_not_a_cancel
   inputs:
-    steps: ["@order_created", "la, dirli zouj machi wa7da"]
+    steps: ["@order_created", "la, dirli zouj machi wa7da", "wah"]
   expected_output:
     results: [changed]
-    reply: changes the quantity to 2, does not cancel
+    reply: asks the new total (24600 DA), then changes the quantity to 2 and does not cancel
   metadata: {lang: derdja_latin}
 
 - name: cod_new_address

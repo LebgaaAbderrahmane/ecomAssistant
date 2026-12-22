@@ -63,6 +63,8 @@ message ExecuteToolResponse {
     ERROR_CODE_HUMAN_TAKEOVER = 7;
     // The tool crashed.
     ERROR_CODE_INTERNAL = 8;
+    // modifyOrder: the order changed since the agent read it.
+    ERROR_CODE_ORDER_CHANGED = 9;
   }
   bool success = 1;
   Outcome outcome = 2;
@@ -115,6 +117,8 @@ message OrderContext {
   string tracking_number = 11;
   string currency = 12;
   repeated OrderLine items = 13;
+  reserved 14;
+  reserved "updated_at";
 }
 
 message ProductContext {

@@ -305,7 +305,11 @@ const confirmOrder: ToolHandler = async (entities) => {
 
   return {
     success: true,
-    data: { orderId: order.id, productName: orderSummaryName(order.items), status: order.status },
+    data: {
+      orderId: order.id,
+      productName: orderSummaryName(order.items),
+      status: order.status,
+    },
   };
 };
 
@@ -697,9 +701,42 @@ const createOrder: ToolHandler = async (entities, ctx) => {
       wilaya: order.wilaya,
       commune: order.commune,
       address: order.address,
+      currency: order.currency,
     },
   };
 };
+
+const formatModifySuccess = (order: OrderWithItems): ToolResult => ({
+  success: true,
+  data: {
+    orderId: order.id,
+    items: order.items.map(serializeToolOrderItem),
+    productName: orderSummaryName(order.items),
+    quantity: totalOrderQuantity(order.items),
+    wilaya: order.wilaya,
+    commune: order.commune,
+    address: order.address,
+    deliveryCost: order.deliveryCost,
+    totalAmount: order.totalAmount,
+    currency: order.currency,
+  },
+});
+
+/** What the agent saw of an order. Other columns ("No answer" mark...) may change freely. */
+const orderSnapshot = (order: {
+  items: ReadonlyArray<{ productId: string; variantId?: string | null; quantity: number; unitPrice: number }>;
+  wilaya: string | null;
+  commune: string | null;
+  address: string | null;
+  deliveryCost: number;
+}) =>
+  JSON.stringify([
+    order.items.map((i) => [i.productId, i.variantId || '', i.quantity, roundMoney(i.unitPrice)]),
+    order.wilaya ?? '',
+    order.commune ?? '',
+    order.address ?? '',
+    roundMoney(order.deliveryCost),
+  ]);
 
 const modifyOrder: ToolHandler = async (entities) => {
   const parsedArgs = ModifyOrderArgsSchema.safeParse(entities);
@@ -707,117 +744,243 @@ const modifyOrder: ToolHandler = async (entities) => {
     return { success: false, errorCode: 'INVALID_ARGUMENT', error: 'No fields provided to modify' };
   }
 
-  const order = await prisma.order.findFirst({
-    where: {
-      id: parsedArgs.data.orderId,
-      merchantId: parsedArgs.data.merchantId,
-      customerId: parsedArgs.data.customerId,
-    },
-    include: ORDER_ITEMS_INCLUDE,
-  });
+  const { orderId, merchantId, customerId, items: wantedItems, address, expected } = parsedArgs.data;
+  const notChangeable = { success: false, errorCode: 'NO_PENDING_ORDER', error: 'No order found that can still be changed' } as const;
 
-  if (!order || judgeModify(order) !== 'allowed') {
-    return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'No order found that can still be changed' };
-  }
-
-  if (parsedArgs.data.quantity !== undefined && order.items.length !== 1) {
-    return {
-      success: false,
-      errorCode: 'INVALID_ARGUMENT',
-      error: 'Cannot change quantity directly on an order with multiple items',
-    };
-  }
-
-  const updateData: Prisma.OrderUpdateInput = {};
-
-  if (parsedArgs.data.address) {
-    updateData.address = parsedArgs.data.address;
-  }
-
-  // Handle wilaya and commune change
-  let wilaya = parsedArgs.data.wilaya;
+  // Before the transaction: it may call the AI, and nothing may wait on a second connection while the row is locked.
+  let place: Awaited<ReturnType<typeof resolveCommune>> = null;
   if (parsedArgs.data.commune) {
-    const place = await resolveCommune(parsedArgs.data.commune, wilaya ?? order.wilaya);
-    if (!place) return unknownCommune(parsedArgs.data.commune, wilaya ?? order.wilaya);
-    updateData.commune = place.commune;
-    wilaya = place.wilaya;
-  }
-  if (wilaya) {
-    updateData.wilaya = wilaya;
-  }
-
-  // Recalculate delivery cost if wilaya changed
-  let deliveryCostValue = order.deliveryCost;
-  if (wilaya && wilaya !== order.wilaya) {
-    const deliveryCostRow = order.currency === 'DZD' ? await findDeliveryCost(parsedArgs.data.merchantId, wilaya) : null;
-    // No cost for this wilaya: keep what the customer was told, never drop it to 0.
-    deliveryCostValue = deliveryCostRow?.cost ?? order.deliveryCost;
-    updateData.deliveryCost = deliveryCostValue;
+    let { wilaya } = parsedArgs.data;
+    if (!wilaya) {
+      const current = await prisma.order.findFirst({ where: { id: orderId, merchantId, customerId } });
+      if (!current) return notChangeable;
+      wilaya = current.wilaya;
+    }
+    place = await resolveCommune(parsedArgs.data.commune, wilaya);
+    if (!place) return unknownCommune(parsedArgs.data.commune, wilaya);
   }
 
-  const newLines = parsedArgs.data.quantity !== undefined
-    ? [{ quantity: parsedArgs.data.quantity, unitPrice: order.items[0].unitPrice }]
-    : order.items;
-  const newTotal = recalculateOrderTotal({
-    oldTotal: order.totalAmount,
-    oldLines: order.items,
-    newLines,
-    oldDeliveryCost: order.deliveryCost,
-    newDeliveryCost: deliveryCostValue,
-  });
+  return prisma.$transaction(async (tx): Promise<ToolResult> => {
+    // Lock the order row first so concurrent changes serialize and never compute a stale total.
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "Order"
+      WHERE id = ${orderId} AND "merchantId" = ${merchantId} AND "customerId" = ${customerId}
+      FOR UPDATE
+    `;
+    if (locked.length === 0) return notChangeable;
 
-  if (parsedArgs.data.quantity !== undefined) {
-    updateData.items = {
-      update: {
-        where: { id: order.items[0].id },
-        data: { quantity: parsedArgs.data.quantity },
-      },
-    };
-  }
+    const order = await tx.order.findFirst({
+      where: { id: orderId, merchantId, customerId },
+      include: ORDER_ITEMS_INCLUDE,
+    });
+    if (!order || judgeModify(order) !== 'allowed') return notChangeable;
 
-  let updatedOrder;
-  try {
-    // The same rule is in the filter: an order that ships between the read and the write is not changed.
-    updatedOrder = await prisma.order.update({
-      where: { id: order.id, ...CHANGEABLE_ORDER_FILTER },
+    const updateData: Prisma.OrderUpdateInput = {};
+    if (address) {
+      updateData.address = address;
+    }
+
+    const wilaya = place?.wilaya ?? parsedArgs.data.wilaya;
+    const resolvedCommune = place?.commune;
+    if (resolvedCommune) {
+      updateData.commune = resolvedCommune;
+    }
+    if (wilaya) {
+      updateData.wilaya = wilaya;
+    }
+
+    const lineKeyOf = (productId: string, variantId?: string | null) => `${productId}\0${variantId ?? ''}`;
+    const itemsAlreadyMatch =
+      !wantedItems ||
+      (order.items.length === wantedItems.length &&
+        order.items.every(
+          (saved, i) =>
+            saved.productId === wantedItems[i].productId &&
+            (saved.variantId ?? null) === (wantedItems[i].variantId ?? null) &&
+            saved.quantity === wantedItems[i].quantity,
+        ));
+    const addressAlreadyMatches =
+      (!address || order.address === address) &&
+      (!resolvedCommune || order.commune === resolvedCommune) &&
+      (!wilaya || order.wilaya === wilaya);
+
+    if (itemsAlreadyMatch && addressAlreadyMatches) {
+      return formatModifySuccess(order);
+    }
+
+    if (expected && orderSnapshot(expected) !== orderSnapshot(order)) {
+      return {
+        success: false,
+        errorCode: 'ORDER_CHANGED',
+        error: 'Order changed since it was read',
+      };
+    }
+
+    let linesToWrite: Array<{
+      productId: string;
+      productName: string;
+      variantId: string | null;
+      optionLabel: string;
+      quantity: number;
+      unitPrice: number;
+      position: number;
+    }> | null = null;
+
+    if (wantedItems) {
+      // Each saved line is used once: first by the wanted line with its price, then by any of the same option.
+      const unused = [...order.items];
+      const claim = (wanted: (typeof wantedItems)[number], samePrice: boolean): OrderItem | undefined => {
+        const i = unused.findIndex(
+          (saved) =>
+            lineKeyOf(saved.productId, saved.variantId) === lineKeyOf(wanted.productId, wanted.variantId) &&
+            (!samePrice || (wanted.unitPrice !== undefined && roundMoney(saved.unitPrice) === roundMoney(wanted.unitPrice))),
+        );
+        return i < 0 ? undefined : unused.splice(i, 1)[0];
+      };
+      const atPrice = wantedItems.map((wanted) => claim(wanted, true));
+
+      const paired = wantedItems.map((wanted, i) => {
+        const saved = atPrice[i] ?? claim(wanted, false);
+        const needsCatalog = !saved || wanted.quantity > saved.quantity;
+        return { wanted, saved, needsCatalog };
+      });
+
+      const catalogIds = Array.from(new Set(paired.filter((p) => p.needsCatalog).map((p) => p.wanted.productId)));
+      const catalogProducts = catalogIds.length
+        ? await tx.product.findMany({ where: { id: { in: catalogIds }, merchantId, ...FOR_SALE } })
+        : [];
+      const productsById = new Map(catalogProducts.map((p) => [p.id, p]));
+
+      linesToWrite = [];
+      const priceChanges: Array<{ productId: string; variantId: string | null; unitPrice: number }> = [];
+
+      for (let position = 0; position < paired.length; position += 1) {
+        const { wanted, saved } = paired[position];
+        if (saved) {
+          if (wanted.quantity > saved.quantity) {
+            const product = productsById.get(saved.productId);
+            if (!product) {
+              return {
+                success: false,
+                errorCode: 'NOT_FOUND',
+                error: `Product "${saved.productName}" is no longer available`,
+                data: { productId: saved.productId },
+              };
+            }
+            const resolved = resolveOrderVariant(product, saved.variantId);
+            if (!resolved.ok) {
+              return {
+                success: false,
+                errorCode: resolved.errorCode,
+                error: resolved.error,
+                data: { productId: product.id, variantId: saved.variantId, optionError: resolved.reason },
+              };
+            }
+          }
+          linesToWrite.push({
+            productId: saved.productId,
+            productName: saved.productName,
+            variantId: saved.variantId,
+            optionLabel: saved.optionLabel,
+            quantity: wanted.quantity,
+            unitPrice: saved.unitPrice,
+            position,
+          });
+        } else {
+          const product = productsById.get(wanted.productId);
+          if (!product) {
+            return {
+              success: false,
+              errorCode: 'NOT_FOUND',
+              error: 'Product not found. Choose a product first.',
+              data: { productId: wanted.productId },
+            };
+          }
+          if (product.currency !== order.currency) {
+            return {
+              success: false,
+              errorCode: 'INVALID_ARGUMENT',
+              error: 'All items in an order must use the same currency',
+            };
+          }
+          const resolved = resolveOrderVariant(product, wanted.variantId);
+          if (!resolved.ok) {
+            return {
+              success: false,
+              errorCode: resolved.errorCode,
+              error: resolved.error,
+              data: { productId: product.id, variantId: wanted.variantId, optionError: resolved.reason },
+            };
+          }
+          if (wanted.unitPrice !== undefined && roundMoney(wanted.unitPrice) !== resolved.unitPrice) {
+            priceChanges.push({ productId: product.id, variantId: resolved.variantId, unitPrice: resolved.unitPrice });
+          }
+          linesToWrite.push({
+            productId: product.id,
+            productName: product.name,
+            variantId: resolved.variantId,
+            optionLabel: resolved.optionLabel,
+            quantity: wanted.quantity,
+            unitPrice: resolved.unitPrice,
+            position,
+          });
+        }
+      }
+
+      if (priceChanges.length) {
+        return {
+          success: false,
+          errorCode: 'INVALID_ARGUMENT',
+          error: 'The price changed since the customer was told',
+          data: { ...priceChanges[0], optionError: 'price_changed', priceChanges },
+        };
+      }
+    }
+
+    let deliveryCostValue = order.deliveryCost;
+    if (wilaya && wilaya !== order.wilaya) {
+      const deliveryCostRow = order.currency === 'DZD' ? await findDeliveryCost(merchantId, wilaya, tx) : null;
+      // No cost for this wilaya: keep what the customer was told, never drop it to 0.
+      deliveryCostValue = deliveryCostRow?.cost ?? order.deliveryCost;
+      updateData.deliveryCost = deliveryCostValue;
+    }
+
+    const newTotal = recalculateOrderTotal({
+      oldTotal: order.totalAmount,
+      oldLines: order.items,
+      newLines: linesToWrite ?? order.items,
+      oldDeliveryCost: order.deliveryCost,
+      newDeliveryCost: deliveryCostValue,
+    });
+
+    if (linesToWrite) {
+      updateData.items = {
+        deleteMany: {},
+        create: linesToWrite,
+      };
+    }
+
+    const updatedOrder = await tx.order.update({
+      where: { id: order.id },
       data: {
         ...updateData,
         totalAmount: newTotal,
       },
       include: ORDER_ITEMS_INCLUDE,
     });
-  } catch (err: any) {
-    if (err?.code === 'P2025') {
-      return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'No order found that can still be changed' };
+
+    const customerUpdate: Record<string, string | null> = {};
+    if (updateData.wilaya) customerUpdate.wilaya = updatedOrder.wilaya;
+    if (updateData.commune) customerUpdate.commune = updatedOrder.commune;
+    if (Object.keys(customerUpdate).length > 0) {
+      await tx.customer.update({
+        where: { id: customerId },
+        data: customerUpdate,
+      });
     }
-    throw err;
-  }
 
-  // Update customer record for future orders
-  const customerUpdate: Record<string, string | null> = {};
-  if (updateData.wilaya) customerUpdate.wilaya = updatedOrder.wilaya;
-  if (updateData.commune) customerUpdate.commune = updatedOrder.commune;
-  if (Object.keys(customerUpdate).length > 0) {
-    await prisma.customer.update({
-      where: { id: parsedArgs.data.customerId },
-      data: customerUpdate,
-    });
-  }
-
-  return {
-    success: true,
-    data: {
-      orderId: updatedOrder.id,
-      items: updatedOrder.items.map(serializeToolOrderItem),
-      productName: orderSummaryName(updatedOrder.items),
-      quantity: totalOrderQuantity(updatedOrder.items),
-      wilaya: updatedOrder.wilaya,
-      commune: updatedOrder.commune,
-      address: updatedOrder.address,
-      deliveryCost: deliveryCostValue,
-      totalAmount: newTotal,
-    },
-  };
+    return formatModifySuccess(updatedOrder);
+  });
 };
 
 const escalateConversation: ToolHandler = async (entities) => {

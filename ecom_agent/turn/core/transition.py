@@ -4,19 +4,22 @@ from typing import Literal, assert_never
 
 from turn.core import address, cart, options, orders
 from turn.core.reply import (
-    AnswerCodFirst, AnythingElse, AskCodConfirm, AskCommune, AskDeliveryPlace, AskKeepOrder, AskNewOrder, AskOption,
-    AskWhatToChange, CannotChangeProduct, DeliveryCost, DeliveryUnknown, DraftClosed, Goodbye, HowCanIHelp, NoOrder,
+    AnythingElse, AskCodConfirm, AskCommune, AskDeliveryPlace, AskKeepOrder, AskOption,
+    AskWhatToChange, ConfirmChange as ConfirmChangeReply, DeliveryCost, DeliveryUnknown, DraftClosed, Goodbye, HowCanIHelp, NoOrder,
     NotUnderstood, OptionNotFound as OptionNotFoundReply, OptionSoldOut as OptionSoldOutReply, OrderChanged,
-    OrderStatusInfo, ProductUnavailable, TooLateToChange, UnknownCommune, AskProduct, AskStreet, AskWhich, AskWilaya,
+    OnlyKept, OrderStatusInfo, ProductUnavailable, TooLateToChange, UnknownCommune, AskProduct, AskStreet, AskWhich, AskWilaya,
     AskWhichLine, CartChanged, CartFull, NoMatch, OneMoment, PriceChange, PriceChanged, SearchRest as SearchRestReply,
     QUESTIONS, OrderCancelled, OrderConfirmed, ProductDetails, ProductList,
     QuantityTooHigh, Reply, StillThere, Summary,
 )
 from turn.core.session import (
-    AnythingElseQuestion, CartItem, ConfirmCodOrder, ConfirmSummary, DeliveryAddress, KeepCodOrder, NewOrderQuestion,
-    PickLine, PickOption, PickProduct, PlacedOrder, Product, OpenQuestion, SearchRest, Session, State,
+    AnythingElseQuestion, CartItem, ConfirmChange, ConfirmCodOrder, ConfirmSummary, DeliveryAddress, KeepCodOrder,
+    OrderEdit, PickLine, PickOption, PickProduct, PlacedOrder, Product, OpenQuestion, SearchRest, Session, State,
 )
 from turn.core.understood import CartOp, Understood
+
+# Something the customer asked for did not go in.
+LEFT_OUT = (ProductUnavailable, NoMatch, CartFull, OnlyKept)
 
 # Each search costs Turn time. The products over this wait for the next message.
 MAX_SEARCHES = 6
@@ -66,10 +69,16 @@ class CreateOrder:
 
 @dataclass(frozen=True)
 class ModifyOrder:
-    """None: no change. An address change sends the wilaya, commune and street."""
+    """None: no change. items is the full list of wanted lines."""
 
-    quantity: int | None = None
+    items: list[CartItem] | None = None
     delivery_address: DeliveryAddress | None = None
+    # The order as the agent saw it: back refuses when it differs now.
+    seen: PlacedOrder | None = None
+    # Confirm the order right after modifyOrder succeeds (COD_PENDING "wah w zid..." or lost createOrder catch-up).
+    confirm_after: bool = False
+    # True for lost createOrder catch-up: the customer only sees OrderConfirmed.
+    silent: bool = False
 
 
 EscalationReason = Literal["refund", "angry", "asked_human", "stuck"]
@@ -86,6 +95,8 @@ class Escalate:
 class CalculateShipping:
     wilaya: str
     cart_before: list[CartItem] | None = field(default=None, compare=False)
+    # The new wilaya of an order edit, not a question of the customer.
+    for_edit: bool = False
 
 
 @dataclass(frozen=True)
@@ -97,9 +108,9 @@ class CheckCommune:
 
 @dataclass(frozen=True)
 class ReadOrder:
-    """"order": msg runs again once the real order is known. "handback" syncs the Session."""
+    """"order": msg runs again once the real order is known. "handback" syncs the Session. "stale" refreshes after ORDER_CHANGED."""
 
-    purpose: Literal["handback", "order", "status"]
+    purpose: Literal["handback", "order", "status", "stale"]
     msg: Understood | None = None
     cart_before: list[CartItem] | None = field(default=None, compare=False)
 
@@ -165,6 +176,10 @@ class SearchDeferred:
 @dataclass(frozen=True)
 class OrderMade:
     order_id: str
+    items: list[CartItem] = field(default_factory=list)
+    total_amount: Decimal = Decimal(0)
+    delivery_cost: Decimal = Decimal(0)
+    delivery_address: DeliveryAddress = field(default_factory=DeliveryAddress)
 
 
 @dataclass(frozen=True)
@@ -174,7 +189,7 @@ class CommuneRejected:
 
 @dataclass(frozen=True)
 class ProductGone:
-    request: CreateOrder
+    request: CreateOrder | ModifyOrder
     option_error: str | None = None
     # The line back refused. None: it did not say.
     product_id: str | None = None
@@ -195,10 +210,15 @@ class ConfirmResult:
 
 @dataclass(frozen=True)
 class ModifyResult:
-    """refused: the order shipped, so nothing changed."""
+    """refused: the order shipped, so nothing changed. stale: the order changed since we read it."""
 
     request: ModifyOrder
     refused: bool = False
+    stale: bool = False
+    items: list[CartItem] = field(default_factory=list)
+    total_amount: Decimal | None = None
+    delivery_cost: Decimal = Decimal(0)
+    delivery_address: DeliveryAddress | None = None
 
 
 @dataclass(frozen=True)
@@ -236,6 +256,7 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
             session.open_question = ConfirmCodOrder()
             # An old chat order or Draft must not mix with the website order.
             session.order = None
+            session.edit = None
             session.draft = None
             session.waiting_ops = []
             session.shown_products = []
@@ -272,7 +293,9 @@ def _follow_up(session: Session) -> list[Effect]:
     """Only a question the customer still owes an answer to comes again: not after a no, not for browsing."""
     match session.open_question:
         case ConfirmCodOrder():
-            question = AskCodConfirm()
+            question: Reply = AskCodConfirm()
+        case ConfirmChange() if session.edit and session.state == State.COD_PENDING:
+            question = _confirm_change_reply(session)
         case KeepCodOrder():
             return []
         case _ if session.draft and session.state in (State.COLLECTING, State.SUMMARY_SENT):
@@ -329,16 +352,32 @@ def _shopping(session: Session, event: StateEvent) -> list[Effect]:
         case SearchResult(request=SearchProducts(op=None, cart_before=before)):
             answer: list[Effect] = [_found_answer(session, event)]
             return _finish(session, _cart(session) if before is None else before, answer) if session.draft else answer
-        case OrderMade(order_id=order_id) if session.state == State.SUMMARY_SENT and session.draft:
+        case OrderMade() if session.state == State.SUMMARY_SENT and session.draft:
             # A later change goes through modifyOrder, never a second createOrder.
+            wanted = _cart(session)
+            wanted_address = session.delivery_address.model_copy()
+            back_items = orders._merge_known_options(session, event.items) if event.items else wanted
+            saved_address = event.delivery_address if event.delivery_address.wilaya else wanted_address
             session.order = PlacedOrder(
-                id=order_id, cart=session.draft.cart, delivery_address=session.delivery_address.model_copy(),
+                id=event.order_id,
+                cart=back_items,
+                delivery_address=saved_address,
+                total_amount=event.total_amount,
+                delivery_cost=event.delivery_cost,
             )
-            session.last_order_id = order_id
+            session.last_order_id = event.order_id
             session.draft = None
             session.waiting_ops = []
             session.state = State.ORDERED
             session.open_question = None
+            if _line_specs(back_items) != _line_specs(wanted) or saved_address != wanted_address:
+                # A lost createOrder answer gave back the earlier order: catch up before confirming.
+                session.edit = OrderEdit(cart=wanted, confirm_after=True)
+                addr_diff = wanted_address if saved_address != wanted_address else None
+                return [ModifyOrder(
+                    items=wanted, delivery_address=addr_diff,
+                    seen=session.order.model_copy(deep=True), confirm_after=True, silent=True,
+                )]
             return [ConfirmOrder()]
         case ProductGone(request=CreateOrder()) if session.state == State.SUMMARY_SENT:
             session.state = State.COLLECTING
@@ -360,16 +399,38 @@ def _shopping(session: Session, event: StateEvent) -> list[Effect]:
 
 
 def _line_gone(session: Session, event: ProductGone) -> list[Effect]:
-    draft = session.draft
-    ordered = event.request.items
+    lines = _lines(session)
+    ordered = event.request.items or []
+    if not ordered:
+        return [Say(reply=ProductUnavailable(product_name=""))]
     item = next(
         (i for i in ordered if i.product.id == event.product_id and (not event.variant_id or (i.option and i.option.variant_id == event.variant_id))),
         ordered[0],
     )
-    line = next((i for i in draft.cart if cart.line_key(i) == cart.line_key(item)), None)
+    saved: dict[tuple, CartItem] = {}
+    if isinstance(event.request, ModifyOrder) and session.order:
+        saved = {cart.line_key(i): i for i in session.order.cart}
+        kept: list[Effect] = []
+        for raised in lines:
+            old = saved.get(cart.line_key(raised))
+            variant_id = raised.option.variant_id if raised.option else None
+            if (
+                old and raised.quantity > old.quantity and raised.product.id == item.product.id
+                and event.variant_id in (None, variant_id)
+            ):
+                raised.quantity = old.quantity
+                kept.append(Say(reply=OnlyKept(product_name=raised.display_name(), quantity=old.quantity)))
+        if kept:
+            return _finish_edit(session, kept)
+    line = next((i for i in lines if cart.line_key(i) == cart.line_key(item)), None)
     # A sold out or missing option: the product may have others, so it is read again.
     if line and (item.option is not None or event.option_error in ("missing_option", "unknown_option")):
         line.option = None
+        # A no to the new option question brings back the ordered one it replaced.
+        left = {cart.line_key(i) for i in lines}
+        line.was = next(
+            (i.option for key, i in saved.items() if key not in left and i.product.id == line.product.id), line.was,
+        )
         return [SearchProducts(
             query=item.product.name,
             refresh_line_id=item.product.id,
@@ -377,12 +438,14 @@ def _line_gone(session: Session, event: ProductGone) -> list[Effect]:
             gone_reason=event.option_error,
         )]
     # shown_products stay: "the 3rd" must still point at the same product.
-    draft.cart = [i for i in draft.cart if i.product.id != item.product.id]
+    _set_lines(session, [i for i in lines if i.product.id != item.product.id or cart.line_key(i) in saved])
     return _without(session, ProductUnavailable(product_name=item.product.name))
 
 
 def _without(session: Session, notice: ProductUnavailable) -> list[Effect]:
-    """A line is gone. The rest goes on: the next Summary waits for a new yes."""
+    """A line is gone. The rest goes on: the next Summary or ConfirmChange waits for a new yes."""
+    if session.edit is not None:
+        return _finish_edit(session, [Say(reply=notice)])
     if not (session.draft and session.draft.cart):
         return [Say(reply=notice)]
     return _finish(session, _cart(session), [Say(reply=notice)])
@@ -391,7 +454,7 @@ def _without(session: Session, notice: ProductUnavailable) -> list[Effect]:
 def _price_changed(session: Session, event: ProductGone) -> list[Effect]:
     changed: list[PriceChange] = []
     for product_id, variant_id, price in event.prices:
-        for line in session.draft.cart:
+        for line in _lines(session):
             if line.product.id != product_id or (line.option.variant_id if line.option else None) != variant_id:
                 continue
             if line.option:
@@ -399,22 +462,39 @@ def _price_changed(session: Session, event: ProductGone) -> list[Effect]:
             else:
                 line.product.price = price
             changed.append(PriceChange(product_name=line.display_name(), price=price, currency=line.product.currency))
-    return _finish(session, _cart(session), [Say(reply=PriceChanged(lines=changed))])
+    return _finish_active(session, _cart(session), [Say(reply=PriceChanged(lines=changed))])
 
 
 def _after_option_refresh(
     session: Session, request: SearchProducts, line_id: str, found: list[Product],
 ) -> list[Effect]:
-    draft = session.draft
+    lines = _lines(session)
     idx = next(
-        (i for i, item in enumerate(draft.cart) if item.product.id == line_id and item.option is None), None,
-    ) if draft else None
-    if draft is None or idx is None:
+        (i for i, item in enumerate(lines) if item.product.id == line_id and item.option is None), None,
+    )
+    if idx is None:
         return [Say(reply=ProductUnavailable(product_name=request.query))]
-    line = draft.cart[idx]
+    line = lines[idx]
     fresh = next((p for p in found if p.id == line_id), None)
+    loading_for_edit = not request.gone_option and not request.gone_reason and bool(line.said)
+    if loading_for_edit:
+        if fresh is None or not fresh.options:
+            wanted = " / ".join(line.said)
+            line.option, line.was, line.chosen, line.said = line.was, None, {}, []
+            notice: Reply = (
+                OptionNotFoundReply(product_name=line.product.name, wanted=wanted, chosen=[], available=[])
+                if fresh is not None
+                else ProductUnavailable(product_name=line.product.name)
+            )
+            return _finish_active(session, _cart(session), [Say(reply=notice)])
+        line.product = fresh
+        session.shown_products = [fresh]
+        return _finish_active(session, _cart(session), [])
     if fresh is None or fresh.sold_out() or not fresh.options:
-        draft.cart.pop(idx)
+        if session.edit is not None and line.was:
+            line.option, line.was, line.said = line.was, None, []
+        else:
+            lines.pop(idx)
         label = f"{line.product.name} ({request.gone_option})" if request.gone_option else line.product.name
         return _without(session, ProductUnavailable(product_name=label))
     line.product, line.option, line.chosen, line.said, line.strict = fresh, None, {}, [], True
@@ -428,7 +508,7 @@ def _after_option_refresh(
             else OptionSoldOutReply(product_name=fresh.name, wanted=request.gone_option, chosen=[], available=available)
         )
         return [Say(reply=reply)]
-    return _finish(session, _cart(session), [])
+    return _finish_active(session, _cart(session), [])
 
 
 def _found_answer(session: Session, found: SearchResult) -> Say:
@@ -521,12 +601,9 @@ def _asked_effects(session: Session, msg: Understood) -> list[Effect]:
         case "products":
             return [SearchProducts(query="")]
         case "price" | "stock" | "details":
-            if (
-                isinstance(session.open_question, PickOption)
-                and session.draft
-                and 0 <= session.open_question.line_index < len(session.draft.cart)
-            ):
-                product = session.draft.cart[session.open_question.line_index].product
+            active = _lines(session)
+            if isinstance(session.open_question, PickOption) and 0 <= session.open_question.line_index < len(active):
+                product = active[session.open_question.line_index].product
                 return [SearchProducts(query=product.name, details=msg.question == "details", stock=msg.question == "stock")]
             # LLM 1 puts the product talked about in search. Here it named none.
             return [Say(reply=AskProduct())]
@@ -551,24 +628,10 @@ def _heard_nothing(msg: Understood) -> bool:
     )
 
 
-def _message(session: Session, msg: Understood) -> list[Effect]:
-    session.language = msg.language
-    if _heard_nothing(msg):
-        if session.draft or session.open_question:
-            # Nothing changes: the open question stays and comes again.
-            return [Say(reply=NotUnderstood()), Say(reply=_next_question(session))]
-        return [Say(reply=HowCanIHelp())]
-    if msg.cancel:
-        waited = isinstance(session.open_question, PickProduct | PickLine | SearchRest)
-        session.waiting_ops = []
-        if waited:
-            session.open_question = None
-        if session.draft or (waited and not msg.cart_ops):
-            return _close_draft(session)
-    before, address_before = _cart(session), session.delivery_address.model_copy()
-    # An open question waits for this message only.
-    question, session.open_question = session.open_question, None
-    address.update(session.delivery_address, msg.wilaya, msg.commune, msg.street)
+def _run_cart_ops(
+    session: Session, question: OpenQuestion | None, msg: Understood,
+) -> tuple[list[CartOp], list[Effect]]:
+    """Answers any open cart question, queues ops, and drains them on the active lines (Draft or OrderEdit)."""
     asked_line = _asked_line(session, question)
     # "which line?" counts Cart lines, everything else the products shown.
     ops = list(msg.cart_ops) if isinstance(question, PickLine) else [_with_product(op, session) for op in msg.cart_ops]
@@ -601,6 +664,28 @@ def _message(session: Session, msg: Understood) -> list[Effect]:
     effects += _drain(session, 0)
     if asked_line and session.open_question is None and not msg.cart_ops:
         session.open_question = _pick_option(session, asked_line)
+    return ops, effects
+
+
+def _message(session: Session, msg: Understood) -> list[Effect]:
+    session.language = msg.language
+    if _heard_nothing(msg):
+        if session.draft or session.open_question:
+            # Nothing changes: the open question stays and comes again.
+            return [Say(reply=NotUnderstood()), Say(reply=_next_question(session))]
+        return [Say(reply=HowCanIHelp())]
+    if msg.cancel:
+        waited = isinstance(session.open_question, PickProduct | PickLine | SearchRest)
+        session.waiting_ops = []
+        if waited:
+            session.open_question = None
+        if session.draft or (waited and not msg.cart_ops):
+            return _close_draft(session)
+    before, address_before = _cart(session), session.delivery_address.model_copy()
+    # An open question waits for this message only.
+    question, session.open_question = session.open_question, None
+    address.update(session.delivery_address, msg.wilaya, msg.commune, msg.street)
+    ops, effects = _run_cart_ops(session, question, msg)
     if not any(isinstance(e, ToolCall) for e in effects):
         effects += _asked_effects(session, msg)
     if (
@@ -627,8 +712,13 @@ def _message(session: Session, msg: Understood) -> list[Effect]:
 
 
 def _order_lines(lines: list[CartItem]) -> list[tuple]:
-    """What a Summary promises."""
+    """What a Summary or ConfirmChange promises."""
     return [(cart.line_key(i), i.quantity, i.unit_price()) for i in lines]
+
+
+def _line_specs(lines: list[CartItem]) -> list[tuple[str, str | None, int]]:
+    """Canonical identity + quantity of each line, used to compare against back's saved lines."""
+    return [(i.product.id, (i.option.variant_id or None) if i.option else None, i.quantity) for i in lines]
 
 
 def _with_product(op: CartOp, session: Session) -> CartOp:
@@ -665,14 +755,15 @@ def _with_waiting_op(question: OpenQuestion | None, ops: list[CartOp]) -> list[C
 
 
 def _asked_line(session: Session, question: OpenQuestion | None) -> CartItem | None:
-    if isinstance(question, PickOption) and session.draft and 0 <= question.line_index < len(session.draft.cart):
-        return session.draft.cart[question.line_index]
+    lines = _lines(session)
+    if isinstance(question, PickOption) and 0 <= question.line_index < len(lines):
+        return lines[question.line_index]
     return None
 
 
 def _pick_option(session: Session, line: CartItem) -> PickOption | None:
     """The open question again, while the line still waits."""
-    lines = session.draft.cart if session.draft else []
+    lines = _lines(session)
     index = next((i for i, item in enumerate(lines) if item is line), None)
     if index is None or not options.needs_option(line):
         return None
@@ -694,7 +785,7 @@ def _answer_option(session: Session, waiting: CartItem, msg: Understood) -> tupl
         if msg.answer == "yes" and isinstance(only_left, options.Picked):
             waiting.option = only_left.option
         return [], []
-    lines = len(session.draft.cart)
+    lines = len(_lines(session))
     mine = [op for op in ops if _targets_waiting_line(op, waiting, session.shown_products, lines)]
     # "zid wa7da 43" when the line is a 42: one more line, not a change of this one.
     more = [
@@ -740,7 +831,7 @@ def _split(session: Session, waiting: CartItem, ops: list[CartOp]) -> list[Effec
     quantities = [cart.at_least_one(op.quantity) for op in ops]
     if max(quantities) > cart.MAX_QUANTITY:
         return [_too_high()]
-    lines = session.draft.cart
+    lines = _lines(session)
     index = next(i for i, item in enumerate(lines) if item is waiting)
     new = [
         waiting.model_copy(deep=True, update={"quantity": quantity, "said": list(op.options), "strict": True})
@@ -757,7 +848,7 @@ def _answer_line(
     """The answer to "which line?". An answer that is its own change, or comes with a no, runs instead of the waiting op."""
     queued: list[CartOp] = []
     effects: list[Effect] = []
-    lines = list(session.draft.cart) if session.draft else []
+    lines = list(_lines(session))
     for op in ops:
         own = refused or op.op == "remove" or (op.op == "set_qty" and (op.quantity is not None or bool(op.options)))
         acting = op if own else question.op
@@ -796,21 +887,24 @@ def _on_line(session: Session, op: CartOp, line: CartItem) -> tuple[list[CartOp]
         wanted = line.quantity + op.quantity if op.op == "add" else op.quantity
         if wanted > cart.MAX_QUANTITY:
             return [], [_too_high()]
-        cart.set_quantity(session.draft, line, wanted)
-    if new_option and line.product.options and any(i is line for i in session.draft.cart):
-        _change_option(line, op.options)
+        cart.set_quantity(_lines(session), line, wanted)
+    if new_option and (line.product.options or session.edit is not None) and any(i is line for i in _lines(session)):
+        return [], _change_option(line, op.options)
     return [], []
 
 
 def _drop(session: Session, line: CartItem) -> None:
-    session.draft.cart = [i for i in session.draft.cart if i is not line]
+    _set_lines(session, [i for i in _lines(session) if i is not line])
 
 
-def _change_option(line: CartItem, said: list[str]) -> None:
+def _change_option(line: CartItem, said: list[str]) -> list[Effect]:
     """The new words start from the option the line has now."""
     if line.option:
         line.chosen, line.was = options.option_axes(line.option), line.option
     line.option, line.said, line.strict = None, list(said), True
+    if not line.product.options:
+        return [SearchProducts(query=line.product.name, refresh_line_id=line.product.id)]
+    return []
 
 
 def _drain(session: Session, searched: int) -> list[Effect]:
@@ -842,7 +936,14 @@ def _needs_search(session: Session, op: CartOp) -> bool:
 
 
 def _lines(session: Session) -> list[CartItem]:
-    return session.draft.cart if session.draft else []
+    return cart.active_lines(session)
+
+
+def _set_lines(session: Session, items: list[CartItem]) -> None:
+    if session.edit is not None:
+        session.edit.cart = items
+    elif session.draft is not None:
+        session.draft.cart = items
 
 
 def _settle(session: Session) -> list[Effect]:
@@ -881,7 +982,7 @@ def _ends_with_summary(effects: list[Effect]) -> bool:
     """The Summary is the only question of the Turn, no search still runs, and nothing asked for is left out."""
     if not effects or not (isinstance(effects[-1], Say) and isinstance(effects[-1].reply, Summary)):
         return False
-    return not any(isinstance(e.reply, ProductUnavailable | NoMatch | CartFull) for e in effects[:-1])
+    return not any(isinstance(e.reply, LEFT_OUT) for e in effects[:-1])
 
 
 def _create_order(session: Session) -> CreateOrder:
@@ -923,10 +1024,10 @@ def _change_item(session: Session, op: CartOp) -> list[Effect]:
     if op.op == "remove":
         _drop(session, line)
         return []
-    if op.quantity is not None and not cart.set_quantity(session.draft, line, op.quantity):
+    if op.quantity is not None and not cart.set_quantity(_lines(session), line, op.quantity):
         return [_too_high()]
-    if op.options and not by_option and line.product.options and any(i is line for i in _lines(session)):
-        _change_option(line, op.options)
+    if op.options and not by_option and (line.product.options or session.edit is not None) and any(i is line for i in _lines(session)):
+        return _change_option(line, op.options)
     return []
 
 
@@ -979,8 +1080,12 @@ def _apply(session: Session, op: CartOp, product: Product, *, strict: bool = Tru
             if op.quantity > cart.MAX_QUANTITY:
                 return [_too_high()]
             same[0].quantity = cart.at_least_one(op.quantity)
-        _change_option(same[0], op.options)
-        return []
+        if product.options and not same[0].product.options:
+            same[0].product = product
+        return _change_option(same[0], op.options)
+    # A website order line has no catalog options yet: search once before adding another option of it.
+    if session.edit is not None and not product.options and not product.stock_status:
+        return [SearchProducts(query=product.name, op=op)]
     # One more of the same keeps what was not said again: "zid wa7da 43" keeps the color.
     inherit = op.quantity is not None and len(same) == 1 and same[0].option
     base = options.option_axes(same[0].option) if inherit else {}
@@ -1016,14 +1121,14 @@ def _swap(session: Session, op: CartOp, old: CartItem, product: Product, *, stri
 
     While its option is missing, the old line stays.
     """
-    lines = list(session.draft.cart)
+    lines = list(_lines(session))
     quantity = old.quantity if op.quantity is None else op.quantity
     _drop(session, old)
     effects = _new_line(session, op.model_copy(update={"quantity": quantity}), product, {}, strict=strict)
-    pending = [i for i in session.draft.cart if options.needs_option(i) and not any(i is line for line in lines)]
+    pending = [i for i in _lines(session) if options.needs_option(i) and not any(i is line for line in lines)]
     if effects or pending:
         # Nothing has taken its place yet, so it stays.
-        session.draft.cart = lines + pending
+        _set_lines(session, lines + pending)
     for line in pending:
         line.takes_over = (old.product.id, old.option.variant_id if old.option else None)
     return effects
@@ -1034,10 +1139,10 @@ def _take_over(session: Session) -> None:
     for line in list(_lines(session)):
         if line.takes_over and not options.needs_option(line):
             old, line.takes_over = line.takes_over, None
-            session.draft.cart = [
-                i for i in session.draft.cart
+            _set_lines(session, [
+                i for i in _lines(session)
                 if i is line or (i.product.id, i.option.variant_id if i.option else None) != old
-            ]
+            ])
 
 
 def _ask_line(session: Session, op: CartOp) -> Say:
@@ -1074,6 +1179,12 @@ def _apply_found(session: Session, op: CartOp, query: str, found: list[Product])
         return _apply(session, op, exact[0], strict=was_shown)
     # "lewla" answers this list: the options of the picked product were never shown.
     return [_pick_one(session, op.model_copy(update={"unseen": bool(op.options)}), found)]
+
+
+def _finish_active(session: Session, before: list[CartItem], effects: list[Effect]) -> list[Effect]:
+    if session.edit is not None:
+        return _finish_edit(session, effects)
+    return _finish(session, before, effects)
 
 
 def _finish(session: Session, before: list[CartItem], effects: list[Effect]) -> list[Effect]:
@@ -1118,8 +1229,8 @@ def _is_question(effect: Effect, has_more: bool) -> bool:
     return isinstance(effect.reply, QUESTIONS)
 
 
-def _next_question(session: Session) -> Reply:
-    draft = session.draft
+def _next_cart_question(session: Session) -> Reply | None:
+    """Shared by Draft and OrderEdit: PickProduct, PickLine, PickOption, SearchRest."""
     if isinstance(session.open_question, PickProduct):
         # "lewla" in the answer points into this list again.
         session.shown_products = list(session.open_question.products)
@@ -1164,9 +1275,17 @@ def _next_question(session: Session) -> Reply:
         # Every option is known: a later "la" must not empty the Cart.
         session.open_question = None
     if session.waiting_ops:
-        # Never a Summary while a product is still to search.
+        # Never a Summary or ConfirmChange while a product is still to search.
         session.open_question = SearchRest()
         return SearchRestReply(products=[op.product for op in session.waiting_ops if op.product])
+    return None
+
+
+def _next_question(session: Session) -> Reply:
+    cart_q = _next_cart_question(session)
+    if cart_q is not None:
+        return cart_q
+    draft = session.draft
     if draft is None or not draft.cart:
         return AskProduct()
     missing = address.next_reply(session.delivery_address)
@@ -1180,7 +1299,7 @@ def _next_question(session: Session) -> Reply:
 
 
 def _cart(session: Session) -> list[CartItem]:
-    return [item.model_copy(deep=True) for item in session.draft.cart] if session.draft else []
+    return [item.model_copy(deep=True) for item in _lines(session)]
 
 
 def _order_event(session: Session, event: StateEvent) -> list[Effect]:
@@ -1188,7 +1307,7 @@ def _order_event(session: Session, event: StateEvent) -> list[Effect]:
     cod = session.state == State.COD_PENDING
     match event:
         case Understood():
-            return _cod_answer(session, event) if cod else _after_order(session, event)
+            return _order_message(session, event)
         case ConfirmResult(product_name=product_name):
             if session.order:
                 session.order.confirmed = True
@@ -1196,37 +1315,77 @@ def _order_event(session: Session, event: StateEvent) -> list[Effect]:
                 _cod_done(session)
             return [Say(reply=OrderConfirmed(product_name=product_name))]
         case OrderLocked():
+            session.edit = None
+            session.waiting_ops = []
             if cod:
                 _cod_done(session)
             elif session.order:
                 # back will not confirm it: stop trying on every message.
                 session.order.confirmed = True
             return [Say(reply=TooLateToChange())]
+        case ModifyResult(stale=True):
+            return [ReadOrder(purpose="stale")]
         case ModifyResult(refused=True):
+            session.edit = None
+            session.waiting_ops = []
             if session.order:
                 session.delivery_address = session.order.delivery_address.model_copy()
             if cod:
                 _cod_done(session)
+            else:
+                session.open_question = None
             return [Say(reply=TooLateToChange())]
-        case ModifyResult(request=request):
-            return _with_cod_question(session, [Say(reply=_order_changed(session, request))])
+        case ModifyResult(request=request) as res:
+            return _after_modify(session, request, res)
+        case ProductGone(request=ModifyOrder()) as gone:
+            session.open_question = None
+            return _price_changed(session, gone) if gone.prices else _line_gone(session, gone)
+        case CommuneFound(request=_, wilaya=wilaya, commune=commune):
+            session.delivery_address.wilaya, session.delivery_address.commune = wilaya, commune
+            if session.edit and session.edit.delivery_address:
+                session.edit.delivery_address.wilaya, session.edit.delivery_address.commune = wilaya, commune
+            session.checked_place = (wilaya, commune)
+            return _finish_edit(session, [])
         case CommuneRejected(request=ModifyOrder(delivery_address=sent)) if sent:
             # Only the commune goes (see Delivery address in CONTEXT.md).
             session.delivery_address.commune = None
+            if session.edit and session.edit.delivery_address:
+                session.edit.delivery_address.commune = None
             return [Say(reply=UnknownCommune(commune=sent.commune, wilaya=sent.wilaya))]
+        case CommuneRejected(request=CheckCommune(wilaya=wilaya, commune=commune)):
+            session.delivery_address.commune = None
+            if session.edit and session.edit.delivery_address:
+                session.edit.delivery_address.commune = None
+            return [Say(reply=UnknownCommune(commune=commune, wilaya=wilaya))]
         case CancelResult(product_name=product_name):
             # In ordered: confirmOrder found the order cancelled already (the retry of a failed confirm).
             return _cancelled(session, product_name)
+        case SearchResult(request=SearchProducts(refresh_line_id=str() as line_id) as req, products=products):
+            return _after_option_refresh(session, req, line_id, products)
+        case SearchResult(request=SearchProducts(op=CartOp() as op, number=number) as req, products=products):
+            answer = _apply_found(session, op, req.query, products) if products else [Say(reply=NoMatch(query=req.query))]
+            return _finish_edit(session, answer + _drain(session, number))
+        case SearchDeferred(request=SearchProducts(op=CartOp() as op)):
+            session.waiting_ops.insert(0, op)
+            return _finish_edit(session, [])
         case SearchResult(request=SearchProducts(query=query), products=products):
             answer = _found_answer(session, event) if products else Say(reply=NoMatch(query=query))
-            return _with_cod_question(session, [answer])
+            return _with_open_order_question(session, [answer])
+        case ShippingFound(request=CalculateShipping(for_edit=True) as request, cost=cost):
+            if session.edit and session.order:
+                session.edit.priced_wilaya = request.wilaya
+                # No cost for this wilaya: back keeps the old one.
+                session.edit.delivery_cost = session.order.delivery_cost if cost is None else cost
+            return _finish_edit(session, [])
         case ShippingFound(request=request, cost=cost):
-            return _with_cod_question(session, [_delivery_answer(request.wilaya, cost)])
+            return _with_open_order_question(session, [_delivery_answer(request.wilaya, cost)])
         case OrderRead(request=ReadOrder(purpose="status"), order=order):
-            return _with_cod_question(session, [_status_answer(order)])
+            return _with_open_order_question(session, [_status_answer(order)])
         case OrderRead(request=ReadOrder(purpose="order", msg=msg), order=order):
             return _after_read(session, msg, order)
-        case OrderCreated() | OrderRead() | OrderMade() | CommuneFound() | CommuneRejected() | ProductGone() | SearchDeferred():
+        case OrderRead(request=ReadOrder(purpose="stale"), order=order):
+            return _after_stale_read(session, order)
+        case OrderCreated() | OrderRead() | OrderMade() | CommuneRejected() | ProductGone() | SearchDeferred():
             raise ValueError(f"unexpected event in state {session.state}: {event}")
         case _:
             assert_never(event)
@@ -1237,12 +1396,32 @@ def _cod_done(session: Session) -> None:
     session.open_question = None
 
 
-def _with_cod_question(session: Session, answer: list[Effect]) -> list[Effect]:
+def _confirm_change_reply(session: Session) -> ConfirmChangeReply:
+    assert isinstance(session.open_question, ConfirmChange) and session.edit is not None
+    addr = (
+        session.edit.delivery_address.model_copy()
+        if session.edit.delivery_address and session.order and session.edit.delivery_address != session.order.delivery_address
+        else None
+    )
+    return ConfirmChangeReply(
+        cart=_cart(session),
+        old_total=session.open_question.old_total,
+        new_total=session.open_question.new_total,
+        delivery_address=addr,
+    )
+
+
+def _with_open_order_question(session: Session, answer: list[Effect]) -> list[Effect]:
     match session.open_question:
         case ConfirmCodOrder():
             return answer + [Say(reply=AskCodConfirm())]
         case KeepCodOrder():
             return answer + [Say(reply=AskKeepOrder())]
+        case ConfirmChange() if session.edit:
+            return answer + [Say(reply=_confirm_change_reply(session))]
+        case PickProduct() | PickLine() | PickOption() | SearchRest() if session.edit:
+            q = _next_cart_question(session)
+            return answer + ([Say(reply=q)] if q else [])
         case _:
             return answer
 
@@ -1251,12 +1430,275 @@ def _cancelled(session: Session, product_name: str | None) -> list[Effect]:
     session.state = State.BROWSING
     session.open_question = None
     session.order = None
+    session.edit = None
     session.draft = None
+    session.waiting_ops = []
     return [Say(reply=OrderCancelled(product_name=product_name))]
 
 
-def _cod_answer(session: Session, msg: Understood) -> list[Effect]:
+def _drop_edit(session: Session) -> Literal["confirm", "keep"] | None:
+    cod_q = session.edit.cod_question if session.edit else None
+    session.edit = None
+    session.waiting_ops = []
+    if session.order:
+        session.delivery_address = session.order.delivery_address.model_copy()
+    return cod_q
+
+
+def _order_message(session: Session, msg: Understood, *, order_fresh: bool = False) -> list[Effect]:
     session.language = msg.language
+    if session.edit is not None:
+        return _continue_edit(session, msg)
+    return _cod_answer(session, msg, order_fresh=order_fresh) if session.state == State.COD_PENDING else _after_order(session, msg, order_fresh=order_fresh)
+
+
+def _continue_edit(session: Session, msg: Understood) -> list[Effect]:
+    """Handles a message while a pending order edit (ConfirmChange, PickOption, PickLine, PickProduct, SearchRest, or partial address) is active."""
+    edit = session.edit
+    assert edit is not None and session.order is not None
+    if msg.cancel:
+        _drop_edit(session)
+        session.state = State.COD_PENDING
+        session.open_question = KeepCodOrder()
+        return [Say(reply=AskKeepOrder())]
+    if _heard_nothing(msg):
+        q = _current_edit_question(session)
+        return [Say(reply=NotUnderstood()), Say(reply=q)] if q else [Say(reply=NotUnderstood())]
+    question, session.open_question = session.open_question, None
+    has_address = bool(msg.wilaya or msg.commune or msg.street)
+    # A plain no to ConfirmChange or to the address question drops the edit. A cart question has its own no.
+    if (
+        msg.answer == "no" and not msg.cart_ops and not has_address and not _asked(msg)
+        and not isinstance(question, PickProduct | PickLine | PickOption | SearchRest)
+    ):
+        cod_q = _drop_edit(session)
+        if session.state == State.COD_PENDING:
+            session.open_question = KeepCodOrder() if cod_q == "keep" else ConfirmCodOrder()
+            return [Say(reply=AskKeepOrder() if cod_q == "keep" else AskCodConfirm())]
+        session.open_question = AnythingElseQuestion()
+        return [Say(reply=AnythingElse())]
+    before = _order_lines(edit.cart), session.delivery_address.model_copy()
+    if isinstance(question, ConfirmChange):
+        if msg.answer == "no" and (msg.cart_ops or has_address):
+            # "la, dir 3": drop the refused change and apply the new one on the real order.
+            edit.cart = [i.model_copy(deep=True) for i in session.order.cart]
+            edit.delivery_address = None
+            session.delivery_address = session.order.delivery_address.model_copy()
+        elif msg.answer == "yes" and not msg.cart_ops and not has_address:
+            # Customer heard the new total and said yes. Answer any side question too.
+            asked = _asked_effects(session, msg)
+            return [_build_modify_order(session), *asked]
+        elif _keeps_question(msg):
+            session.open_question = question
+            asked = _asked_effects(session, msg)
+            if any(isinstance(e, ToolCall) for e in asked):
+                return asked
+            return asked + [Say(reply=_confirm_change_reply(session))]
+        elif msg.answer != "yes" and not msg.cart_ops and not has_address:
+            session.open_question = question
+            return [Say(reply=_confirm_change_reply(session))]
+    if has_address:
+        _apply_edit_address(session, msg)
+    ops, effects = _run_cart_ops(session, None if isinstance(question, ConfirmChange) else question, msg)
+    if not any(isinstance(e, ToolCall) for e in effects):
+        effects += [e for e in _asked_effects(session, msg) if not (isinstance(e, Say) and isinstance(e.reply, AskProduct))]
+    # "wah zid hoodie" says the change again: it is a yes to what was told.
+    if (
+        isinstance(question, ConfirmChange) and msg.answer == "yes" and session.open_question is None
+        and not session.waiting_ops and (_order_lines(edit.cart), session.delivery_address) == before
+        and all(isinstance(e, READ_EFFECTS) and not (isinstance(e, SearchProducts) and e.op) for e in effects)
+    ):
+        return [_build_modify_order(session), *effects]
+    return _finish_edit(session, effects)
+
+
+def _current_edit_question(session: Session) -> Reply | None:
+    if isinstance(session.open_question, ConfirmChange) and session.edit:
+        return _confirm_change_reply(session)
+    q = _next_cart_question(session)
+    if q is not None:
+        return q
+    if session.edit and session.edit.delivery_address:
+        return address.next_reply(session.edit.delivery_address)
+    return None
+
+
+def _apply_edit_address(session: Session, msg: Understood) -> None:
+    assert session.edit is not None
+    address.update(session.delivery_address, msg.wilaya, msg.commune, msg.street)
+    session.edit.delivery_address = session.delivery_address.model_copy()
+
+
+def _start_edit(
+    session: Session, msg: Understood, *, confirm_after: bool, cod_question: Literal["confirm", "keep"] | None,
+) -> list[Effect]:
+    assert session.order is not None
+    session.edit = OrderEdit(
+        cart=[i.model_copy(deep=True) for i in session.order.cart],
+        confirm_after=confirm_after,
+        cod_question=cod_question,
+    )
+    session.open_question = None
+    if msg.wilaya or msg.commune or msg.street:
+        _apply_edit_address(session, msg)
+    _, effects = _run_cart_ops(session, None, msg)
+    if not any(isinstance(e, ToolCall) for e in effects):
+        # In COD_PENDING or when editing, don't bury the flow with bare AskProduct.
+        effects += [e for e in _asked_effects(session, msg) if not (isinstance(e, Say) and isinstance(e.reply, AskProduct))]
+    return _finish_edit(session, effects)
+
+
+def _finish_edit(session: Session, effects: list[Effect]) -> list[Effect]:
+    edit = session.edit
+    order = session.order
+    if edit is None or order is None:
+        return effects
+    if not any(isinstance(e, ToolCall) for e in effects):
+        effects = effects + _settle(session)
+        _take_over(session)
+    # A yes never confirms an order that lacks something just asked for.
+    if session.state == State.COD_PENDING and any(isinstance(e, Say) and isinstance(e.reply, LEFT_OUT) for e in effects):
+        edit.confirm_after = False
+    if any(isinstance(e, ToolCall) for e in effects):
+        return effects
+    _keep_saved_prices(edit.cart, order.cart)
+    asks = any(_is_question(e, bool(_lines(session) or session.waiting_ops)) for e in effects)
+    if asks:
+        return effects
+    cart_q = _next_cart_question(session)
+    if cart_q is not None:
+        return effects + [Say(reply=cart_q)]
+    if not edit.cart:
+        # Removing the last line asks if they want to cancel the order.
+        _drop_edit(session)
+        session.state = State.COD_PENDING
+        session.open_question = KeepCodOrder()
+        return effects + [Say(reply=AskKeepOrder())]
+    if edit.delivery_address is not None:
+        missing = address.next_reply(edit.delivery_address)
+        if missing:
+            if session.state == State.COD_PENDING:
+                session.open_question = KeepCodOrder() if edit.cod_question == "keep" else ConfirmCodOrder()
+            return effects + [Say(reply=missing)]
+    lines_changed = _line_specs(edit.cart) != _line_specs(order.cart)
+    addr_changed = edit.delivery_address is not None and edit.delivery_address != order.delivery_address
+    if not lines_changed and not addr_changed:
+        confirm_after = edit.confirm_after
+        cod_q = _drop_edit(session)
+        if confirm_after and session.state == State.COD_PENDING:
+            session.open_question = None
+            return effects + [ConfirmOrder()]
+        if session.state == State.COD_PENDING:
+            session.open_question = KeepCodOrder() if cod_q == "keep" else ConfirmCodOrder()
+            return _with_open_order_question(session, effects) if effects else [Say(reply=AskKeepOrder() if cod_q == "keep" else AskCodConfirm())]
+        if effects:
+            return effects
+        session.open_question = AnythingElseQuestion()
+        return [Say(reply=CartChanged(cart=[i.model_copy(deep=True) for i in order.cart])), Say(reply=AnythingElse())]
+    old_total = order.total_amount if order.total_amount is not None else sum(
+        (i.unit_price() * i.quantity for i in order.cart), Decimal(0),
+    ) + order.delivery_cost
+    place = edit.delivery_address
+    new_delivery = order.delivery_cost
+    # Delivery is in DZD: back keeps the cost of an order in another currency.
+    if (
+        place and place.wilaya and order.cart[0].product.currency == "DZD"
+        and place.wilaya.casefold() != (order.delivery_address.wilaya or "").casefold()
+    ):
+        if edit.priced_wilaya != place.wilaya:
+            return [*effects, CalculateShipping(wilaya=place.wilaya, for_edit=True)]
+        new_delivery = edit.delivery_cost
+    new_total = orders.recalculate_total(old_total, order.cart, edit.cart, order.delivery_cost, new_delivery)
+    if new_total != old_total:
+        if (
+            addr_changed and place and place.wilaya and place.commune
+            and session.checked_place != (place.wilaya, place.commune)
+        ):
+            return [*effects, CheckCommune(wilaya=place.wilaya, commune=place.commune)]
+        session.open_question = ConfirmChange(old_total=old_total, new_total=new_total)
+        return effects + [Say(reply=_confirm_change_reply(session))]
+    # Same total: save directly.
+    return effects + [_build_modify_order(session)]
+
+
+def _keep_saved_prices(wanted: list[CartItem], saved: list[CartItem]) -> None:
+    """Pairs lines like back does: the same price first, then any line of the same option."""
+    unused = list(saved)
+    waiting = list(wanted)
+    for same_price in (True, False):
+        for line in list(waiting):
+            old = next((
+                s for s in unused
+                if cart.line_key(s) == cart.line_key(line) and (not same_price or s.unit_price() == line.unit_price())
+            ), None)
+            if old is None:
+                continue
+            unused.remove(old)
+            waiting.remove(line)
+            if line.option:
+                line.option = line.option.model_copy(update={"price": old.unit_price()})
+            else:
+                line.product = line.product.model_copy(update={"price": old.unit_price()})
+
+
+def _build_modify_order(session: Session) -> ModifyOrder:
+    assert session.edit is not None and session.order is not None
+    edit, order = session.edit, session.order
+    lines_changed = _line_specs(edit.cart) != _line_specs(order.cart)
+    addr_changed = edit.delivery_address is not None and edit.delivery_address != order.delivery_address
+    return ModifyOrder(
+        items=_cart(session) if lines_changed else None,
+        delivery_address=edit.delivery_address.model_copy() if addr_changed else None,
+        seen=order.model_copy(deep=True),
+        confirm_after=edit.confirm_after,
+    )
+
+
+def _after_modify(session: Session, request: ModifyOrder, res: ModifyResult) -> list[Effect]:
+    order = session.order
+    if order:
+        if res.items:
+            order.cart = orders._merge_known_options(session, res.items)
+        elif request.items:
+            order.cart = [i.model_copy(deep=True) for i in request.items]
+        if res.delivery_address and res.delivery_address.wilaya:
+            order.delivery_address = res.delivery_address.model_copy()
+        elif request.delivery_address:
+            order.delivery_address = request.delivery_address.model_copy()
+        if res.total_amount is not None:
+            order.total_amount = res.total_amount
+        if res.delivery_cost is not None and res.items:
+            order.delivery_cost = res.delivery_cost
+        session.delivery_address = order.delivery_address.model_copy()
+    cod_q = session.edit.cod_question if session.edit else None
+    session.edit = None
+    session.waiting_ops = []
+    if request.confirm_after:
+        session.open_question = ConfirmCodOrder() if session.state == State.COD_PENDING else None
+        if request.silent:
+            return [ConfirmOrder()]
+        return [Say(reply=_order_changed_reply(session, request, res)), ConfirmOrder()]
+    if session.state == State.COD_PENDING:
+        session.open_question = KeepCodOrder() if cod_q == "keep" else ConfirmCodOrder()
+    else:
+        session.open_question = None
+    return _with_open_order_question(session, [Say(reply=_order_changed_reply(session, request, res))])
+
+
+def _order_changed_reply(session: Session, request: ModifyOrder, res: ModifyResult) -> OrderChanged:
+    order = session.order
+    cart_now = [i.model_copy(deep=True) for i in order.cart] if order else []
+    qty = cart_now[0].quantity if len(cart_now) == 1 and request.items is not None else None
+    total = res.total_amount if res.total_amount is not None else (order.total_amount if order else None)
+    return OrderChanged(
+        cart=cart_now,
+        quantity=qty,
+        delivery_address=request.delivery_address,
+        total_amount=total,
+    )
+
+
+def _cod_answer(session: Session, msg: Understood, *, order_fresh: bool = False) -> list[Effect]:
     asked_to_keep = isinstance(session.open_question, KeepCodOrder)
     # A no that comes with a change ("la, zid wa7ed") is a change request, not an answer to the question.
     changes_asked = bool(msg.cart_ops or msg.wilaya or msg.commune or msg.street)
@@ -1266,80 +1708,40 @@ def _cod_answer(session: Session, msg: Understood) -> list[Effect]:
             return [CancelOrder()]
         session.open_question = KeepCodOrder()
         return [Say(reply=AskKeepOrder())]
-    if _unknown_order_matters(session, msg):
-        # The message runs again once the Session knows the order.
+    if changes_asked and not order_fresh and (session.order is None or session.order.total_amount is None):
         return [ReadOrder(purpose="order", msg=msg)]
-    # Another product is not a change of this order: it waits for the COD answer.
-    others = _other_products(session, msg)
-    if others:
-        msg = msg.model_copy(update={"cart_ops": [op for op in msg.cart_ops if op not in others]})
-    effects, stopped = _order_changes(session, msg)
-    if stopped:
-        # Ask the COD question again only after a statement, never after a question.
-        return _with_cod_question(session, effects) if _is_statement(effects) else effects
-    if not any(isinstance(e, ToolCall) for e in effects):
-        # No product to look at: asking "which product?" would bury the COD question.
-        effects += [e for e in _asked_effects(session, msg) if not (isinstance(e, Say) and isinstance(e.reply, AskProduct))]
+    if changes_asked and session.order is not None:
+        return _start_edit(
+            session, msg, confirm_after=(msg.answer == "yes"), cod_question="keep" if asked_to_keep else "confirm",
+        )
+    effects = [e for e in _asked_effects(session, msg) if not (isinstance(e, Say) and isinstance(e.reply, AskProduct))]
     if msg.answer == "yes":
-        # A change in the same message goes before the confirm.
         session.open_question = None
         return effects + [ConfirmOrder()]
-    if others:
-        return effects + [Say(reply=AnswerCodFirst(keep=asked_to_keep))]
     return effects or [Say(reply=AskKeepOrder() if asked_to_keep else AskCodConfirm())]
 
 
-def _is_statement(effects: list[Effect]) -> bool:
-    return all(isinstance(e, Say) and isinstance(e.reply, CannotChangeProduct) for e in effects)
-
-
-def _unknown_order_matters(session: Session, msg: Understood) -> bool:
-    return session.order is None and bool(msg.cart_ops or msg.wilaya or msg.commune or msg.street)
-
-
-def _order_changes(session: Session, msg: Understood) -> tuple[list[Effect], bool]:
-    """True: the reply ends the Turn."""
-    quantity, reply = _new_quantity(session, msg.cart_ops)
-    if reply:
-        return [Say(reply=reply)], True
-    moved = _new_address(session, msg)
-    if isinstance(moved, Say):
-        return [moved], True
-    if quantity is not None or moved is not None:
-        return [ModifyOrder(quantity=quantity, delivery_address=moved)], False
-    return [], False
-
-
-def _after_order(session: Session, msg: Understood) -> list[Effect]:
-    session.language = msg.language
-    waiting = session.open_question
-    if isinstance(waiting, NewOrderQuestion):
-        session.open_question = None
-        if msg.answer == "yes" and not msg.cancel:
-            # "Ask once": the yes is checked before any read, also when it names the product again.
-            return _new_order(session, msg, _waiting_ops(waiting.ops, msg.cart_ops))
-        # A no or a cancel only closes this question: the order stays.
-        msg = msg.model_copy(update={"answer": None, "cancel": False})
-    single_line = session.order is not None and len(session.order.cart) == 1
-    if msg.cancel or (single_line and any(_empties_order(op) for op in msg.cart_ops)):
+def _after_order(session: Session, msg: Understood, *, order_fresh: bool = False) -> list[Effect]:
+    if msg.cancel:
         # One message never cancels an order: the COD "are you sure?" asks first.
         session.state = State.COD_PENDING
         session.open_question = KeepCodOrder()
         return [Say(reply=AskKeepOrder())]
-    if _unknown_order_matters(session, msg) or _other_products(session, msg):
-        # The real order decides. The open question stays.
+    changes_asked = bool(msg.cart_ops or msg.wilaya or msg.commune or msg.street)
+    needs_read = (
+        not order_fresh
+        and changes_asked
+        and (session.order is None or session.order.total_amount is None or bool(msg.cart_ops))
+    )
+    if needs_read:
         return [ReadOrder(purpose="order", msg=msg)]
     question, session.open_question = session.open_question, None
     asked_anything_else = isinstance(question, AnythingElseQuestion)
     only_asks = _keeps_question(msg)
-    effects: list[Effect] = []
-    if session.order and not session.order.confirmed and not only_asks:
-        # confirmOrder failed in an earlier Turn. A side question never runs a write.
-        effects.append(ConfirmOrder())
-    changes, stopped = _order_changes(session, msg)
-    if stopped:
-        return effects + changes
-    effects += changes
+    unconfirmed = bool(session.order and not session.order.confirmed and not only_asks)
+    if changes_asked and session.order is not None:
+        return _start_edit(session, msg, confirm_after=unconfirmed, cod_question=None)
+    effects: list[Effect] = [ConfirmOrder()] if unconfirmed else []
     if msg.search and not msg.cart_ops:
         effects += _asked_effects(session, msg)
     elif not msg.search:
@@ -1355,112 +1757,34 @@ def _after_order(session: Session, msg: Understood) -> list[Effect]:
     return [Say(reply=AnythingElse())]
 
 
-def _other_products(session: Session, msg: Understood) -> list[CartOp]:
-    ordered = session.order.cart if session.order else []
-    return [op for op in msg.cart_ops if op.op == "add" and not _is_ordered_product(session, op, ordered)]
+def _starts_new_draft_when_done(msg: Understood) -> bool:
+    """After shipping, naming a product to buy starts a new Draft; editing/removing the old order gets TooLateToChange."""
+    return bool(msg.cart_ops) and all(
+        op.op == "add" and (op.product is not None or op.position is not None) for op in msg.cart_ops
+    )
 
 
 def _after_read(session: Session, msg: Understood, order: orders.BackOrder | None) -> list[Effect]:
-    orders.sync(session, order)
-    others = _other_products(session, msg) if session.state in (State.ORDERED, State.COD_PENDING) else []
-    if not others:
-        return _step(session, msg)[1]
-    if order.is_done():
+    if order is None or order.status == orders.CANCELLED:
         orders.forget_order(session)
         return _step(session, msg)[1]
-    if session.state == State.COD_PENDING:
-        return _step(session, msg)[1]
-    session.open_question = NewOrderQuestion(ops=others)
-    current_product = ", ".join(i.display_name() for i in order.cart)
-    return [Say(reply=AskNewOrder(new_product=_product_words(session, others[0]), current_product=current_product))]
+    if order.is_done():
+        if _starts_new_draft_when_done(msg):
+            orders.forget_order(session)
+            return _step(session, msg)[1]
+        orders.sync(session, order)
+        return [Say(reply=TooLateToChange())]
+    orders.sync(session, order)
+    return _order_message(session, msg, order_fresh=True)
 
 
-def _new_order(session: Session, msg: Understood, ops: list[CartOp]) -> list[Effect]:
-    """The made order stays as it is in back."""
-    orders.forget_order(session)
-    return _message(session, msg.model_copy(update={"cart_ops": ops, "answer": None}))
-
-
-def _waiting_ops(waiting: list[CartOp], said: list[CartOp]) -> list[CartOp]:
-    """A product named in the yes wins. A bare quantity goes to the waiting op."""
-    if not said:
-        return waiting
-    if any(op.product or op.position is not None for op in said):
-        return said
-    quantity = next((op.quantity for op in said if op.quantity is not None), None)
-    if quantity is None:
-        return waiting
-    return [op.model_copy(update={"quantity": quantity}) for op in waiting]
-
-
-def _product_words(session: Session, op: CartOp) -> str | None:
-    if op.product:
-        return op.product
-    product = cart.shown_at(session.shown_products, op.position) if op.position is not None else None
-    return product.name if product else None
-
-
-def _empties_order(op: CartOp) -> bool:
-    return op.op == "remove" or (op.op == "set_qty" and op.quantity is not None and op.quantity <= 0)
-
-
-def _new_quantity(session: Session, ops: list[CartOp]) -> tuple[int | None, Reply | None]:
-    if not ops:
-        return None, None
-    ordered_items = session.order.cart if session.order else []
-    if len(ordered_items) > 1:
-        # Changing quantities on a multi-line order is not supported yet.
-        return None, CannotChangeProduct()
-    ordered = ordered_items[0] if ordered_items else None
-    quantity = None
-    for op in ops:
-        if op.options or not _is_ordered_product(session, op, ordered_items):
-            return None, CannotChangeProduct()
-        if op.op == "set_qty" and op.quantity is not None:
-            quantity = op.quantity
-        elif op.op == "add" and op.quantity is not None:
-            if ordered is None:
-                # A website order: the Session does not know its quantity.
-                return None, AskWhatToChange()
-            quantity = (quantity or ordered.quantity) + op.quantity
-    if quantity is not None and quantity > cart.MAX_QUANTITY:
-        return None, QuantityTooHigh(max_quantity=cart.MAX_QUANTITY)
-    return quantity, None
-
-
-def _is_ordered_product(session: Session, op: CartOp, ordered: list[CartItem]) -> bool:
-    if op.op == "replace":
-        return False
-    products = [item.product for item in ordered]
-    if op.position is not None:
-        target = cart.shown_at(session.shown_products, op.position)
-        return target is not None and any(p.id == target.id for p in products)
-    if op.product:
-        return bool(products) and bool(cart.match_name(op.product, products))
-    return True
-
-
-def _new_address(session: Session, msg: Understood) -> DeliveryAddress | Say | None:
-    if not (msg.wilaya or msg.commune or msg.street):
-        return None
-    address.update(session.delivery_address, msg.wilaya, msg.commune, msg.street)
-    missing = address.next_reply(session.delivery_address)
-    if missing:
-        return Say(reply=missing)
-    if session.order and session.delivery_address == session.order.delivery_address:
-        return None
-    return session.delivery_address.model_copy()
-
-
-def _order_changed(session: Session, request: ModifyOrder) -> OrderChanged:
-    order = session.order
-    if order:
-        if request.quantity is not None and len(order.cart) == 1:
-            order.cart[0].quantity = request.quantity
-        if request.delivery_address:
-            order.delivery_address = request.delivery_address.model_copy()
-    return OrderChanged(
-        cart=[i.model_copy(deep=True) for i in order.cart] if order else [],
-        quantity=request.quantity,
-        delivery_address=request.delivery_address,
-    )
+def _after_stale_read(session: Session, order: orders.BackOrder | None) -> list[Effect]:
+    orders.sync(session, order, handback=True)
+    if order is None or order.status == orders.CANCELLED:
+        return [Say(reply=OrderCancelled(product_name=None))]
+    if order.is_done():
+        return [Say(reply=TooLateToChange())]
+    assert session.order is not None
+    current = [i.model_copy(deep=True) for i in session.order.cart]
+    follow: Reply = AskCodConfirm() if session.state == State.COD_PENDING else AskWhatToChange()
+    return [Say(reply=CartChanged(cart=current)), Say(reply=follow)]
