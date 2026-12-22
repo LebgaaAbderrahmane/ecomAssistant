@@ -65,6 +65,7 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
       JWT_SECRET: 'test',
       SHOPIFY_API_SECRET: 'test',
       JWT_EXPIRES_IN: '1h',
+      OPENWA_WEBHOOK_SECRET: 'test',
       OPENWA_URL: await listen(whatsapp),
       AGENT_GRPC_ADDR: `127.0.0.1:${agentPort}`,
     });
@@ -177,6 +178,10 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
       headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
     });
+  const postWhatsapp = (body: object) =>
+    post('/whatsapp/webhook', body, {
+      'x-openwa-signature': `sha256=${createHmac('sha256', 'test').update(JSON.stringify(body)).digest('hex')}`,
+    });
 
   const until = async (check: () => boolean | Promise<boolean>) => {
     for (let i = 0; i < 50; i++) {
@@ -250,7 +255,7 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     assert.deepEqual(sent, []);
 
     const connected = { event: 'session.status', sessionId: session.sessionId, data: { status: 'ready' } };
-    await Promise.all([post('/whatsapp/webhook', connected), post('/whatsapp/webhook', connected)]);
+    await Promise.all([postWhatsapp(connected), postWhatsapp(connected)]);
 
     await until(() => sent.length > 0);
     assert.equal(sent.length, 1);
@@ -380,7 +385,7 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     const { merchantId } = shop;
     const { sessionId } = await load.prisma.whatsAppSession.findUniqueOrThrow({ where: { merchantId } });
     const write = async (from: string) =>
-      (await post('/whatsapp/webhook', { event: 'message.received', sessionId, data: { id: randomUUID(), from, body: 'salam', type: 'text' } })).json();
+      (await postWhatsapp({ event: 'message.received', sessionId, data: { id: randomUUID(), from, body: 'salam', type: 'text' } })).json();
 
     const together = await Promise.all(['a', 'b', 'c', 'd'].map(() => write('213661000111@c.us')));
     assert.deepEqual(together, Array(4).fill({ status: 'received' }));

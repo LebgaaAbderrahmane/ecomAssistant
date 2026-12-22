@@ -2,7 +2,7 @@
 // Needs a throwaway database (`prisma db push`) and Redis: TEST_DATABASE_URL and TEST_REDIS_URL.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -44,6 +44,7 @@ describe('voice notes and photos from WhatsApp', { skip: !TEST_DATABASE_URL || !
       JWT_SECRET: 'test',
       JWT_EXPIRES_IN: '1h',
       SHOPIFY_API_SECRET: 'test',
+      OPENWA_WEBHOOK_SECRET: 'test',
       UPLOADS_DIR: uploads,
       GOOGLE_GEMINI_BASE_URL: await listen(google),
     });
@@ -66,8 +67,9 @@ describe('voice notes and photos from WhatsApp', { skip: !TEST_DATABASE_URL || !
     if (servers.length) setTimeout(() => process.exit(), 100);
   });
 
+  const sign = (body: object) => `sha256=${createHmac('sha256', 'test').update(JSON.stringify(body)).digest('hex')}`;
   const post = (path: string, body: object) =>
-    fetch(`${api}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    fetch(`${api}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-openwa-signature': sign(body) }, body: JSON.stringify(body) });
 
   const receive = async (data: object) => {
     const id = randomUUID();

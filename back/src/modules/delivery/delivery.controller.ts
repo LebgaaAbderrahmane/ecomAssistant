@@ -103,17 +103,6 @@ export const shipOrder = async (req: AuthenticatedRequest, res: Response) => {
   }
 }
 
-export const createParcel = async (req: AuthenticatedRequest, res: Response) => {
-  const merchantId = req.merchant!.merchantId
-
-  try {
-    const result = await deliveryService.createParcel(merchantId, req.body)
-    res.json(result)
-  } catch (err: any) {
-    res.status(400).json({ message: err.message })
-  }
-}
-
 export const getTracking = async (req: AuthenticatedRequest, res: Response) => {
   const merchantId = req.merchant!.merchantId
   const { trackingNumber } = req.params

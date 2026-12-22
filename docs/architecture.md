@@ -151,17 +151,17 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 | Prefix | Module | Main routes | Auth |
 |---|---|---|---|
 | `/auth` | `modules/auth` | `signup`, `verify-email`, `login`, `refresh`, `forgot-password`, `reset-password`, `logout`, `logout-all`, `GET /me`, `PATCH /me` (shop name), `PATCH /me/preferences` (dashboard language), `google` | mixed |
-| `/orders` | `modules/orders` | `GET /` (filters: `status`, `search`, `dateRange`, `noAnswer=true`), `GET /ids`, `GET /:id`, `PATCH /bulk-status`, `/bulk-hold`, `/bulk-tracking`, `POST /simulate-order` | all except `simulate-order` |
+| `/orders` | `modules/orders` | `GET /` (filters: `status`, `search`, `dateRange`, `noAnswer=true`), `GET /ids`, `GET /:id`, `PATCH /bulk-status`, `/bulk-hold`, `/bulk-tracking`, `POST /simulate-order` | all except `simulate-order` (dev only) |
 | `/store-connection` | `modules/storeConnections` | `GET /status`, then `/shopify/*`: OAuth, order and product webhooks, sync, settings | mixed |
 | `/whatsapp` | `modules/whatsapp` | `POST /webhook`, session create, pairing code, reconnect, disconnect, status, `GET /session/qr` (current QR, no session recreate), `GET /events` (SSE), notifications | all except `webhook` |
 | `/agent-config` | `modules/agent-config` | `GET /`, `PUT /`, `POST /activate` | yes |
 | `/products` | `modules/products` | `GET /`, `GET /ids`, `PATCH /bulk-agent` | yes |
 | `/customers` | `modules/customers` | `GET /`, `GET /ids`, `PATCH /bulk-block` | yes |
 | `/escalations` | `modules/escalations` | `GET /`, `POST /:id/resolve`, `POST /resolve-all` | yes |
-| `/messages` | `modules/fakeMessages` | `POST /fake-messages` | none |
+| `/messages` | `modules/fakeMessages` | `POST /fake-messages` | none (dev only) |
 | `/billing` | `modules/billing` | `GET /summary`, `POST /checkout`, `POST /cancel`, `POST /reactivate`, `POST /webhook`, `GET /payment/success`, `GET /payment/failure` | `summary`, `checkout`, `cancel`, `reactivate` only |
 | `/conversations` | `modules/inbox` | `GET /` (filters: `filter`: `all`, `needs_human`, `escalated`, `mine`; `search`; cursor), `GET/POST /quick-replies`, `PATCH/DELETE /quick-replies/:id`, `GET /:id/messages`, `POST /:id/messages`, `POST /:id/messages/image` (raw image body + `X-Caption`), `POST /:id/messages/:messageId/retry`, `POST /:id/takeover`, `POST /:id/handback`, `POST /:id/read`, `POST /:id/unread` | yes |
-| `/delivery` | `modules/delivery` | `status`, `providers`, `config`, `connect`, `disconnect`, `GET/PUT /wilaya-costs`, `ship-order/:orderId`, `parcels`, `tracking/:number`, `POST /webhook/:provider` | all except `webhook` |
+| `/delivery` | `modules/delivery` | `status`, `providers`, `config`, `connect`, `disconnect`, `GET/PUT /wilaya-costs`, `ship-order/:orderId`, `tracking/:number`, `POST /webhook/:provider` | all except `webhook` |
 | `/dashboard` | `modules/dashboard` | `GET /summary` | yes |
 | `/onboarding` | `modules/onboarding` | `GET /status` (store, WhatsApp, agent and catalog checklist state, `nextStep`, `complete`) | yes |
 
@@ -385,12 +385,12 @@ Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOST
 - `GET /whatsapp/session/qr` returns the current OpenWA QR without recreating the session, `202 {pending:true}` while no QR is ready (including an authenticating scan), or `409` when the session is unavailable. It lets the onboarding page refresh the QR and resume a pending session after a page reload.
 - Onboarding shows the QR with a 20 s countdown, refreshes it before expiry, recreates the session when a code stays stale, and polls status with backoff, a 120 s timeout and cleanup on success/timeout/unmount. The pairing-code tab uses the same polling lifecycle.
 - All merchants use one OpenWA admin key (`OPENWA_API_KEY`).
-- Sessions do not restart by themselves after `openwa` restarts (`AUTO_START_SESSIONS` is off).
+- After `openwa` restarts, it connects every paired session again (`AUTO_START_SESSIONS=true` in `docker-compose.yml`).
 
 ### 5.3 Inbound
 
 `whatsapp.controller.ts::handleWebhook`:
-1. Check the signature (skipped when `NODE_ENV=development`, which is the default).
+1. Check `X-OpenWA-Signature` on the raw body, in dev too. A wrong one gets 401. The secret is set when the session is made, so after a change of `OPENWA_WEBHOOK_SECRET` connect WhatsApp again.
 2. Find the `WhatsAppSession` by `sessionId`. Unknown session: ignore.
 3. Find the sender's phone. If the sender is a WhatsApp LID, try to resolve it to a phone.
 4. Find the conversation for that customer.
@@ -791,7 +791,7 @@ It has silent fallbacks for `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET` and `INTER
 - HTTP routes take the merchant from the login token (`req.merchant.merchantId`).
 - gRPC tools take it from the `Conversation` row.
 - WhatsApp webhooks take it from the `WhatsAppSession` row.
-- Known holes: `delivery.service.ts::createParcel` updates an order by `id` only. `POST /delivery/webhook/:provider` searches across merchants. The two no-login routes accept any `merchantId`.
+- Known holes: `POST /delivery/webhook/:provider` searches across merchants. The two no-login test routes accept any `merchantId` (dev only: 404 when `NODE_ENV` is not `development`).
 
 ### 12.2 Security model today
 
@@ -803,7 +803,6 @@ Good:
 
 Weak (details in the report):
 - Hardcoded encryption key, plain text carrier credentials.
-- Webhook signature bypass in development mode, wrong header name.
 - Public `dev-admin-key` on OpenWA, published database and cache ports.
 - Public `/uploads`. Secrets and phone numbers in logs.
 - No `helmet`, open CORS, no request timeout.

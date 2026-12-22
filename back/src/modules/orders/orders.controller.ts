@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { OrderStatus } from '@prisma/client';
 import { getOrders, getOrderById, bulkUpdateStatus, bulkHoldAgent, bulkUpdateTracking, listOrderIds } from './orders.service';
 import { GetOrdersQuery } from '../../validators/order.validator';
 import { AuthenticatedRequest } from '../../middlwares/auth.middlware';
@@ -55,6 +56,11 @@ export const patchBulkStatus = async (req: AuthenticatedRequest, res: Response) 
 
   if (!Array.isArray(orderIds) || orderIds.length === 0 || !status) {
     res.status(400).json({ error: 'orderIds (array) and status are required' });
+    return;
+  }
+
+  if (!Object.values(OrderStatus).includes(status)) {
+    res.status(400).json({ error: 'Unknown order status' });
     return;
   }
 

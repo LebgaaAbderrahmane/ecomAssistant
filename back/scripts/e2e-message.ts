@@ -35,7 +35,7 @@ async function triggerWebhook(text: string) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'x-hub-signature-256': signature,
+      'x-openwa-signature': `sha256=${signature}`,
     },
     body: payload,
   });
