@@ -9,8 +9,8 @@
 
 | # | Track | Item | Why it matters now |
 |---|---|---|---|
-| 1 | Software | `POST /orders/simulate-order` and `POST /messages/fake-messages` have no auth (`back/src/modules/orders/orders.routes.ts:13`, `fakeMessages/fakeMessage.routes.ts:8`). | Anyone can make any merchant's WhatsApp number message any phone. |
-| 2 | Software | Webhook HMAC is bypassed by default and would not work in production anyway (`whatsapp.controller.ts:57-98`). | Forged inbound messages drive the agent to confirm or cancel orders. |
+| 1 | Software | Fixed: the two test routes answer 404 outside dev. `NODE_ENV` still defaults to `development`, so set it on a server. | |
+| 2 | Software | Fixed: `back` checks the OpenWA signature on the raw body, in dev too. The default secret `whsec_dev` is still public (§2.2, 7). | |
 | 3 | Software | OpenWA admin API on `0.0.0.0:2785` with the public `dev-admin-key`; Postgres, Redis (no password) and Prisma Studio also published (`docker-compose.yml`). | Full WhatsApp session and database exposure on any shared network or VPS. |
 | 4 | Software | Hardcoded `ENCRYPTION_KEY` and plaintext delivery API keys (`back/src/lib/crypto.ts:5`, `delivery.service.ts:19-23`). | Shopify tokens and carrier credentials are effectively plaintext. |
 | 5 | Software | `/uploads` is public and a real customer photo is committed to git. | Customer PII exposure, in prod and in history. |
@@ -108,9 +108,8 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 
 #### B. Backend correctness
 
-- **Copy-paste bug in `orders.controller.ts:71-85` (`getOrderIds`).** After `res.json({ ids })` it calls `ingestOrder(req.body)` on a GET and answers twice. Every `/orders/ids` call runs an unscoped `product.findFirst` and then throws "headers already sent".
-- **Unhandled promise rejections crash the API.** Express 4 does not catch rejected handlers. No try/catch in `listOrders`, `patchBulkStatus` (`status as any`), `createCheckout`, all `agent-config` handlers, delivery `getStatus/getProviders/getConfig/disconnectProvider`, `listProducts`, `storeConnections/index.ts:10`. A bad base64 cursor in `orders.service.ts:23-26` or an invalid status string kills the process (Node 22 exits on unhandled rejection). `prevCursor` derefs `orders[0]` on an empty page (`orders.service.ts:111-113`, same in products/customers/escalations).
-- **The webhook reads media before it answers.** Transcription and caption run inline before the 200, so OpenWA's 10 s webhook timeout can fire and retry (the retry is ignored as a duplicate). The webhook also accepts bodies up to 25 MB, and its signature is not checked in dev.
+- **Bad cursors answer 500, not 400.** An async error no longer stops the API (`lib/asyncHandler.ts`), but the cursor is not checked. `GET /orders` runs `validate(getOrdersSchema)` on the body, not on the query. `prevCursor` derefs `orders[0]` on an empty page (`orders.service.ts:111-113`, same in products/customers/escalations).
+- **The webhook reads media before it answers.** Transcription and caption run inline before the 200, so OpenWA's 10 s webhook timeout can fire and retry (the retry is ignored as a duplicate). The webhook also accepts bodies up to 25 MB.
 - **Inbound duplicates are only partly handled.** Back now saves `data.id` in `Message.whatsappMessageId` (unique) and ignores a webhook whose id is already saved (`205d135`). Still open: it ignores `X-OpenWA-Idempotency-Key`; the check is read, then insert, so two deliveries at the same moment can race; worker concurrency 5 (`relay.worker.ts:11`) has no per-conversation ordering.
 - **Shopify gaps.** `products/delete` is registered on the same URL as create/update (`ShopifyConnection.ts:182`) and `handleProductWebhook` never checks `x-shopify-topic`, so deleted products are upserted. `upsertOrders` writes `commune: null` into a non-null column (`:410`) and creates customers with `phone: ""` (`:398-400`), which collides on `@@unique([merchantId, phone])` on the second such order. `saveStoreConnection` matches by `merchantId` only (`shopify.service.ts:156`), so reconnecting a different shop keeps the old domain. `refreshAccessToken` posts JSON where the exchange uses form encoding (`ShopifyConnection.ts:79-87`).
 - **Prisma schema drift.** `Customer.waJid` and its index (`schema.prisma:129,140`) exist in no migration. It only works because `back/Dockerfile:25` runs `prisma db push` on every boot.
@@ -127,7 +126,7 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 - **Webhook registration** happens once per session at creation (`whatsapp.controller.ts:463-469`, `:698-704`) and is never re-checked. If the `openwa_data` volume is wiped, webhooks vanish silently.
 - **One shared OpenWA ADMIN key** for all merchants (`config/index.ts:20`). No per-merchant scoped key.
 - **QR pairing** (`front/src/pages/onboarding/WhatsAppSetup.tsx`): `POST /whatsapp/session` blocks up to 30 s (`controller:440-457`); the front shows one QR and never refreshes it (`:30-33`), but Baileys rotates the QR about every 20 s. Polling (`:35-46`) never times out and has no `disconnected` branch. A pairing-code endpoint exists (`:666`) with no UI.
-- **Sessions do not auto-start.** OpenWA `AUTO_START_SESSIONS` defaults to false and compose does not set it. After `docker compose restart openwa` every merchant stays disconnected until they click reconnect (`Settings.tsx:945`).
+- **Sessions do not auto-start.** OpenWA `AUTO_START_SESSIONS` defaults to false and compose does not set it. After `docker compose restart openwa` every merchant stays disconnected until they click reconnect (`Settings.tsx:945`). Do not just turn it on: it also starts the sessions that a merchant disconnected on purpose.
 - **Outbound has no retry.** A reply that OpenWA refuses is marked `failed` in the inbox, but nobody sends it again. Only the first message of a website order waits for WhatsApp to come back. Typing delays stack (back `whatsapp.service.ts:144-186` plus OpenWA `SIMULATE_TYPING`).
 - **Lost messages when back is down.** `QUEUE_ENABLED=false` in compose, so OpenWA delivers directly with 3 retries over about 30 s, then drops.
 - **Media files** go to `/app/uploads/media/<conversationId>-<Date.now()>.<ext>` with no cleanup, no size cap in back, no MIME whitelist (unknown → `.bin`).
@@ -164,11 +163,11 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 
 | # | Severity | Where | Problem |
 |---|---|---|---|
-| 1 | Critical | `back/src/modules/orders/orders.routes.ts:13`, `back/src/modules/fakeMessages/fakeMessage.routes.ts:8` | `POST /orders/simulate-order` and `POST /messages/fake-messages` have no `authenticate` and no `NODE_ENV` gate. Both take `merchantId` and `customerPhone` from the body, upsert customers, create orders/messages and enqueue jobs. Anyone can make any merchant's WhatsApp number message any phone (spam → ban), burn LLM quota, and pollute data. |
+| 1 | Fixed | `back/src/middlwares/devOnly.ts` | `simulate-order` and `fake-messages` answer 404 when `NODE_ENV` is not `development`. |
 | 2 | Critical | `back/src/lib/crypto.ts:5`, `back/src/modules/delivery/delivery.service.ts:19-23` | `ENCRYPTION_KEY = "temp_test_key_123"` with static salt `"salt"`, AES-256-CBC without MAC. Shopify tokens are plaintext to anyone with the repo. Delivery `apiId/apiToken` are stored in plaintext. PRD §5 requires encryption at rest. |
-| 3 | Critical | `back/src/modules/whatsapp/whatsapp.controller.ts:57-67,93-98`, `back/src/config/index.ts:16,21` | Webhook HMAC is skipped when `config.isDev`, and `NODE_ENV` defaults to `development`. Even in production it would reject everything: back reads `x-hub-signature-256`, OpenWA sends `X-OpenWA-Signature: sha256=<hex>` (`OpenWA/src/modules/webhook/webhook.service.ts:282,447`); back hashes `JSON.stringify(req.body)` instead of `req.rawBody` (`app.ts:15-17`); `timingSafeEqual` throws on length mismatch → 500. Default secret is `whsec_dev`. Port 3000 is published, CSRF exempts the route (`csrf.ts:11`), no rate limit. A forged `message.received` drives the agent to confirm/cancel orders; a forged `session.status` marks a merchant disconnected. |
+| 3 | Fixed | `whatsapp.controller.ts::isSignedByOpenWA` | `X-OpenWA-Signature` is checked on the raw body, in dev too. Still open: no rate limit, and the default secret is public (see 7). |
 | 4 | Critical | `docker-compose.yml:103-106`, `OpenWA/src/modules/auth/auth.service.ts:26-28` | OpenWA is published on `0.0.0.0:2785` with `ALLOW_DEV_API_KEY=true`, which seeds the public `dev-admin-key` as ADMIN. No `NODE_ENV` in the container, so OpenWA's own production refusal never runs; Swagger at `/api/docs` is on. With that key: send messages as any merchant, read all chats, export the DB and session creds (`infra.controller.ts` export endpoints), add a webhook to any public URL and mirror every message. |
-| 5 | High | `back/src/modules/delivery/delivery.service.ts:76-91` | IDOR: `createParcel` runs `prisma.order.update({ where: { id: input.orderId } })` with no `merchantId`. A merchant can overwrite another tenant's tracking number and provider. (`shipOrder` at `:32-41` scopes correctly.) |
+| 5 | Fixed | `delivery.routes.ts` | `POST /delivery/parcels` was deleted. `ship-order` checks the merchant. |
 | 6 | High | `back/src/modules/delivery/delivery.routes.ts:15`, `providers/YalidineProvider.ts:123`, `NoestProvider.ts:184`, `ProcolisProvider.ts:139`, `MaystroProvider.ts:150-162` | `POST /delivery/webhook/:provider` has no auth; `verifyWebhookSignature` returns `true` for three providers and only checks shape for Maystro. A crafted body with a guessable `platformOrderId` marks any merchant's order DELIVERED/CANCELLED and messages the customer (`delivery.service.ts:104-157`, matched across all merchants). |
 | 7 | High | `back/src/config/index.ts:20,21,25`, `back/src/grpc/tool.server.ts:69-72` | Silent fallbacks to `dev-admin-key`, `whsec_dev`, `dev-internal-key`. `INTERNAL_API_KEY` compared with `!==` (not timing-safe). If unset, both services agree on the public default. |
 | 8 | High | `docker-compose.yml:7-8,19-20,36-37` | Postgres 5432, Redis 6379 (no password) and Prisma Studio 5555 published to the host. On a VPS that is an open Redis and a DB GUI on the internet. |
@@ -196,13 +195,13 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 
 **Quick fixes (under one hour each)**
 
-1. Add `authenticate` and an `if (!config.isDev) return 404` gate to `/orders/simulate-order` and `/messages/fake-messages`.
-2. Fix the OpenWA signature in `whatsapp.controller.ts`: read `x-openwa-signature`, strip `sha256=`, hash `req.rawBody`, guard `timingSafeEqual` against length mismatch, remove the `isDev` bypass (or gate it on an explicit `ALLOW_UNSIGNED_WEBHOOKS`).
-3. `docker-compose.yml`: drop `ALLOW_DEV_API_KEY`, set `API_MASTER_KEY=${OPENWA_API_KEY}`, `NODE_ENV=production`, `ENABLE_SWAGGER=false`, `AUTO_START_SESSIONS=true` on `openwa`; remove or bind to `127.0.0.1:` the `2785`, `5432`, `6379`, `5555` mappings; add `--requirepass` to Redis.
+1. Done: the two test routes are dev only.
+2. Done: the OpenWA signature is checked on the raw body.
+3. `docker-compose.yml`: drop `ALLOW_DEV_API_KEY`, set `API_MASTER_KEY=${OPENWA_API_KEY}`, `NODE_ENV=production`, `ENABLE_SWAGGER=false` on `openwa`; remove or bind to `127.0.0.1:` the `2785`, `5432`, `6379`, `5555` mappings; add `--requirepass` to Redis.
 4. Make `INTERNAL_API_KEY`, `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET` required in `config/index.ts` and use `crypto.timingSafeEqual` in `tool.server.ts`.
 5. Move `ENCRYPTION_KEY` to env, switch to AES-GCM with a random IV, and encrypt delivery credentials with it.
-6. Scope `createParcel`'s `order.update` by `merchantId` and validate its body with zod.
-7. Remove the `getOrderIds` tail (`orders.controller.ts:77-84`).
+6. Done: `POST /delivery/parcels` was deleted.
+7. Done: the `getOrderIds` tail is gone.
 8. Add `helmet`, `app.disable('x-powered-by')`, `cors({ origin: config.frontendUrl, credentials: true })`, `app.set('trust proxy', 1)`.
 9. Dedupe inbound: the id is saved and a known id is ignored (`205d135`). Still to do: on Prisma `P2002` return 200 and skip. Early-return on `data.isGroup` / `data.fromMe`.
 10. Put `/uploads` behind `authenticate` (or a merchant-scoped route). `git rm --cached` the tracked `_tmp.html`, PDF and `uploads/media/*.jpg`.

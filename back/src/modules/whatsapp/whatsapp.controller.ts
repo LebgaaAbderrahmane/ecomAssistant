@@ -54,16 +54,15 @@ function mapWaType(type: string): string {
 
 const WEBHOOK_EVENTS = ["message.received", "message.sent", "session.status"];
 
-function verifyHmac(payload: string, signatureHeader: string): boolean {
-  if (!config.openwaWebhookSecret) return false;
-  const computed = crypto
-    .createHmac("sha256", config.openwaWebhookSecret)
-    .update(payload)
-    .digest("hex");
-  return crypto.timingSafeEqual(
-    Buffer.from(computed),
-    Buffer.from(signatureHeader),
+/** OpenWA signs the exact bytes it sends, so the check needs the raw body. */
+function isSignedByOpenWA(req: Request): boolean {
+  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+  if (!rawBody) return false;
+  const expected = Buffer.from(
+    `sha256=${crypto.createHmac("sha256", config.openwaWebhookSecret).update(rawBody).digest("hex")}`,
   );
+  const received = Buffer.from(req.get("x-openwa-signature") ?? "");
+  return received.length === expected.length && crypto.timingSafeEqual(received, expected);
 }
 
 function extractPhone(from: string): string {
@@ -104,11 +103,9 @@ export async function handleWebhook(
   next: NextFunction,
 ) {
   try {
-    if (!config.isDev) {
-      const signature = req.headers["x-hub-signature-256"] as string;
-      if (!signature || !verifyHmac(JSON.stringify(req.body), signature)) {
-        return res.status(401).json({ message: "Invalid webhook signature" });
-      }
+    if (!isSignedByOpenWA(req)) {
+      console.warn("[WhatsApp] Webhook refused: wrong signature. If OPENWA_WEBHOOK_SECRET changed, delete the session and pair WhatsApp again.");
+      return res.status(401).json({ message: "Invalid webhook signature" });
     }
 
     const { event, sessionId, data } = req.body as {

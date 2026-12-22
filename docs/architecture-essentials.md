@@ -134,7 +134,7 @@ Outside Docker, use `127.0.0.1` and not the names `postgres`, `redis`, `back`. O
    `ToolService` reads `merchantId` and `customerId` from the `Conversation` row.
    It never trusts the ids the agent sends. This keeps merchants apart.
 2. **Every database query is scoped by `merchantId`.**
-   If you load or change a row by an `id` that came from a request and you do not also check `merchantId`, you have a bug. (`delivery.service.ts::createParcel` has this bug today.)
+   If you load or change a row by an `id` that came from a request and you do not also check `merchantId`, you have a bug.
 3. **The agent owns the conversation, `back` owns the data.**
    The agent's code decides the next step of the chat (`turn/core/transition.py`), and the LLM never picks a tool.
    `back` checks and writes the data. Rules about prices, stock, delivery cost and what an order may change go in `back`.
@@ -150,8 +150,7 @@ Outside Docker, use `127.0.0.1` and not the names `postgres`, `redis`, `back`. O
 ## 8. Known dangers today
 
 These are real. Read [PROJECT_REPORT.md](PROJECT_REPORT.md) before you deploy anything.
-- Two routes have no login: `/orders/simulate-order` and `/messages/fake-messages`.
-- The WhatsApp webhook signature check is off in development mode.
+- Two test routes have no login: `/orders/simulate-order` and `/messages/fake-messages`. They answer 404 when `NODE_ENV` is not `development`, but `development` is the default.
 - Compose publishes Postgres, Redis, Prisma Studio and the OpenWA admin API to the host.
 - `back` runs `prisma db push` at every start. It drops any table in the `public` schema that is not in the Prisma schema. Keep other tables in their own schema. The agent keeps its tables (`sessions`, `turn_results`) in the schema `agent`.
 
