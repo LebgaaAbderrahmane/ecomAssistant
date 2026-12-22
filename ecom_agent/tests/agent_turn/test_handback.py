@@ -249,4 +249,4 @@ def test_a_paid_order_keeps_the_unread_message(make_deps, shop, store):
     run_turn(replace(handback(), trigger=Trigger.ORDER_CONFIRMED), make_deps(down(), phrases("...")))
 
     assert (store.load("c1").state, store.load("c1").order.id) == (State.ORDERED, "o1")
-    assert run_turn(failed, make_deps(understands(search="Nike"), phrases("3andna Nike."))).reply == "3andna Nike."
+    assert run_turn(failed, make_deps(understands(search="Nike"), phrases("3andna Nike b 12000 DA."))).reply == "3andna Nike b 12000 DA."

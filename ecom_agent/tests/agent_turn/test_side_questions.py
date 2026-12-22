@@ -550,11 +550,11 @@ def test_a_change_to_a_confirmed_website_order_shows_the_real_cart(make_deps, sh
 
 def test_a_details_question_sends_the_description_and_the_photo(make_deps, shop):
     shop.products[0].update(description="Semelle air, cuir", imageUrl="https://x/nike.png")
-    llm2 = phrases("Nike Air Max, cuir.")
+    llm2 = phrases("Nike Air Max, cuir, 12000 DA.")
 
     out = run_turn(customer_says("a3tini details ta3 Nike"), make_deps(understands(search="Nike", question="details"), llm2))
 
-    assert (out.reply, out.image_url) == ("Nike Air Max, cuir.", "https://x/nike.png")
+    assert (out.reply, out.image_url) == ("Nike Air Max, cuir, 12000 DA.", "https://x/nike.png")
     assert "Semelle air, cuir" in llm2.prompts[0]
 
 
@@ -564,6 +564,34 @@ def test_a_price_question_sends_no_photo(make_deps, shop):
     out = run_turn(customer_says("bch7al Nike?"), make_deps(understands(search="Nike", question="price"), phrases("...")))
 
     assert out.image_url is None
+
+
+def test_product_and_delivery_question_in_same_message_answer_both(make_deps, shop):
+    llm2 = phrases("Nike Air Max b 12000 DA. Livraison l Oran b 600 DA.")
+    out = run_turn(
+        customer_says("Nike w chhal livraison l Oran?"),
+        make_deps(understands(search="Nike", question="delivery", delivery_question_place="Oran"), llm2),
+    )
+
+    assert [c["name"] for c in shop.calls] == ["searchProducts", "calculateShipping"]
+    assert '"kind":"product_list"' in llm2.prompts[0]
+    assert '"kind":"delivery_cost"' in llm2.prompts[0]
+    assert out.reply == "Nike Air Max b 12000 DA. Livraison l Oran b 600 DA."
+
+
+def test_add_product_and_delivery_question_in_same_message_answer_both(make_deps, shop):
+    llm2 = phrases("...")
+    run_turn(
+        customer_says("nheb Nike w chhal livraison l Oran?"),
+        make_deps(
+            understands(cart_ops=[op("add", "Nike", 1)], question="delivery", delivery_question_place="Oran"),
+            llm2,
+        ),
+    )
+
+    assert [c["name"] for c in shop.calls] == ["searchProducts", "calculateShipping"]
+    assert '"kind":"delivery_cost"' in llm2.prompts[0]
+    assert '"kind":"ask_wilaya"' in llm2.prompts[0]
 
 
 def test_a_sold_out_product_is_refused_before_the_order(make_deps, shop, store):

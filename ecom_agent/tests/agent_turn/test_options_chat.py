@@ -568,3 +568,11 @@ def test_yes_with_a_delivery_question_on_a_sold_out_option_says_it_once(make_dep
     assert "created" not in shop.done
     facts = sent.split("Facts:")[1]
     assert '"XL"' not in facts.replace('"wanted":"XL"', "")
+
+
+def test_stock_question_with_varying_option_prices_does_not_repeat_option_list(make_deps, shop):
+    _, _, sent = say(make_deps, "kayen Veste Zara f XL?", search="Zara", question="stock")
+
+    assert '"kind":"product_list"' in sent
+    assert '"option_prices":[' in sent
+    assert '"available_options":[]' in sent

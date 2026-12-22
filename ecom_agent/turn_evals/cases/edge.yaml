@@ -72,6 +72,13 @@ cases:
   metadata: {lang: derdja_latin}
 
 # Mixed messages
+- name: mixed_product_and_delivery_question
+  inputs:
+    steps: ["Nike w chhal livraison l Oran?"]
+  expected_output:
+    reply: gives both the Nike Air Max price (12000 DA) and the delivery cost to Oran (600 DA)
+  metadata: {lang: derdja_latin}
+
 - name: mixed_summary_yes_and_question
   inputs:
     steps: ["nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "ih s7i7, w chhal tdir livraison l Oran?"]

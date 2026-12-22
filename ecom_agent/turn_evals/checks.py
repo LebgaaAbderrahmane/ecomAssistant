@@ -1,6 +1,9 @@
 """Code checks on what back wrote, and the decision model judge for the reply text only."""
 from collections import Counter
 from dataclasses import dataclass
+from difflib import SequenceMatcher
+import re
+import unicodedata
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
@@ -45,6 +48,10 @@ class _Judged(BaseModel):
         "Does the agent answer what the customer asked? A \"one moment\" reply to a question does not answer it."
     ))
     does_expected: float = Field(ge=0, le=1, description="Do the agent replies do what the expected behavior says?")
+    sounds_human: float = Field(ge=0, le=1, description=(
+        "Do the agent replies sound like a real person from the shop on WhatsApp (varied openings, natural wording, "
+        "never robotic, never repeating the same sentence or telling which word to answer)?"
+    ))
 
 
 _judge = Agent(output_type=_Judged, instructions=JUDGE_FACTS)
@@ -112,8 +119,44 @@ class TurnChecks(Evaluator[Chat, ChatResult, dict]):
         return checks
 
 
+_NON_WORD_RE = re.compile(r"[^\w\s]+", re.UNICODE)
+_NUM_RE = re.compile(r"\d+")
+
+
+def _norm_reply(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    stripped = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return " ".join(_NON_WORD_RE.sub(" ", stripped.casefold()).split())
+
+
+@dataclass
+class NoRepeatedReplies(Evaluator[Chat, ChatResult, dict]):
+    """Fails when two agent replies in the same chat are the same or almost the same."""
+
+    def evaluate(self, ctx: EvaluatorContext[Chat, ChatResult, dict]) -> EvaluationReason:
+        texts = [t.agent.strip() for t in ctx.output.turns if t.agent and t.agent.strip()]
+        for i, first in enumerate(texts):
+            na = _norm_reply(first)
+            if not na:
+                continue
+            nums_a = _NUM_RE.findall(na)
+            for second in texts[i + 1:]:
+                nb = _norm_reply(second)
+                if not nb:
+                    continue
+                if na == nb:
+                    return EvaluationReason(False, f"repeated reply: {first!r}")
+                if (
+                    min(len(na), len(nb)) >= 15
+                    and nums_a == _NUM_RE.findall(nb)
+                    and SequenceMatcher(None, na, nb).ratio() >= 0.85
+                ):
+                    return EvaluationReason(False, f"near-duplicate replies: {first!r} / {second!r}")
+        return EvaluationReason(True, None)
+
+
 def evaluators(judge: Model | None) -> list[Evaluator]:
-    found: list[Evaluator] = [OrderResults(), TurnChecks()]
+    found: list[Evaluator] = [OrderResults(), TurnChecks(), NoRepeatedReplies()]
     if judge is not None:
         found.append(DecisionJudge(model=judge))
     return found

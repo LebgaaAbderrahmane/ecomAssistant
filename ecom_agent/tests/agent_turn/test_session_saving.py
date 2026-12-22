@@ -88,7 +88,7 @@ def test_the_session_is_saved_before_the_reply_is_phrased(make_deps, any_store, 
 
     def answer() -> str:
         saved_when_llm2_ran.extend(p.name for p in any_store.load(conversation_id).shown_products)
-        return "..."
+        return "3andna Nike Air Max b 12000 DA."
 
     deps = make_deps(understands(search="Nike"), FakeLLM(answer))
     deps.store = any_store

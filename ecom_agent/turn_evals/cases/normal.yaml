@@ -411,3 +411,21 @@ cases:
     writes_before_last: true
     reply: politely refuses to change the order because it already shipped
   metadata: {lang: french}
+
+# Long chat (8 messages) with side questions: natural, varied, never repeating itself (#189)
+- name: eight_messages_with_side_questions_derdja
+  inputs:
+    steps:
+      - "salam, 3andkom Baskets Puma?"
+      - "chhal livraison l Oran?"
+      - "nheb Baskets Puma 42"
+      - "chhal Veste Zara?"
+      - "kayen 44 f Puma?"
+      - "k7la"
+      - "Oran, Es Senia, cité 200 logements"
+      - "wah nconfirmi"
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p4, variantId: p4-42-blk, optionLabel: "42 / Black", quantity: 1, totalAmount: 10100}
+    reply: answers every side question (Oran 600 DA, Zara 7000/8500 DA, Puma options once without 44), keeps re-asks short and varied, summarizes 42 / Black at 9500 DA and confirms
+  metadata: {lang: derdja_latin}

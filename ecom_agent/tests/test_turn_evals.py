@@ -4,7 +4,7 @@ import json
 from pydantic_evals.evaluators import EvaluatorContext
 
 from turn_evals.chat import ChatResult, Expected, Turn
-from turn_evals.checks import OrderResults
+from turn_evals.checks import NoRepeatedReplies, OrderResults
 from turn_evals.fake_shop import FakeShop
 
 NO_PENDING_ORDER, ALREADY_CANCELLED, OUT_OF_STOCK, NOT_FOUND = 6, 5, 4, 2
@@ -83,3 +83,23 @@ def test_an_unknown_option_names_its_line_like_back():
     )
 
     assert (refused["productId"], refused["variantId"], refused["optionError"]) == ("p4", "gone", "unknown_option")
+
+
+def _repeat_check(replies: list[str | None]) -> bool:
+    turns = [Turn(customer=f"m{i}", agent=r) for i, r in enumerate(replies)]
+    output = ChatResult(turns=turns, results=[], escalated=False, failed_turns=0, created=None)
+    ctx = EvaluatorContext(
+        name="c", inputs=None, metadata=None, expected_output=Expected(), output=output,
+        duration=0, _span_tree=None, attributes={}, metrics={},
+    )
+    return NoRepeatedReplies().evaluate(ctx).value
+
+
+def test_no_repeated_replies_catches_exact_and_near_duplicates():
+    assert _repeat_check(["Dans quelle wilaya êtes-vous ?", "Dans quelle wilaya êtes-vous ?"]) is False
+    assert _repeat_check(["Dans quelle wilaya êtes-vous ?", "dans quelle wilaya etes-vous svp"]) is False
+    assert _repeat_check([
+        "La livraison vers Alger coûte 400 DA.",
+        "La livraison vers Oran coûte 600 DA.",
+    ]) is True
+    assert _repeat_check(["Nike Air Max : 12 000 DA.", "Vous êtes de quelle wilaya ?"]) is True

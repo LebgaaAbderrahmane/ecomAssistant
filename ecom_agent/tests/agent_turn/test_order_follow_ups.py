@@ -344,14 +344,14 @@ def test_a_lost_modify_order_answer_retries_safely_and_applies_once(make_deps, s
         return answer
 
     msg = customer_says("wah", message_id="yes-retry")
-    deps = make_deps(understands(answer="yes"), phrases("..."))
+    deps = make_deps(understands(answer="yes"), phrases("Bedelna: 3 x Nike, total 36600 DA."))
     deps.tools = BackTools(call_tool=lost_once, get_context=shop.fake_get_context)
 
     goes_unanswered(msg, deps)
 
     # Retry sends the exact same full list; back sees it already matches and applies it once.
     out = run_turn(msg, deps)
-    assert out.reply == "..."
+    assert out.reply == "Bedelna: 3 x Nike, total 36600 DA."
     assert store.load("c1").order.cart[0].quantity == 3
     assert shop.orders[shop.current_order_id]["items"][0]["quantity"] == 3
 

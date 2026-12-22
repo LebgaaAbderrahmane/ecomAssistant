@@ -122,7 +122,7 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
         conversation_id=turn.conversation_id, merchant_id=turn.merchant_id, customer_id=turn.customer_id,
     ):
         try:
-            first = _first_event(turn, before, deps, budget)
+            first, recent = _first_event(turn, before, deps, budget)
         except Exception:
             # Every model failed, or the budget ran out. Provider errors have many types.
             logger.warning("LLM 1 failed for conversation=%s", turn.conversation_id, exc_info=True)
@@ -147,10 +147,16 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
         return TurnResult(escalate=False)
     model = budgeted(deps.phrase_models or default_models(), budget)
     photo = next((r.image_url for r in replies if isinstance(r, ProductDetails)), "")
-    return TurnResult(escalate=False, text=phrase(replies, language, turn.shop, model), image_url=photo)
+    customer_text = "\n".join(m.text for m in _unread(turn, before)) if turn.trigger == Trigger.CUSTOMER_MESSAGE else ""
+    shop_messages = [m.text for m in recent if m.sender != "customer"][-4:]
+    return TurnResult(
+        escalate=False,
+        text=phrase(replies, language, turn.shop, model, customer_message=customer_text, shop_messages=shop_messages),
+        image_url=photo,
+    )
 
 
-def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: TurnBudget) -> Event:
+def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: TurnBudget) -> tuple[Event, list[ChatLine]]:
     match turn.trigger:
         case Trigger.CUSTOMER_MESSAGE:
             unread = _unread(turn, session)
@@ -158,19 +164,19 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
             # The Quick check knows one short answer only, not several messages.
             quick = _quick_understood(turn, session, deps, budget) if len(unread) == 1 else None
             if quick:
-                return quick
+                return quick, []
             recent = _recent_messages(turn, deps, budget)
             heard = understand(text, session, recent, budgeted(deps.understand_models or default_models(), budget))
             if all(m.text.startswith(PHOTO_MARK) for m in unread):
                 # Only photos: the customer wrote nothing, so a receipt can never confirm or cancel an order.
                 heard = heard.model_copy(update={"answer": None, "cancel": False, "angry": False, "wants_human": False})
-            return fix_option_answer(ignore_street_numbers(heard, text), session, text)
+            return fix_option_answer(ignore_street_numbers(heard, text), session, text), recent
         case Trigger.ORDER_CREATED:
-            return OrderCreated()
+            return OrderCreated(), []
         case Trigger.HANDBACK | Trigger.ORDER_CONFIRMED:
-            return HandbackReceived()
+            return HandbackReceived(), []
         case Trigger.FOLLOW_UP:
-            return FollowUpDue()
+            return FollowUpDue(), []
         case _:
             assert_never(turn.trigger)
 

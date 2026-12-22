@@ -1,11 +1,31 @@
+from collections.abc import Sequence
+from decimal import Decimal
 import logging
+import re
+import unicodedata
 
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
 from turn.ai.prompts.phrase import PHRASE, phrase_prompt
 from turn.ai.prompts.templates import template_text
-from turn.core.reply import Reply
+from turn.core.reply import (
+    AskWhich,
+    CartChanged,
+    CartFull,
+    ConfirmChange,
+    DeliveryCost,
+    OneMoment,
+    OnlyKept,
+    OrderChanged,
+    OrderStatusInfo,
+    PriceChanged,
+    ProductDetails,
+    ProductList,
+    QuantityTooHigh,
+    Reply,
+    Summary,
+)
 from turn.core.shop_settings import ShopSettings
 from turn.core.understood import Language
 
@@ -13,11 +33,232 @@ logger = logging.getLogger(__name__)
 
 _agent = Agent(output_type=str, instructions=PHRASE)
 
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
+_NUMBER_RE = re.compile(r"\d{1,3}(?:[ \u00a0\u202f.,]\d{3})+(?!\d)(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?")
+_CURRENCY_WORD = r"(?:da|dzd|dz|dinars?|د\.?\s*ج|دينار)"
+_CURRENCY_NUM_RE = re.compile(
+    rf"({_NUMBER_RE.pattern})\s*{_CURRENCY_WORD}\b",
+    re.IGNORECASE,
+)
+_TWO_WORDS_RE = re.compile(r"\b(?:zouj|zoj|deux|زوج|اثنان|اثنين|اثنتين)\b", re.IGNORECASE)
+_NON_WORD_RE = re.compile(r"[^\w\s]+", re.UNICODE)
 
-def phrase(replies: list[Reply], language: Language, shop: ShopSettings, model: Model) -> str:
+
+def _norm_text(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text.translate(_DIGITS))
+    stripped = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return " ".join(_NON_WORD_RE.sub(" ", stripped.casefold()).split())
+
+
+def _parse_number(raw: str) -> Decimal | None:
+    cleaned = raw.replace(" ", "").replace("\u00a0", "").replace("\u202f", "")
+    # 12.000,50 or 12,000.50: last separator with 1-2 digits after it is decimal.
+    last_sep = max(cleaned.rfind("."), cleaned.rfind(","))
+    if last_sep != -1:
+        after = len(cleaned) - last_sep - 1
+        if after in (1, 2):
+            int_part = cleaned[:last_sep].replace(".", "").replace(",", "")
+            frac_part = cleaned[last_sep + 1:]
+            cleaned = f"{int_part}.{frac_part}"
+        else:
+            cleaned = cleaned.replace(".", "").replace(",", "")
     try:
-        text = _agent.run_sync(phrase_prompt(replies, language, shop), model=model).output.strip()
+        return Decimal(cleaned)
     except Exception:
-        logger.warning("phrase LLM failed; sending the template reply", exc_info=True)
+        return None
+
+
+def _extract_numbers(text: str) -> set[Decimal]:
+    normalized = text.translate(_DIGITS)
+    found: set[Decimal] = set()
+    for match in _NUMBER_RE.finditer(normalized):
+        val = _parse_number(match.group(0))
+        if val is not None:
+            found.add(val)
+    return found
+
+
+def _extract_currency_numbers(text: str) -> set[Decimal]:
+    normalized = text.translate(_DIGITS)
+    found: set[Decimal] = set()
+    for match in _CURRENCY_NUM_RE.finditer(normalized):
+        val = _parse_number(match.group(1))
+        if val is not None:
+            found.add(val)
+    return found
+
+
+def _fmt_num(val: Decimal) -> str:
+    return str(int(val)) if val == val.to_integral_value() else f"{val:.2f}"
+
+
+def _required_and_allowed(replies: list[Reply]) -> tuple[list[Decimal], set[Decimal], list[int]]:
+    required_prices: list[Decimal] = []
+    allowed_prices: set[Decimal] = set()
+    required_qtys: list[int] = []
+    delivery_costs: list[Decimal] = []
+
+    def allow(*vals: Decimal | None) -> None:
+        for v in vals:
+            if v is not None:
+                allowed_prices.add(v.normalize() if v == v.to_integral_value() else v)
+
+    for r in replies:
+        match r:
+            case ProductList(products=products, price_from=pf, option_prices=op_prices):
+                for p in products:
+                    allow(p.price)
+                for v in pf.values():
+                    allow(v)
+                for op in op_prices:
+                    allow(op.price)
+                if op_prices:
+                    required_prices.extend(op.price for op in op_prices)
+                else:
+                    for p in products:
+                        required_prices.append(pf[p.id] if p.id in pf else p.price)
+            case ProductDetails(product=product, description=desc, option_prices=op_prices):
+                allow(product.price)
+                for op in op_prices:
+                    allow(op.price)
+                if desc:
+                    allowed_prices.update(_extract_numbers(desc))
+                if op_prices:
+                    required_prices.extend(op.price for op in op_prices)
+                else:
+                    required_prices.append(product.price)
+            case AskWhich(products=products, price_from=pf):
+                for p in products:
+                    allow(p.price, pf.get(p.id))
+                    required_prices.append(pf[p.id] if p.id in pf else p.price)
+            case DeliveryCost(cost=cost):
+                allow(cost)
+                delivery_costs.append(cost)
+                required_prices.append(cost)
+            case PriceChanged(lines=lines):
+                for line in lines:
+                    allow(line.price)
+                    required_prices.append(line.price)
+            case Summary(cart=items, items_total=total):
+                allow(total)
+                required_prices.append(total)
+                for item in items:
+                    unit = item.unit_price()
+                    allow(unit, unit * item.quantity, item.product.price)
+                    if item.quantity >= 2:
+                        required_qtys.append(item.quantity)
+            case ConfirmChange(cart=items, old_total=old_total, new_total=new_total):
+                allow(old_total, new_total)
+                required_prices.append(new_total)
+                for item in items:
+                    unit = item.unit_price()
+                    allow(unit, unit * item.quantity, item.product.price)
+                    if item.quantity >= 2:
+                        required_qtys.append(item.quantity)
+            case OrderChanged(cart=items, total_amount=total):
+                allow(total)
+                if total is not None:
+                    required_prices.append(total)
+                for item in items:
+                    unit = item.unit_price()
+                    allow(unit, unit * item.quantity, item.product.price)
+                    if item.quantity >= 2:
+                        required_qtys.append(item.quantity)
+            case CartChanged(cart=items):
+                items_sum = Decimal(0)
+                for item in items:
+                    unit = item.unit_price()
+                    line_total = unit * item.quantity
+                    items_sum += line_total
+                    allow(unit, line_total, item.product.price)
+                    if item.quantity >= 2:
+                        required_qtys.append(item.quantity)
+                allow(items_sum)
+            case OnlyKept(quantity=qty):
+                if qty >= 1:
+                    required_qtys.append(qty)
+            case CartFull(max_items=limit):
+                required_qtys.append(limit)
+            case QuantityTooHigh(max_quantity=limit):
+                required_qtys.append(limit)
+            case OrderStatusInfo(quantity=qty):
+                if qty >= 2:
+                    required_qtys.append(qty)
+            case _:
+                pass
+
+    # If a reply includes delivery cost alongside order prices, allow their sum too.
+    if delivery_costs:
+        base_prices = list(allowed_prices)
+        for cost in delivery_costs:
+            for base in base_prices:
+                allow(base + cost)
+
+    return required_prices, allowed_prices, required_qtys
+
+
+def check_reply(text: str, replies: list[Reply], shop_messages: Sequence[str] = ()) -> str | None:
+    """Returns a short reason when text misses a required fact, states a wrong price, or repeats a shop message."""
+    if not text.strip():
+        return "reply is empty"
+    norm = _norm_text(text)
+    if norm and any(norm == _norm_text(prev) for prev in shop_messages[-4:] if prev.strip()):
+        return "it matches one of the shop's recent messages word for word; rephrase it differently"
+
+    found = _extract_numbers(text)
+    required_prices, allowed_prices, required_qtys = _required_and_allowed(replies)
+
+    missing_prices = [_fmt_num(p) for p in dict.fromkeys(required_prices) if p not in found]
+    if missing_prices:
+        return f"include the exact price/total: {', '.join(missing_prices)}"
+
+    wrong_prices = [
+        _fmt_num(p) for p in sorted(_extract_currency_numbers(text))
+        if p not in allowed_prices
+    ]
+    if wrong_prices:
+        return f"wrong price stated ({', '.join(wrong_prices)}); use only the prices from Facts"
+
+    has_two_word = bool(_TWO_WORDS_RE.search(text))
+    missing_qtys = [
+        str(q) for q in dict.fromkeys(required_qtys)
+        if Decimal(q) not in found and not (q == 2 and has_two_word)
+    ]
+    if missing_qtys:
+        return f"include the exact quantity/number: {', '.join(missing_qtys)}"
+
+    return None
+
+
+def phrase(
+    replies: list[Reply],
+    language: Language,
+    shop: ShopSettings,
+    model: Model,
+    *,
+    customer_message: str = "",
+    shop_messages: Sequence[str] = (),
+) -> str:
+    if replies and all(isinstance(r, OneMoment) for r in replies):
         return template_text(replies, language)
-    return text or template_text(replies, language)
+    retry_note = ""
+    for attempt in range(2):
+        prompt = phrase_prompt(
+            replies,
+            language,
+            shop,
+            customer_message=customer_message,
+            shop_messages=shop_messages,
+            retry_note=retry_note,
+        )
+        try:
+            text = _agent.run_sync(prompt, model=model).output.strip()
+        except Exception:
+            logger.warning("phrase LLM failed; sending the template reply", exc_info=True)
+            return template_text(replies, language)
+        problem = check_reply(text, replies, shop_messages)
+        if problem is None:
+            return text
+        logger.warning("phrase check failed (attempt %s): %s", attempt + 1, problem)
+        retry_note = problem
+    return template_text(replies, language)

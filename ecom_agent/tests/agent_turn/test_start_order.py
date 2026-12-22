@@ -46,12 +46,12 @@ def test_llm1_sees_the_cart(make_deps):
 
 
 def test_an_unclear_pick_asks_which_one(make_deps, store):
-    llm2 = phrases("Wach men wa7ed?")
+    llm2 = phrases("Wach men wa7ed? Nike Air Max 12000 DA")
     run_turn(customer_says("3andkom Nike?"), make_deps(understands(search="Nike"), phrases("...")))
 
     out = run_turn(customer_says("nheb lkhamsa"), make_deps(understands(cart_ops=[add(position=5)]), llm2))
 
-    assert out.reply == "Wach men wa7ed?"
+    assert out.reply == "Wach men wa7ed? Nike Air Max 12000 DA"
     assert "ask_which" in llm2.prompts[0]
     assert store.load("c1").draft is None
 

@@ -518,22 +518,24 @@ def _found_answer(session: Session, found: SearchResult) -> Say:
         if len(exact) == 1:
             session.shown_products = exact
             product = exact[0]
+            op_prices = options.option_prices(product)
             return Say(reply=ProductDetails(
                 product=product,
                 description=product.description,
                 has_photo=bool(product.image_url),
                 image_url=product.image_url,
-                option_prices=options.option_prices(product),
-                available_options=options.group_in_stock(product.options),
+                option_prices=op_prices,
+                available_options=[] if op_prices else options.group_in_stock(product.options),
             ))
     if len(found.products) == 1 and found.request.query:
         product = found.products[0]
+        op_prices = options.option_prices(product)
         return Say(reply=ProductList(
             query=found.request.query,
             products=found.products,
             more=found.more,
-            option_prices=options.option_prices(product),
-            available_options=options.group_in_stock(product.options) if found.request.stock else [],
+            option_prices=op_prices,
+            available_options=options.group_in_stock(product.options) if found.request.stock and not op_prices else [],
         ))
     return Say(reply=ProductList(
         query=found.request.query,
@@ -584,10 +586,21 @@ def _keeps_question(msg: Understood) -> bool:
     return _asked(msg) and msg.answer is None and not msg.cart_ops and not msg.cancel
 
 
+def _is_ordered_product(session: Session, query: str) -> bool:
+    items = session.order.cart if session.order else []
+    return bool(items and cart.match_name(query, [i.product for i in items]))
+
+
 def _asked_effects(session: Session, msg: Understood) -> list[Effect]:
-    # LLM 1 often names the ordered product too: the question still is about the delivery or the order.
-    if msg.search and msg.question not in ("delivery", "order_status"):
-        return [SearchProducts(query=msg.search, details=msg.question == "details", stock=msg.question == "stock")]
+    # LLM 1 often names the ordered product too: then the question is still only about delivery or the order.
+    if msg.search and msg.question != "order_status":
+        if msg.question != "delivery":
+            return [SearchProducts(query=msg.search, details=msg.question == "details", stock=msg.question == "stock")]
+        if not _is_ordered_product(session, msg.search):
+            return [
+                SearchProducts(query=msg.search),
+                *_asked_effects(session, msg.model_copy(update={"search": None})),
+            ]
     match msg.question:
         case "delivery":
             # Not the customer's address: never saved.
@@ -688,6 +701,8 @@ def _message(session: Session, msg: Understood) -> list[Effect]:
     ops, effects = _run_cart_ops(session, question, msg)
     if not any(isinstance(e, ToolCall) for e in effects):
         effects += _asked_effects(session, msg)
+    elif msg.question == "delivery":
+        effects += _asked_effects(session, msg.model_copy(update={"search": None}))
     if (
         isinstance(question, ConfirmSummary) and msg.answer == "yes" and effects and not ops
         and all(isinstance(e, READ_EFFECTS) for e in effects)

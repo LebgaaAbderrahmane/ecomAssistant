@@ -133,10 +133,22 @@ def test_the_address_texts_name_every_piece(language):
     assert "Oran" in template_reply(ONE_OF_EACH[AskCommune], language)
 
 
-def test_llm2_gets_the_template_text_as_its_draft():
+def test_llm2_gets_goals_and_facts_without_a_template_draft():
     replies = [ONE_OF_EACH[Summary]]
     prompt = phrase_prompt(replies, "french", ShopSettings())
-    assert template_text(replies, "french") in prompt and '"kind":"summary"' in prompt
+    assert template_text(replies, "french") not in prompt
+    assert "Draft:" not in prompt
+    assert "What to say:" in prompt
+    assert '"kind":"summary"' in prompt
+
+
+@pytest.mark.parametrize("language", ["derdja_latin", "derdja_arabic"])
+def test_no_derdja_template_uses_moroccan_words(language):
+    banned = ("ghadi", "dyal", "dyalek", "bghit", "daba", "wakha", "غادي", "ديال", "بغيت", "دابا", "واخا")
+    texts = [template_reply(r, language) for r in ONE_OF_EACH.values()] + [human_will_reply(language)]
+    for text in texts:
+        low = text.casefold()
+        assert not any(w in low for w in banned), f"Moroccan word found in {language}: {text}"
 
 
 @pytest.mark.parametrize("language", get_args(Language))

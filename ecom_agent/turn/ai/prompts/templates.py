@@ -180,8 +180,8 @@ _TRACKING: dict[Language, str] = {
     "arabic": " رقم التتبع: {number}",
 }
 _HUMAN_WILL_REPLY: dict[Language, str] = {
-    "derdja_latin": "Wahed men l'boutique ghadi yjawbek dorka.",
-    "derdja_arabic": "واحد من البوتيك غادي يجاوبك دركا.",
+    "derdja_latin": "Wahed men l'boutique rah yjawbek dorka.",
+    "derdja_arabic": "واحد من البوتيك راه يجاوبك دركا.",
     "french": "Une personne de la boutique va vous répondre bientôt.",
     "arabic": "سيرد عليك أحد موظفي المتجر قريبًا.",
 }
