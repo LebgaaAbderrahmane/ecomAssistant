@@ -54,7 +54,7 @@ currently emits it (liveness, not readiness).
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `tool_name` | string | One of the 11 contract tools (below). |
+| `tool_name` | string | One of the 12 contract tools (below). |
 | `entities_json` | string | JSON object of agent-supplied arguments. |
 | `identity` | Identity | `conversation_id` (required), `merchant_id`, `customer_id`. |
 | `idempotency_key` | string | Same value on every try of the same order. The agent sends the Draft id with `createOrder` only, because a Draft spans many messages (ADR 0007). Empty means the caller has none. Only `createOrder` reads it: it makes one order per key and returns the first order on a repeat. |
@@ -102,10 +102,10 @@ of the `error` text. The agent (`turn/infra/back.py`) maps it to typed results. 
 
 | Wire `error_code` | When |
 | --- | --- |
-| `ERROR_CODE_INVALID_ARGUMENT` | A tool argument is missing or wrong (including a missing, unknown or foreign `variantId` on `createOrder`). |
+| `ERROR_CODE_INVALID_ARGUMENT` | A tool argument is missing or wrong (including a missing, unknown or foreign `variantId` on `createOrder` and `modifyOrder`). |
 | `ERROR_CODE_NOT_FOUND` | No such product, order, conversation or delivery cost. |
 | `ERROR_CODE_UNKNOWN_COMMUNE` | `createOrder` / `modifyOrder`: the commune is not known, or not in that wilaya. |
-| `ERROR_CODE_OUT_OF_STOCK` | `createOrder`: the product or chosen option is out of stock (error names the product and option). The `turn/` agent also treats `ERROR_CODE_NOT_FOUND` from `createOrder` (the product is gone) the same way: it tells the customer the product (and option) is no longer available. |
+| `ERROR_CODE_OUT_OF_STOCK` | `createOrder` / `modifyOrder`: the product or chosen option is out of stock (error names the product and option). The `turn/` agent also treats `ERROR_CODE_NOT_FOUND` from `createOrder` (the product is gone) the same way: it tells the customer the product (and option) is no longer available. |
 | `ERROR_CODE_ORDER_ALREADY_CANCELLED` | `cancelOrder`, `confirmOrder`: the order is already cancelled. The `turn/` agent treats it as "the order is cancelled" for both: it tells the customer the order is cancelled. Also answered when a parallel call cancelled the order between the read and the write. |
 | `ERROR_CODE_NO_PENDING_ORDER` | `confirmOrder`, `cancelOrder`, `modifyOrder`: the order can no longer change. `modifyOrder` and `cancelOrder` accept only `PENDING` and `CONFIRMED` orders with no `trackingNumber` (a chat order is `CONFIRMED` right after the yes); `confirmOrder` accepts only `PENDING` (a `CONFIRMED` order is a success). Anything from `SHIPPED` on, or a parcel (`trackingNumber`), is refused. `modifyOrder` also answers it for a `CANCELLED` or missing order. |
 | `ERROR_CODE_HUMAN_TAKEOVER` | A read tool was refused (see below). |
@@ -134,9 +134,9 @@ On `success=false` with a gRPC OK status, `data_json` may still carry useful
 context:
 
 - `searchProducts` NOT_FOUND → `{"query": "..."}` alongside the `error`.
-- `createOrder` option refusal (`INVALID_ARGUMENT` or `OUT_OF_STOCK`) → `{"productId": "...", "variantId": "...", "optionError": "missing_option" | "unknown_option" | "out_of_stock"}` alongside the `error`, so the agent knows which line it is and can ask again instead of failing the Turn. `variantId` is absent when the line sent none.
-- `createOrder` `NOT_FOUND` → `{"productId": "..."}`, the line whose product is gone.
-- `createOrder` changed price (`INVALID_ARGUMENT`): a line's `unitPrice` differs from today's → `{"optionError": "price_changed", "productId", "variantId", "unitPrice", "priceChanges": [{"productId", "variantId", "unitPrice"}]}`. `priceChanges` lists every such line; `variantId` is null for a product with no options.
+- `createOrder` / `modifyOrder` option refusal (`INVALID_ARGUMENT` or `OUT_OF_STOCK`) → `{"productId": "...", "variantId": "...", "optionError": "missing_option" | "unknown_option" | "out_of_stock"}` alongside the `error`, so the agent knows which line it is and can ask again instead of failing the Turn. `variantId` is absent when the line sent none.
+- `createOrder` / `modifyOrder` `NOT_FOUND` → `{"productId": "..."}`, the line whose product is gone.
+- `createOrder` / `modifyOrder` changed price (`INVALID_ARGUMENT`): a line's `unitPrice` differs from today's → `{"optionError": "price_changed", "productId", "variantId", "unitPrice", "priceChanges": [{"productId", "variantId", "unitPrice"}]}`. `priceChanges` lists every such line; `variantId` is null for a product with no options.
 - All other failures → `"{}"` with the explanation in `error`.
 
 ### data_json shapes per tool

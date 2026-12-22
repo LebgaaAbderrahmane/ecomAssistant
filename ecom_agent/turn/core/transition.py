@@ -495,6 +495,9 @@ def _after_option_refresh(
             line.option, line.was, line.said = line.was, None, []
         else:
             lines.pop(idx)
+        # The whole product is gone, so its other options are too. What is already ordered stays.
+        ordered = {cart.line_key(i) for i in session.order.cart} if session.edit and session.order else set()
+        _set_lines(session, [i for i in lines if i.product.id != line_id or cart.line_key(i) in ordered])
         label = f"{line.product.name} ({request.gone_option})" if request.gone_option else line.product.name
         return _without(session, ProductUnavailable(product_name=label))
     line.product, line.option, line.chosen, line.said, line.strict = fresh, None, {}, [], True
@@ -1703,11 +1706,9 @@ def _after_modify(session: Session, request: ModifyOrder, res: ModifyResult) -> 
 def _order_changed_reply(session: Session, request: ModifyOrder, res: ModifyResult) -> OrderChanged:
     order = session.order
     cart_now = [i.model_copy(deep=True) for i in order.cart] if order else []
-    qty = cart_now[0].quantity if len(cart_now) == 1 and request.items is not None else None
     total = res.total_amount if res.total_amount is not None else (order.total_amount if order else None)
     return OrderChanged(
         cart=cart_now,
-        quantity=qty,
         delivery_address=request.delivery_address,
         total_amount=total,
     )
@@ -1743,12 +1744,8 @@ def _after_order(session: Session, msg: Understood, *, order_fresh: bool = False
         session.open_question = KeepCodOrder()
         return [Say(reply=AskKeepOrder())]
     changes_asked = bool(msg.cart_ops or msg.wilaya or msg.commune or msg.street)
-    needs_read = (
-        not order_fresh
-        and changes_asked
-        and (session.order is None or session.order.total_amount is None or bool(msg.cart_ops))
-    )
-    if needs_read:
+    if changes_asked and not order_fresh:
+        # It may have shipped since.
         return [ReadOrder(purpose="order", msg=msg)]
     question, session.open_question = session.open_question, None
     asked_anything_else = isinstance(question, AnythingElseQuestion)

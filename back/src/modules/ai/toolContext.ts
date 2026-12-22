@@ -37,8 +37,8 @@ export interface ToolSourceContext {
 //
 // Product tools are explicit-query only under M6/M7: searchProducts is a pure
 // catalog search, selectProduct/getProductDetails take the injected current
-// product id or the customer's explicit name, createOrder requires an explicit
-// productId, and suggestProducts receives the memory-derived exclusions as
+// product id or the customer's explicit name, createOrder requires explicit
+// items, and suggestProducts receives the memory-derived exclusions as
 // `excludedProductIds` instead of reading memory.
 export function buildToolEntities(
   toolName: ToolName,

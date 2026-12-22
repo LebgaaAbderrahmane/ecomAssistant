@@ -179,7 +179,9 @@ def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = 
     if saved.wilaya or saved.commune or saved.street:
         place = [f"{name}: {value}" for name, value in saved if value]
         parts.append("Saved delivery address:\n" + "\n".join(place))
-    question = last_question(session)
+    missing = _missing_for_delivery(session)
+    # While an order's new address is not complete, that is what we asked, not the open order question.
+    question = None if missing else last_question(session)
     if question:
         parts.append(f"Our last question:\n{question}")
     if session.asked_delivery_place:
@@ -188,7 +190,6 @@ def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = 
             "A place in the message answers that: question \"delivery\", delivery_question_place = the place, "
             "wilaya, commune and street null."
         )
-    missing = _missing_for_delivery(session)
     if missing:
         parts.append(f"Missing for delivery:\n{missing}")
     if recent:
@@ -247,9 +248,13 @@ def last_question(session: Session) -> str | None:
 
 def _missing_for_delivery(session: Session) -> str | None:
     """So LLM 1 can tell what a bare place name or street means."""
-    if session.state != State.COLLECTING or not session.draft.cart or session.open_question:
+    if session.edit and session.edit.delivery_address and isinstance(session.open_question, ConfirmCodOrder | KeepCodOrder | None):
+        place = session.edit.delivery_address
+    elif session.state == State.COLLECTING and session.draft.cart and not session.open_question:
+        place = session.delivery_address
+    else:
         return None
-    match address.next_reply(session.delivery_address):
+    match address.next_reply(place):
         case AskWilaya():
             return "the wilaya (province)"
         case AskCommune(wilaya=wilaya):

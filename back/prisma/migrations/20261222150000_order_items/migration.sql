@@ -1,3 +1,6 @@
+-- AlterTable
+ALTER TABLE "Product" ADD COLUMN "optionNames" JSONB NOT NULL DEFAULT '[]';
+
 -- CreateTable
 CREATE TABLE "OrderItem" (
     "id" TEXT NOT NULL,

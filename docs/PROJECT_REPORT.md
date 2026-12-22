@@ -33,7 +33,6 @@ How the agent works: [architecture.md](architecture.md) section 6 and [ADR 0007]
 - The agent only sees text. `back` turns voice notes into a transcript and images into a caption. The agent cannot match a photo to the catalog. A message with no text (a location) gets a fixed greeting (`server.py::GREETINGS`).
 - Product suggestions by category, color, size or price are gone. The new agent only searches by name.
 - The agent does not use the wilaya and commune that `back` already has for the customer. It asks again.
-- `MAX_CART_ITEMS = 1`, because `back`'s `createOrder` takes one product.
 
 #### B. Reliability
 

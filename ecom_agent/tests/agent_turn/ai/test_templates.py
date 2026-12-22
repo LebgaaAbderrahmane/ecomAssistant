@@ -65,7 +65,7 @@ ONE_OF_EACH = {
     AskWhatToChange: AskWhatToChange(),
     UnknownCommune: UnknownCommune(commune="Arzew", wilaya="Oran"),
     OrderChanged: OrderChanged(
-        cart=[CartItem(product=NIKE, quantity=3)], quantity=3, delivery_address=None, total_amount=Decimal("36600"),
+        cart=[CartItem(product=NIKE, quantity=3)], delivery_address=None, total_amount=Decimal("36600"),
     ),
     ConfirmChange: ConfirmChange(
         cart=[CartItem(product=NIKE, quantity=2)], old_total=Decimal("12600"), new_total=Decimal("24600"),

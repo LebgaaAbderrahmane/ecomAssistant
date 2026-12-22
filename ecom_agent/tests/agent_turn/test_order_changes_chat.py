@@ -520,3 +520,43 @@ def test_address_change_keeps_the_order_currency(make_deps, shop, store):
     reply = say(make_deps, "rue 9", street="rue 9")
 
     assert "50 EUR" in reply and "DZD" not in reply
+
+
+@pytest.mark.parametrize("website_order", [True, False])
+def test_the_missing_commune_of_a_new_address_is_the_last_question(make_deps, shop, store, website_order):
+    if website_order:
+        run_turn(order_created(), make_deps(understands(), down()))
+    else:
+        place_order(make_deps, shop, [op("add", "Nike", 1)])
+    say(make_deps, "beddel l Alger", wilaya="Alger")
+    llm1 = understands(commune="Bab Ezzouar")
+
+    run_turn(customer_says("Bab Ezzouar"), make_deps(llm1, down()))
+
+    assert "the commune in the wilaya Alger" in llm1.prompts[0]
+    assert "Our last question" not in llm1.prompts[0]
+
+
+def test_a_new_wilaya_after_shipping_is_refused_at_once(make_deps, shop, store):
+    place_order(make_deps, shop, [op("add", "Nike", 1)])
+    shop.orders[shop.current_order_id].update(status="SHIPPED", trackingNumber="T1")
+
+    reply = say(make_deps, "beddel l Alger", wilaya="Alger")
+
+    assert "ma 3adnach nqedrou" in reply
+
+
+def test_a_sold_out_product_takes_all_its_options_out_of_the_new_summary(make_deps, shop, store):
+    say(
+        make_deps, "Puma 42 w 43 w Nike",
+        cart_ops=[op("add", "Puma", 1, ["42", "Black"]), op("add", "Puma", 1, ["43", "Black"]), op("add", "Nike", 1)], **ADDRESS,
+    )
+    puma = next(p for p in shop.products if p["id"] == "p4")
+    puma["stockStatus"] = "OUT_OF_STOCK"
+    for option in puma["options"]:
+        option["inStock"] = False
+
+    say(make_deps, "wah", answer="yes")
+
+    assert [i.product.name for i in store.load("c1").draft.cart] == ["Nike Air Max"]
+    assert "created" not in shop.done

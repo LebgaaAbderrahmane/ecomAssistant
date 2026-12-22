@@ -200,7 +200,6 @@ class OrderChanged(BaseModel):
 
     kind: Literal["order_changed"] = "order_changed"
     cart: list[CartItem]
-    quantity: int | None = None
     delivery_address: DeliveryAddress | None = None
     total_amount: Decimal | None = None
 
