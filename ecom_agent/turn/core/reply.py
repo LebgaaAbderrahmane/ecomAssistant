@@ -6,12 +6,32 @@ from pydantic import BaseModel, Field
 from turn.core.session import CartItem, DeliveryAddress, Product
 
 
+class OptionGroup(BaseModel):
+    """Grouped in-stock option values, e.g. Black -> ["40", "41", "42"]."""
+
+    group: str | None = None
+    values: list[str]
+
+
+class OptionPrice(BaseModel):
+    """In-stock options that share one price."""
+
+    price: Decimal
+    options: list[OptionGroup] = []
+
+
 class ProductList(BaseModel):
     kind: Literal["product_list"] = "product_list"
     query: str
     products: list[Product]
     # The shop has other products too.
     more: bool = False
+    # Product id -> lowest in-stock price, only when a product's in-stock option prices differ.
+    price_from: dict[str, Decimal] = {}
+    # For a single-product question when in-stock option prices differ.
+    option_prices: list[OptionPrice] = []
+    # For a single-product stock question ("kayen 44?"), grouped in-stock options.
+    available_options: list[OptionGroup] = []
 
 
 class ProductDetails(BaseModel):
@@ -22,6 +42,8 @@ class ProductDetails(BaseModel):
     description: str
     has_photo: bool
     image_url: str = Field(default="", exclude=True)
+    option_prices: list[OptionPrice] = []
+    available_options: list[OptionGroup] = []
 
 
 class NoMatch(BaseModel):
@@ -77,12 +99,39 @@ class CartChanged(BaseModel):
 class AskWhich(BaseModel):
     kind: Literal["ask_which"] = "ask_which"
     products: list[Product]
+    price_from: dict[str, Decimal] = {}
+
+
+class AskOption(BaseModel):
+    kind: Literal["ask_option"] = "ask_option"
+    product_name: str
+    missing_names: list[str] = []
+    chosen: list[str] = []
+    groups: list[OptionGroup]
+
+
+class OptionSoldOut(BaseModel):
+    kind: Literal["option_sold_out"] = "option_sold_out"
+    product_name: str
+    wanted: str
+    chosen: list[str] = []
+    available: list[OptionGroup]
+
+
+class OptionNotFound(BaseModel):
+    kind: Literal["option_not_found"] = "option_not_found"
+    product_name: str
+    wanted: str
+    chosen: list[str] = []
+    available: list[OptionGroup]
 
 
 class OfferReplace(BaseModel):
     kind: Literal["offer_replace"] = "offer_replace"
     current: Product
     new: Product
+    current_option: str = ""
+    new_option: str = ""
 
 
 class AskWilaya(BaseModel):
@@ -205,7 +254,7 @@ class StillThere(BaseModel):
 
 Reply = (
     ProductList | ProductDetails | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
-    | AskWhich | CartChanged | OfferReplace | AskWilaya | AskCommune | AskStreet
+    | AskWhich | AskOption | OptionSoldOut | OptionNotFound | CartChanged | OfferReplace | AskWilaya | AskCommune | AskStreet
     | UnknownCommune | Summary | AskWhatToChange | OrderChanged | TooLateToChange | CannotChangeProduct | AnythingElse
     | Goodbye | ProductUnavailable | QuantityTooHigh | OneMoment | DeliveryCost | AnswerCodFirst | AskDeliveryPlace | DeliveryUnknown | OrderStatusInfo
     | NoOrder | DraftClosed | AskNewOrder | HowCanIHelp | NotUnderstood | StillThere

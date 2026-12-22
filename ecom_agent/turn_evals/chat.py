@@ -209,6 +209,8 @@ def _merchant_step(step: str, shop: FakeShop, setup: Shop) -> bool:
     elif step == "@sold_out":
         for product in shop.products:
             product["stockStatus"] = "OUT_OF_STOCK"
+            for opt in product.get("options") or []:
+                opt["inStock"] = False
     elif step == "@back_up":
         shop.down.clear()
     else:

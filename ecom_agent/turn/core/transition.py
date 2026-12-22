@@ -2,16 +2,18 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Literal, assert_never
 
-from turn.core import address, cart, orders
+from turn.core import address, cart, options, orders
 from turn.core.reply import (
-    AnswerCodFirst, AnythingElse, AskCodConfirm, AskCommune, AskDeliveryPlace, AskKeepOrder, AskNewOrder, AskWhatToChange, CannotChangeProduct,
-    DeliveryCost, DeliveryUnknown, DraftClosed, Goodbye, HowCanIHelp, NoOrder, NotUnderstood, OrderChanged, OrderStatusInfo,
-    ProductUnavailable, TooLateToChange, UnknownCommune, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
-    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductDetails, ProductList, QuantityTooHigh, Reply, StillThere, Summary,
+    AnswerCodFirst, AnythingElse, AskCodConfirm, AskCommune, AskDeliveryPlace, AskKeepOrder, AskNewOrder, AskOption,
+    AskWhatToChange, CannotChangeProduct, DeliveryCost, DeliveryUnknown, DraftClosed, Goodbye, HowCanIHelp, NoOrder,
+    NotUnderstood, OptionNotFound as OptionNotFoundReply, OptionSoldOut as OptionSoldOutReply, OrderChanged,
+    OrderStatusInfo, ProductUnavailable, TooLateToChange, UnknownCommune, AskProduct, AskStreet, AskWhich, AskWilaya,
+    CartChanged, NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductDetails, ProductList,
+    QuantityTooHigh, Reply, StillThere, Summary,
 )
 from turn.core.session import (
     AnythingElseQuestion, CartItem, ConfirmCodOrder, ConfirmSummary, DeliveryAddress, KeepCodOrder, NewOrderQuestion,
-    PickProduct, PlacedOrder, Product, OpenQuestion, ReplaceItem, Session, State,
+    PickOption, PickProduct, PlacedOrder, Product, OpenQuestion, ReplaceItem, Session, State,
 )
 from turn.core.understood import CartOp, Understood
 
@@ -24,6 +26,12 @@ class SearchProducts:
     op: CartOp | None = None
     # The customer wants the details or a photo, not only the price.
     details: bool = False
+    # The customer asked about stock ("kayen 44?"): include grouped in-stock options.
+    stock: bool = False
+    # Refresh a Cart line whose option failed createOrder (sold out, unknown or missing).
+    refresh_line_id: str | None = None
+    gone_option: str = ""
+    gone_reason: str | None = None
     # The Cart before the message, so the result shows the Cart change once.
     cart_before: list[CartItem] | None = field(default=None, compare=False)
 
@@ -156,6 +164,7 @@ class CommuneRejected:
 @dataclass(frozen=True)
 class ProductGone:
     request: CreateOrder
+    option_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -288,6 +297,8 @@ def _shopping(session: Session, event: StateEvent) -> list[Effect]:
             return _finish(session, before or [], [Say(reply=UnknownCommune(commune=commune, wilaya=wilaya))])
         case OrderRead(request=ReadOrder(purpose="status", cart_before=before), order=order):
             return _answered(session, before, [_status_answer(order)])
+        case SearchResult(request=SearchProducts(refresh_line_id=str() as line_id) as req, products=products):
+            return _after_option_refresh(session, req, line_id, products)
         case SearchResult(request=SearchProducts(query=query, cart_before=before), products=[]):
             answer = [Say(reply=NoMatch(query=query))]
             return _finish(session, before, answer) if before is not None and session.draft else answer
@@ -307,11 +318,23 @@ def _shopping(session: Session, event: StateEvent) -> list[Effect]:
             session.state = State.ORDERED
             session.open_question = None
             return [ConfirmOrder()]
-        case ProductGone(request=CreateOrder(item=item)) if session.state == State.SUMMARY_SENT:
-            # shown_products stay: "the 3rd" must still point at the same product.
-            session.draft.cart = [i for i in session.draft.cart if i.product.id != item.product.id]
+        case ProductGone(request=CreateOrder(item=item), option_error=option_error) if session.state == State.SUMMARY_SENT:
             session.state = State.COLLECTING
             session.open_question = None
+            # Refresh stock/options when an option sold out or back refused a missing/unknown option.
+            if item.option is not None or option_error in ("missing_option", "unknown_option"):
+                for line in session.draft.cart:
+                    if cart.line_key(line) == cart.line_key(item):
+                        line.option = None
+                        break
+                return [SearchProducts(
+                    query=item.product.name,
+                    refresh_line_id=item.product.id,
+                    gone_option=item.option.label if item.option else "",
+                    gone_reason=option_error,
+                )]
+            # shown_products stay: "the 3rd" must still point at the same product.
+            session.draft.cart = [i for i in session.draft.cart if cart.line_key(i) != cart.line_key(item)]
             return [Say(reply=ProductUnavailable(product_name=item.product.name))]
         case CommuneRejected(request=CreateOrder(delivery_address=sent)) if session.state == State.SUMMARY_SENT:
             # Only the commune goes (see Delivery address in CONTEXT.md).
@@ -328,6 +351,34 @@ def _shopping(session: Session, event: StateEvent) -> list[Effect]:
             assert_never(event)
 
 
+def _after_option_refresh(
+    session: Session, request: SearchProducts, line_id: str, found: list[Product],
+) -> list[Effect]:
+    draft = session.draft
+    idx = next((i for i, item in enumerate(draft.cart) if item.product.id == line_id), None) if draft else None
+    if draft is None or idx is None:
+        return [Say(reply=ProductUnavailable(product_name=request.query))]
+    line = draft.cart[idx]
+    fresh = next((p for p in found if p.id == line_id), None)
+    if fresh is None or fresh.sold_out() or not fresh.options:
+        draft.cart.pop(idx)
+        label = f"{line.product.name} ({request.gone_option})" if request.gone_option else line.product.name
+        return [Say(reply=ProductUnavailable(product_name=label))]
+    line.product = fresh
+    line.option = None
+    session.shown_products = [fresh]
+    if request.gone_option:
+        session.open_question = PickOption(line_index=idx, chosen={})
+        available = options.group_in_stock(fresh.options)
+        reply: Reply = (
+            OptionNotFoundReply(product_name=fresh.name, wanted=request.gone_option, chosen=[], available=available)
+            if request.gone_reason == "unknown_option"
+            else OptionSoldOutReply(product_name=fresh.name, wanted=request.gone_option, chosen=[], available=available)
+        )
+        return [Say(reply=reply)]
+    return _finish(session, _cart(session), [])
+
+
 def _found_answer(session: Session, found: SearchResult) -> Say:
     session.shown_products = found.products
     if found.request.details:
@@ -336,9 +387,37 @@ def _found_answer(session: Session, found: SearchResult) -> Say:
             session.shown_products = exact
             product = exact[0]
             return Say(reply=ProductDetails(
-                product=product, description=product.description, has_photo=bool(product.image_url), image_url=product.image_url,
+                product=product,
+                description=product.description,
+                has_photo=bool(product.image_url),
+                image_url=product.image_url,
+                option_prices=options.option_prices(product),
+                available_options=options.group_in_stock(product.options),
             ))
-    return Say(reply=ProductList(query=found.request.query, products=found.products, more=found.more))
+    if len(found.products) == 1 and found.request.query:
+        product = found.products[0]
+        return Say(reply=ProductList(
+            query=found.request.query,
+            products=found.products,
+            more=found.more,
+            option_prices=options.option_prices(product),
+            available_options=options.group_in_stock(product.options) if found.request.stock else [],
+        ))
+    return Say(reply=ProductList(
+        query=found.request.query,
+        products=found.products,
+        more=found.more,
+        price_from=_price_from_map(found.products),
+    ))
+
+
+def _price_from_map(products: list[Product]) -> dict[str, Decimal]:
+    found: dict[str, Decimal] = {}
+    for product in products:
+        low = options.price_from(product)
+        if low is not None:
+            found[product.id] = low
+    return found
 
 
 def _answered(session: Session, before: list[CartItem] | None, answer: list[Effect]) -> list[Effect]:
@@ -355,9 +434,9 @@ def _status_answer(order: orders.BackOrder | None) -> Say:
     if order is None:
         return Say(reply=NoOrder())
     if len(order.cart) == 1:
-        product_name, quantity = order.cart[0].product.name, order.cart[0].quantity
+        product_name, quantity = order.cart[0].display_name(), order.cart[0].quantity
     else:
-        product_name = ", ".join(f"{i.product.name} x{i.quantity}" for i in order.cart)
+        product_name = ", ".join(f"{i.display_name()} x{i.quantity}" for i in order.cart)
         quantity = sum(i.quantity for i in order.cart)
     return Say(reply=OrderStatusInfo(
         status=order.status, product_name=product_name, quantity=quantity,
@@ -376,7 +455,7 @@ def _keeps_question(msg: Understood) -> bool:
 def _asked_effects(session: Session, msg: Understood) -> list[Effect]:
     # LLM 1 often names the ordered product too: the question still is about the delivery or the order.
     if msg.search and msg.question not in ("delivery", "order_status"):
-        return [SearchProducts(query=msg.search, details=msg.question == "details")]
+        return [SearchProducts(query=msg.search, details=msg.question == "details", stock=msg.question == "stock")]
     match msg.question:
         case "delivery":
             # Not the customer's address: never saved.
@@ -390,6 +469,13 @@ def _asked_effects(session: Session, msg: Understood) -> list[Effect]:
         case "products":
             return [SearchProducts(query="")]
         case "price" | "stock" | "details":
+            if (
+                isinstance(session.open_question, PickOption)
+                and session.draft
+                and 0 <= session.open_question.line_index < len(session.draft.cart)
+            ):
+                product = session.draft.cart[session.open_question.line_index].product
+                return [SearchProducts(query=product.name, details=msg.question == "details", stock=msg.question == "stock")]
             # LLM 1 puts the product talked about in search. Here it named none.
             return [Say(reply=AskProduct())]
         case _:
@@ -424,16 +510,25 @@ def _message(session: Session, msg: Understood) -> list[Effect]:
     before, address_before = _cart(session), session.delivery_address.model_copy()
     # An open question waits for this message only.
     question, session.open_question = session.open_question, None
-    if isinstance(question, ReplaceItem) and msg.answer == "yes":
-        session.draft.cart[-1:] = [question.offered]
+    if isinstance(question, ReplaceItem):
+        if msg.answer == "yes":
+            session.draft.cart[-1:] = [question.offered]
+            if options.needs_option(question.offered):
+                session.open_question = PickOption(line_index=len(session.draft.cart) - 1, chosen=dict(question.chosen))
+        elif question.previous is not None and not _keeps_question(msg):
+            # Refusing a replace offer keeps the option values already chosen on the waiting line.
+            session.open_question = question.previous
     address.update(session.delivery_address, msg.wilaya, msg.commune, msg.street)
     ops = _with_waiting_op(question, msg.cart_ops)
     effects: list[Effect] = []
-    for op in ops:
-        effects += _cart_op(session, op)
+    if isinstance(question, PickOption):
+        effects += _handle_pick_option(session, question, msg, ops)
+    else:
+        for op in ops:
+            effects += _cart_op(session, op)
     if not any(isinstance(e, ToolCall) for e in effects):
         effects += _asked_effects(session, msg)
-    if _keeps_question(msg) and isinstance(question, ReplaceItem | PickProduct):
+    if _keeps_question(msg) and isinstance(question, ReplaceItem | PickProduct | PickOption):
         # A side question does not answer it: ask it again after.
         session.open_question = question
     if (
@@ -459,15 +554,154 @@ def _message(session: Session, msg: Understood) -> list[Effect]:
 
 
 def _with_waiting_op(question: OpenQuestion | None, ops: list[CartOp]) -> list[CartOp]:
-    """After "which one?", a pick like "lewla" keeps the kind and the quantity of the op that waits."""
+    """After "which one?", a pick like "lewla" keeps the kind, quantity and options of the op that waits."""
     if not isinstance(question, PickProduct):
         return ops
     waiting = question.op
-    return [
-        op.model_copy(update={"op": waiting.op, "quantity": waiting.quantity})
-        if op.op in ("add", "replace") and op.quantity is None else op
-        for op in ops
-    ]
+    result: list[CartOp] = []
+    for op in ops:
+        if op.op in ("add", "replace"):
+            updates: dict = {"op": waiting.op}
+            if op.quantity is None:
+                updates["quantity"] = waiting.quantity
+            if not op.options and waiting.options:
+                updates["options"] = list(waiting.options)
+            result.append(op.model_copy(update=updates))
+        else:
+            result.append(op)
+    return result
+
+
+def _handle_pick_option(
+    session: Session, question: PickOption, msg: Understood, ops: list[CartOp],
+) -> list[Effect]:
+    draft = session.draft
+    if draft is None or not (0 <= question.line_index < len(draft.cart)):
+        effects: list[Effect] = []
+        for op in ops:
+            effects += _cart_op(session, op)
+        return effects
+
+    waiting_item = draft.cart[question.line_index]
+    # Plain "no" to PickOption drops the waiting line so nothing is ordered.
+    if (
+        msg.answer == "no"
+        and not ops
+        and not _asked(msg)
+        and not (msg.wilaya or msg.commune or msg.street)
+    ):
+        draft.cart.pop(question.line_index)
+        return []
+
+    only_left = options.narrow(waiting_item.product, question.chosen, [])
+    if msg.answer == "yes" and not ops and isinstance(only_left, options.Picked):
+        waiting_item.option = only_left.option
+        return []
+
+    if not ops:
+        # Address or side question arrived first: keep the option question open with chosen so far.
+        session.open_question = question
+        return []
+
+    effects: list[Effect] = []
+    for op in ops:
+        if _targets_waiting_line(op, waiting_item, session.shown_products):
+            effects += _apply_to_waiting_option(session, question, waiting_item, op)
+        else:
+            # Keep PickOption intact across SearchProducts or ReplaceItem so chosen values survive a refusal.
+            session.open_question = question
+            effects += _cart_op(session, op)
+    return effects
+
+
+def _targets_waiting_line(op: CartOp, waiting: CartItem, shown: list[Product]) -> bool:
+    if op.product is None and op.position is None:
+        return True
+    if op.position is not None:
+        target = cart.shown_at(shown, op.position)
+        return target is not None and target.id == waiting.product.id
+    return bool(op.product and cart.match_name(op.product, [waiting.product]))
+
+
+def _apply_to_waiting_option(
+    session: Session, question: PickOption, waiting: CartItem, op: CartOp,
+) -> list[Effect]:
+    draft = session.draft
+    if draft is None:
+        return []
+    if op.op == "remove":
+        if waiting in draft.cart:
+            draft.cart.remove(waiting)
+        return []
+    if op.quantity is not None:
+        if op.quantity <= 0:
+            if waiting in draft.cart:
+                draft.cart.remove(waiting)
+            return []
+        # "zid wa7ed" adds to the waiting line; "2 en 42" or "dir 3" sets its quantity.
+        next_qty = waiting.quantity + op.quantity if (op.op == "add" and not op.options) else op.quantity
+        if next_qty > cart.MAX_QUANTITY:
+            session.open_question = question
+            return [_too_high()]
+        waiting.quantity = next_qty
+    if not op.options:
+        session.open_question = question
+        return []
+    return _narrow_line(session, waiting, question.chosen, op.options, strict=True)
+
+
+def _narrow_line(
+    session: Session, item: CartItem, chosen: dict[int, str], said: list[str], *, strict: bool = True,
+) -> list[Effect]:
+    draft = session.draft
+    if draft is None or item not in draft.cart:
+        return []
+    idx = draft.cart.index(item)
+    outcome = options.narrow(item.product, chosen, said, strict=strict)
+    match outcome:
+        case options.NoOptions():
+            item.option = None
+            return []
+        case options.AllSoldOut():
+            draft.cart.pop(idx)
+            return [Say(reply=ProductUnavailable(product_name=item.product.name))]
+        case options.Picked(option=picked):
+            # Merge with an existing line of the same product + option (#187 ready).
+            duplicate = next(
+                (other for other in draft.cart if other is not item and cart.line_key(other) == (item.product.id, picked.variant_id)),
+                None,
+            )
+            if duplicate is not None:
+                total = duplicate.quantity + item.quantity
+                if total > cart.MAX_QUANTITY:
+                    session.open_question = PickOption(line_index=idx, chosen=chosen)
+                    return [_too_high()]
+                duplicate.quantity = total
+                draft.cart.pop(idx)
+            else:
+                item.option = picked
+            return []
+        case options.NeedOption(chosen=next_chosen):
+            session.open_question = PickOption(line_index=idx, chosen=next_chosen)
+            return []
+        case options.OptionSoldOut(wanted=wanted, chosen=kept, available=available):
+            session.open_question = PickOption(line_index=idx, chosen=kept)
+            return [Say(reply=OptionSoldOutReply(
+                product_name=item.product.name,
+                wanted=wanted,
+                chosen=options.ordered_values(kept),
+                available=available,
+            ))]
+        case options.OptionNotFound(wanted=wanted, chosen=kept, available=available):
+            session.open_question = PickOption(line_index=idx, chosen=kept)
+            return [Say(reply=OptionNotFoundReply(
+                product_name=item.product.name,
+                wanted=wanted,
+                chosen=options.ordered_values(kept),
+                available=available,
+            ))]
+        case _:
+            assert_never(outcome)
 
 
 def _ends_with_summary(effects: list[Effect]) -> bool:
@@ -507,21 +741,112 @@ def _change_item(session: Session, op: CartOp) -> list[Effect]:
         return [_ask_which(item.candidates)]
     if op.op == "remove":
         draft.cart.remove(item)
-    elif op.quantity is not None and not cart.set_quantity(draft, item, op.quantity):
-        return [_too_high()]
+    else:
+        if op.quantity is not None and not cart.set_quantity(draft, item, op.quantity):
+            return [_too_high()]
+        if op.options and item in draft.cart and item.product.options:
+            # Changing an option on an existing cart line starts from its current option values.
+            base = options.option_axes(item.option) if item.option else {}
+            item.option = None
+            return _narrow_line(session, item, base, op.options, strict=True)
     question = session.open_question
     if isinstance(question, ReplaceItem) and not draft.cart:
         draft.cart[-1:] = [question.offered]
         session.open_question = None
+        if options.needs_option(question.offered):
+            session.open_question = PickOption(line_index=0, chosen=dict(question.chosen))
     return []
 
 
-def _apply(session: Session, op: CartOp, product: Product) -> list[Effect]:
+def _apply(session: Session, op: CartOp, product: Product, *, strict: bool = True) -> list[Effect]:
     if product.sold_out():
         # Before the order, not after the yes.
         return [Say(reply=ProductUnavailable(product_name=product.name))]
-    change = cart.replace if op.op == "replace" else cart.add
-    return [] if change(session, product, op.quantity) else [_too_high()]
+    same_lines = [i for i in session.draft.cart if i.product.id == product.id] if session.draft else []
+    line = same_lines[0] if len(same_lines) == 1 else None
+    # The same product with no other option means that same line (never offer replace).
+    if op.op == "add" and line and (not op.options or (line.option and options.says_same(line.option, op.options))):
+        if options.needs_option(line):
+            if op.quantity is not None:
+                total = line.quantity + op.quantity
+                if total > cart.MAX_QUANTITY:
+                    return [_too_high()]
+                line.quantity = total
+            return []
+        return [] if cart.add(session, product, op.quantity, option=line.option) else [_too_high()]
+    # Bare option change ("43 plutôt") or replace on a single-product line changes its option, keeping quantity.
+    is_option_change = (
+        bool(op.options)
+        and len(same_lines) == 1
+        and (
+            options.needs_option(same_lines[0])
+            or op.op == "replace"
+            or (op.op == "add" and op.product is None and op.position is None and len(session.draft.cart) == 1)
+        )
+    )
+    if is_option_change:
+        line = same_lines[0]
+        if op.quantity is not None:
+            if op.quantity > cart.MAX_QUANTITY:
+                return [_too_high()]
+            line.quantity = op.quantity
+        base = options.option_axes(line.option) if line.option else {}
+        line.option = None
+        return _narrow_line(session, line, base, op.options, strict=strict)
+
+    outcome = options.narrow(product, {}, op.options, strict=strict)
+    match outcome:
+        case options.NoOptions():
+            change = cart.replace if op.op == "replace" else cart.add
+            return [] if change(session, product, op.quantity) else [_too_high()]
+        case options.AllSoldOut():
+            return [Say(reply=ProductUnavailable(product_name=product.name))]
+        case options.Picked(option=picked):
+            change = cart.replace if op.op == "replace" else cart.add
+            return [] if change(session, product, op.quantity, option=picked) else [_too_high()]
+        case options.NeedOption(chosen=chosen):
+            if op.op == "replace":
+                if not cart.replace(session, product, op.quantity, option=None):
+                    return [_too_high()]
+                session.open_question = PickOption(line_index=len(session.draft.cart) - 1, chosen=chosen)
+                return []
+            if not cart.add(session, product, op.quantity, option=None, chosen=chosen):
+                return [_too_high()]
+            if not isinstance(session.open_question, ReplaceItem):
+                session.open_question = PickOption(line_index=len(session.draft.cart) - 1, chosen=chosen)
+            return []
+        case options.OptionSoldOut(wanted=wanted, chosen=kept, available=available):
+            return _pending_option_error(
+                session, op, product, kept,
+                OptionSoldOutReply(
+                    product_name=product.name, wanted=wanted, chosen=options.ordered_values(kept), available=available,
+                ),
+            )
+        case options.OptionNotFound(wanted=wanted, chosen=kept, available=available):
+            return _pending_option_error(
+                session, op, product, kept,
+                OptionNotFoundReply(
+                    product_name=product.name, wanted=wanted, chosen=options.ordered_values(kept), available=available,
+                ),
+            )
+        case _:
+            assert_never(outcome)
+
+
+def _pending_option_error(
+    session: Session, op: CartOp, product: Product, kept: dict[int, str], reply: Reply,
+) -> list[Effect]:
+    """Keeps the product waiting in the Draft (when there is room) so the next option word picks it directly."""
+    has_other_full = bool(
+        op.op == "add" and session.draft and len(session.draft.cart) >= cart.MAX_CART_ITEMS
+        and not any(i.product.id == product.id and options.needs_option(i) for i in session.draft.cart)
+    )
+    if not has_other_full:
+        change = cart.replace if op.op == "replace" else cart.add
+        if not change(session, product, op.quantity, option=None):
+            return [_too_high()]
+        session.open_question = PickOption(line_index=len(session.draft.cart) - 1, chosen=kept)
+    return [Say(reply=reply)]
 
 
 def _too_high() -> Say:
@@ -538,14 +863,15 @@ def _pick_one(session: Session, op: CartOp, candidates: list[Product]) -> Say:
 
 
 def _ask_which(candidates: list[Product]) -> Say:
-    return Say(reply=AskWhich(products=candidates) if candidates else AskProduct())
+    return Say(reply=AskWhich(products=candidates, price_from=_price_from_map(candidates)) if candidates else AskProduct())
 
 
 def _apply_found(session: Session, op: CartOp, query: str, found: list[Product]) -> list[Effect]:
     exact = cart.match_name(query, found) if len(found) > 1 else found
     if len(exact) == 1:
+        was_shown = any(p.id == exact[0].id for p in session.shown_products)
         session.shown_products = [exact[0]]
-        return _apply(session, op, exact[0])
+        return _apply(session, op, exact[0], strict=was_shown)
     return [_pick_one(session, op, found)]
 
 
@@ -559,11 +885,15 @@ def _finish(session: Session, before: list[CartItem], effects: list[Effect]) -> 
             for e in effects
         ]
     asks = any(_is_question(e) for e in effects)
-    place = session.delivery_address
-    if not asks and _cart(session) and place.wilaya and place.commune and session.checked_place != (place.wilaya, place.commune):
-        return [*effects, CheckCommune(wilaya=place.wilaya, commune=place.commune, cart_before=before)]
     now = _cart(session)
-    if now != before:
+    has_missing_option = any(options.needs_option(i) for i in now)
+    place = session.delivery_address
+    if (
+        not asks and now and not has_missing_option
+        and place.wilaya and place.commune and session.checked_place != (place.wilaya, place.commune)
+    ):
+        return [*effects, CheckCommune(wilaya=place.wilaya, commune=place.commune, cart_before=before)]
+    if not has_missing_option and now != before:
         effects.append(Say(reply=CartChanged(cart=now)))
     if not asks:
         reply = _next_question(session)
@@ -576,8 +906,9 @@ def _finish(session: Session, before: list[CartItem], effects: list[Effect]) -> 
 
 # A Turn asks one question at most.
 _QUESTIONS = (
-    AskProduct, AskWhich, AskWilaya, AskCommune, AskStreet, OfferReplace, NoMatch, QuantityTooHigh, UnknownCommune,
-    AskWhatToChange, ProductUnavailable, AskNewOrder, AskDeliveryPlace,
+    AskProduct, AskWhich, AskOption, OptionSoldOutReply, OptionNotFoundReply, AskWilaya, AskCommune, AskStreet,
+    OfferReplace, NoMatch, QuantityTooHigh, UnknownCommune, AskWhatToChange, ProductUnavailable, AskNewOrder,
+    AskDeliveryPlace,
 )
 
 
@@ -590,17 +921,53 @@ def _next_question(session: Session) -> Reply:
     if isinstance(session.open_question, PickProduct):
         # "lewla" in the answer points into this list again.
         session.shown_products = list(session.open_question.products)
-        return AskWhich(products=session.shown_products)
+        return AskWhich(products=session.shown_products, price_from=_price_from_map(session.shown_products))
     if draft is None or not draft.cart:
         return AskProduct()
     if isinstance(session.open_question, ReplaceItem):
-        return OfferReplace(current=draft.cart[-1].product, new=session.open_question.offered.product)
+        current_item = draft.cart[-1]
+        offered = session.open_question.offered
+        return OfferReplace(
+            current=current_item.product,
+            new=offered.product,
+            current_option=current_item.option.label if current_item.option else "",
+            new_option=offered.option.label if offered.option else "",
+        )
+    for idx, item in enumerate(draft.cart):
+        if options.needs_option(item):
+            chosen = (
+                dict(session.open_question.chosen)
+                if isinstance(session.open_question, PickOption) and session.open_question.line_index == idx
+                else {}
+            )
+            outcome = options.narrow(item.product, chosen, [])
+            if isinstance(outcome, options.Picked) and chosen:
+                # The other word the customer said is sold out or unknown: they decide, not us.
+                session.open_question = PickOption(line_index=idx, chosen=chosen)
+                return AskOption(
+                    product_name=item.product.name, missing_names=[], chosen=options.ordered_values(chosen),
+                    groups=options.group_in_stock([outcome.option]),
+                )
+            if isinstance(outcome, options.NeedOption):
+                session.open_question = PickOption(line_index=idx, chosen=outcome.chosen)
+                return AskOption(
+                    product_name=item.product.name,
+                    missing_names=outcome.missing_names,
+                    chosen=options.ordered_values(outcome.chosen),
+                    groups=outcome.groups,
+                )
+            if isinstance(outcome, options.Picked):
+                item.option = outcome.option
+                continue
+    if isinstance(session.open_question, PickOption):
+        # Every option is known: a later "la" must not empty the Cart.
+        session.open_question = None
     missing = address.next_reply(session.delivery_address)
     if missing:
         return missing
     return Summary(
         cart=_cart(session),
-        items_total=sum((i.product.price * i.quantity for i in draft.cart), Decimal(0)),
+        items_total=sum((i.unit_price() * i.quantity for i in draft.cart), Decimal(0)),
         delivery_address=session.delivery_address.model_copy(),
     )
 
@@ -797,7 +1164,7 @@ def _after_read(session: Session, msg: Understood, order: orders.BackOrder | Non
     if session.state == State.COD_PENDING:
         return _step(session, msg)[1]
     session.open_question = NewOrderQuestion(ops=others)
-    current_product = ", ".join(i.product.name for i in order.cart)
+    current_product = ", ".join(i.display_name() for i in order.cart)
     return [Say(reply=AskNewOrder(new_product=_product_words(session, others[0]), current_product=current_product))]
 
 
@@ -840,7 +1207,7 @@ def _new_quantity(session: Session, ops: list[CartOp]) -> tuple[int | None, Repl
     ordered = ordered_items[0] if ordered_items else None
     quantity = None
     for op in ops:
-        if not _is_ordered_product(session, op, ordered_items):
+        if op.options or not _is_ordered_product(session, op, ordered_items):
             return None, CannotChangeProduct()
         if op.op == "set_qty" and op.quantity is not None:
             quantity = op.quantity

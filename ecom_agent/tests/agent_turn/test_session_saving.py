@@ -222,3 +222,63 @@ def test_a_new_order_question_and_the_last_order_id_survive_a_save(any_store, co
     any_store.save(session)
 
     assert any_store.load(conversation_id) == session
+
+
+def test_an_old_session_json_without_options_still_loads_and_recovers_at_yes(make_deps, shop, postgres_url, conversation_id):
+    store = PostgresSessionStore(postgres_url)
+    old_row = {
+        "conversation_id": conversation_id,
+        "state": "summary_sent",
+        "language": "derdja_latin",
+        "shown_products": [{"id": "p4", "name": "Baskets Puma", "price": "9500", "currency": "DZD", "stock_status": "in_stock"}],
+        "draft": {
+            "id": "d-old",
+            "cart": [
+                {
+                    "product": {"id": "p4", "name": "Baskets Puma", "price": "9500", "currency": "DZD", "stock_status": "in_stock"},
+                    "quantity": 1,
+                },
+            ],
+        },
+        "delivery_address": {"wilaya": "Oran", "commune": "Es Senia", "street": "rue 5"},
+        "checked_place": ["Oran", "Es Senia"],
+        "open_question": {"kind": "confirm_summary"},
+    }
+    with psycopg.connect(postgres_url) as conn:
+        conn.execute(
+            "INSERT INTO agent.sessions (conversation_id, session) VALUES (%s, %s)",
+            (conversation_id, Jsonb(old_row)),
+        )
+
+    loaded = store.load(conversation_id)
+    assert loaded.draft is not None
+    assert loaded.draft.cart[0].product.options == []
+    assert loaded.draft.cart[0].option is None
+
+    # Customer says yes to the pre-deploy Summary -> back refuses missing option -> agent refreshes and asks option.
+    llm2 = phrases("...")
+    deps = make_deps(understands(answer="yes"), llm2)
+    deps.store = store
+    run_turn(customer_says("wah", conversation_id), deps)
+
+    assert '"kind":"ask_option"' in llm2.prompts[0]
+    assert "one_moment" not in llm2.prompts[0]
+    assert shop.done == []
+    assert store.load(conversation_id).failed_turns == 0
+
+    # Customer picks 43 (only 43 / Black in stock) -> new Summary -> yes confirms.
+    llm2_pick = phrases("...")
+    deps_pick = make_deps(
+        understands(cart_ops=[CartOp(op="add", product=None, position=None, quantity=None, options=["43"]).model_dump()]),
+        llm2_pick,
+    )
+    deps_pick.store = store
+    run_turn(customer_says("43", conversation_id), deps_pick)
+    assert '"kind":"summary"' in llm2_pick.prompts[0]
+    assert "43 / Black" in llm2_pick.prompts[0]
+
+    deps_yes = make_deps(understands(answer="yes"), phrases("..."))
+    deps_yes.store = store
+    run_turn(customer_says("wah", conversation_id), deps_yes)
+    assert shop.done == ["created", "confirmed"]
+    assert store.load(conversation_id).order.cart[0].option.variant_id == "p4-43-blk"

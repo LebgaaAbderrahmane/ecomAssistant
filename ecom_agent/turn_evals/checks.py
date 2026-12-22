@@ -16,7 +16,9 @@ JUDGE_FACTS = """\
 You read a WhatsApp chat between a customer and the AI sales agent of an Algerian online shop.
 Judge ONLY the agent replies. Ignore what the shop wrote in its database.
 The shop's real facts (so these are not invented): Nike Air Max 12000 DA, Montre Casio 4500 DA, Hoodie Adidas
-6000 DA. Delivery: Oran 600 DA, Alger 400 DA. "@order_created" means the customer ordered 1 Nike Air Max on the
+6000 DA, Baskets Puma 9500 DA (in stock: Black in 41/42/43, White in 42; sold out: 42 Red, 43 White, 44 Black),
+Veste Zara (in stock: S/M/L at 7000 DA, XL/XXL at 8500 DA; sold out: XS). Delivery: Oran 600 DA, Alger 400 DA.
+"@order_created" means the customer ordered 1 Nike Air Max on the
 website (delivery to Oran, Bir El Djir), and the shop already asked them on WhatsApp to confirm it.
 The order summary shows the products total without delivery: that is by design, not a mistake.
 "(no reply)" to a customer message means back or the model was down: the next reply answers both messages.

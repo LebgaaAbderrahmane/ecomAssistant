@@ -1,11 +1,15 @@
 import { roundMoney } from '../modules/orders/orderItems';
+import { lowestProductPrice, optionNamesFromShopify, productOptions } from './productOptions';
 
 // What the app keeps from a Shopify product or order. Pure, so the rules can be tested without a database.
 
 export interface ShopifyVariant {
   id?: string | number;
   title?: string | null;
-  price?: string;
+  price?: string | number;
+  option1?: string | null;
+  option2?: string | null;
+  option3?: string | null;
   inventory_management?: string | null;
   inventory_policy?: string;
   inventory_quantity?: number;
@@ -66,14 +70,15 @@ export const orderLinesFromShopify = (o: any): MappedShopifyOrderLine[] => {
 
 export const productFromShopify = (p: any, currency: string) => {
   const variants: ShopifyVariant[] = p.variants ?? [];
+  const options = productOptions(variants);
   return {
     name: p.title as string,
     description: (p.body_html ?? '') as string,
-    // shortcut: the first option's price, until a product can be sold by option.
-    price: parseFloat(variants[0]?.price ?? '0'),
+    price: lowestProductPrice(variants),
     currency,
     images: (p.images ?? []).map((img: { src: string }) => img.src),
     variants: p.variants ?? [],
+    optionNames: optionNamesFromShopify(p.options, options.length > 0),
     stockStatus: variants.some(variantCanBuy) ? 'in_stock' : 'out_of_stock',
     // Draft, archived and unpublished products are not for sale.
     available: p.status === 'active' && Boolean(p.published_at),

@@ -2,12 +2,12 @@ import json
 from collections.abc import Sequence
 from typing import assert_never
 
-from turn.core import address
+from turn.core import address, options
 from turn.core.chat import ChatLine
 from turn.core.reply import AskCommune, AskStreet, AskWilaya
 from turn.core.session import (
-    AnythingElseQuestion, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, NewOrderQuestion, PickProduct, ReplaceItem,
-    Session, State,
+    AnythingElseQuestion, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, NewOrderQuestion, PickOption, PickProduct,
+    Product, ReplaceItem, Session, State,
 )
 
 # back writes it before what it sees in a photo (whatsapp.controller.ts).
@@ -57,6 +57,12 @@ Never guess. Only fill what the message says.
   position = its number in "Products we showed" when the customer points at one ("the first one" = 1,
   "lewla" = 1, "tanya" = 2). Else null.
   quantity = how many, only when the customer says a number ("2", "zouj", "deux"). Else null.
+  options = the product option values the customer asked for (size, color, etc.), e.g. ["42", "Black"].
+  Empty list [] when the customer named no option. When you see the product's options below, write the shop's
+  exact option word ("k7la" or "noir" -> "Black", "rouge" -> "Red", "abyad" -> "White"). If the customer asks
+  for an option the shop does not list (like "45" or "violet"), still put their word in options.
+  When our last question asks for an option, a bare value like "42" is an option (options ["42"], quantity null,
+  street null), never a quantity or a street. "2 en 42" or "zouj f 42" is quantity 2, options ["42"].
   "zid wa7ed" (one more) with no product = add with product null, quantity 1.
   A number inside a street address is never a quantity.
 - wilaya, commune, street: the customer's delivery place, only what this message says.
@@ -72,9 +78,12 @@ Examples (other fields null, false or []):
 - "3andkom Nike?" -> search "Nike", question "other"
 - "wach kayen les produits 3ndkom ?" / "what products do you have?" / "quels produits avez-vous ?" -> question "products", search null
 - "a3tini details ta3 Nike" / "vous avez une photo de la Nike ?" -> search "Nike", question "details"
-- "nheb nakhod 2 Nike" -> cart_ops [add product "Nike" quantity 2]
-- "bghit lewla" -> cart_ops [add position 1]
-- "dir 3" (the order holds a product) -> cart_ops [set_qty quantity 3]
+- "nheb nakhod 2 Nike" -> cart_ops [add product "Nike" quantity 2 options []]
+- "nheb Puma 42 k7la" (options have 42, Black) -> cart_ops [add product "Puma" quantity null options ["42", "Black"]]
+- "42" after "Which size/color?" -> cart_ops [add product null quantity null options ["42"]], street null
+- "2 en 42" after "Which size/color?" -> cart_ops [add product null quantity 2 options ["42"]]
+- "bghit lewla" -> cart_ops [add position 1 options []]
+- "dir 3" (the order holds a product) -> cart_ops [set_qty quantity 3 options []]
 - "wah" after "replace X with Y?" -> answer "yes"
 - "la dirli 3 machi wa7da" after the summary -> answer "no", cart_ops [set_qty quantity 3]
 - "la la khaliha, nconfirmi" after "keep the order?" -> answer "yes" (khaliha = leave it as it is, nconfirmi = I confirm)
@@ -115,13 +124,34 @@ A message that asks to cancel is "no", even when it starts with "wah" or "oui".
 A message that asks to keep or confirm it is "yes", even when it starts with "la" ("la la khaliha", "non non je garde")."""
 
 
+def _product_options_hint(product: Product) -> str:
+    if not product.options:
+        return ""
+    # Show all distinct values per axis (including sold out) so LLM 1 can map "rouge" -> "Red" accurately.
+    axis_count = max((len(o.values) for o in product.options), default=0)
+    if axis_count == 0:
+        labels = list(dict.fromkeys(o.label for o in product.options if o.label))
+        return f" [options: {', '.join(labels)}]" if labels else ""
+    parts: list[str] = []
+    for idx in range(axis_count):
+        vals = list(dict.fromkeys(o.values[idx] for o in product.options if idx < len(o.values)))
+        name = product.option_names[idx] if idx < len(product.option_names) else f"option {idx + 1}"
+        if vals:
+            parts.append(f"{name}: {', '.join(vals)}")
+    return f" [{'; '.join(parts)}]" if parts else ""
+
+
 def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = ()) -> str:
-    shown = [f"{i}. {p.name}" for i, p in enumerate(session.shown_products, start=1)]
+    shown = [f"{i}. {p.name}{_product_options_hint(p)}" for i, p in enumerate(session.shown_products, start=1)]
     if session.order:
         items, title = session.order.cart, "The customer's order (already made, changes still possible)"
     else:
         items, title = (session.draft.cart if session.draft else []), "The customer's order"
-    cart = [f"- {item.quantity} x {item.product.name}" for item in items]
+    cart = [
+        f"- {item.quantity} x {item.display_name()}"
+        + (f" (waiting for option{_product_options_hint(item.product)})" if options.needs_option(item) else "")
+        for item in items
+    ]
     parts = [
         "Products we showed:\n" + ("\n".join(shown) or "(none)"),
         f"{title}:\n" + ("\n".join(cart) or "(empty)"),
@@ -167,6 +197,17 @@ def last_question(session: Session) -> str | None:
         case PickProduct(products=products):
             names = "\n".join(f"{i}. {p.name}" for i, p in enumerate(products, start=1))
             return f"Which one do you want?\n{names}"
+        case PickOption(line_index=idx, chosen=chosen):
+            if session.draft and 0 <= idx < len(session.draft.cart):
+                product = session.draft.cart[idx].product
+                chosen_vals = options.ordered_values(chosen)
+                chosen_text = f" (chosen so far: {', '.join(chosen_vals)})" if chosen_vals else ""
+                return (
+                    f"Which option do you want for {product.name}{chosen_text}?{_product_options_hint(product)}\n"
+                    "Put the customer's chosen option word(s) in cart_ops (op \"add\", options [...]). "
+                    "A bare size/number like \"42\" is an option, NOT a quantity or a street."
+                )
+            return "Which option do you want?"
         case ConfirmSummary():
             return _CONFIRM_SUMMARY
         case AnythingElseQuestion():

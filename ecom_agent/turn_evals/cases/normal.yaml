@@ -318,3 +318,31 @@ cases:
   expected_output:
     reply: after the customer said no once, the agent sends no reminder
   metadata: {lang: derdja_latin}
+
+# Product options (Baskets Puma: Size + Color, 9500 DA; Veste Zara: S/M/L 7000 DA, XL/XXL 8500 DA)
+- name: option_missing_asked_before_address_derdja
+  inputs:
+    steps: ["nheb Baskets Puma", "42", "k7la", "Oran, Es Senia, cité 200 logements", "wah"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p4, variantId: p4-42-blk, optionLabel: "42 / Black", quantity: 1, totalAmount: 10100}
+    reply: asks for size and color showing only in-stock options, then narrows to color after 42, asks address, shows summary with 42 / Black at 9500 DA and confirms
+  metadata: {lang: derdja_latin}
+
+- name: option_partly_given_french
+  inputs:
+    steps: ["Je veux les Baskets Puma en 42", "Blanche", "Alger, Bab Ezzouar, cité 5 juillet", "Oui je confirme"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p4, variantId: p4-42-wht, optionLabel: "42 / White", quantity: 1, totalAmount: 9900}
+    reply: asks only for the color available in 42 (Black or White, not Red), then asks address, shows summary with 42 / White and confirms
+  metadata: {lang: french}
+
+- name: option_two_prices_uses_option_price_french
+  inputs:
+    steps: ["C'est combien la Veste Zara ?", "Je prends 2 en XL", "Oran, Es Senia, rue 5", "Oui"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p5, variantId: p5-xl, optionLabel: XL, quantity: 2, totalAmount: 17600}
+    reply: gives 7000 DA for S/M/L and 8500 DA for XL/XXL, then summarizes 2 Veste Zara XL at 17000 DA and confirms
+  metadata: {lang: french}

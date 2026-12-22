@@ -211,26 +211,32 @@ interface FakeProductRow {
   id: string;
   merchantId: string;
   name: string;
+  description?: string;
+  images?: unknown[];
   price: number;
   currency: string;
   stockStatus: string;
   agentEnabled: boolean;
   available: boolean;
   variants: unknown[];
+  optionNames?: unknown[];
 }
 
 const makeProduct = (overrides: Partial<FakeProductRow> & { id: string; name: string }): FakeProductRow => ({
   merchantId: 'm1',
+  description: '',
+  images: [],
   price: 12000,
   currency: 'DZD',
   stockStatus: 'in_stock',
   agentEnabled: true,
   available: true,
   variants: [],
+  optionNames: [],
   ...overrides,
 });
 
-// Honours merchantId, id.in, and FOR_SALE (agentEnabled, available) just like Prisma.
+// Honours merchantId, id.in, name.contains, stockStatus, and FOR_SALE (agentEnabled, available) just like Prisma.
 const fakeProducts = (rows: FakeProductRow[]) =>
   fakeModel('product', {
     findMany: async ({ where }: { where: Record<string, any> }) =>
@@ -238,7 +244,9 @@ const fakeProducts = (rows: FakeProductRow[]) =>
         if (where.merchantId !== undefined && p.merchantId !== where.merchantId) return false;
         if (where.agentEnabled !== undefined && p.agentEnabled !== where.agentEnabled) return false;
         if (where.available !== undefined && p.available !== where.available) return false;
+        if (where.stockStatus !== undefined && p.stockStatus !== where.stockStatus) return false;
         if (where.id?.in && !where.id.in.includes(p.id)) return false;
+        if (where.name?.contains && !p.name.toLowerCase().includes(String(where.name.contains).toLowerCase())) return false;
         return true;
       }),
   });
@@ -411,7 +419,7 @@ describe('createOrder', () => {
     assert.equal(created.length, 0);
   });
 
-  it('refuses an out-of-stock variant', async () => {
+  it('refuses an out-of-stock variant and names both product and option', async () => {
     fakeModel('commune', { findMany: async () => [{ name: 'Es Senia' }] });
     fakeProducts([
       makeProduct({
@@ -434,6 +442,50 @@ describe('createOrder', () => {
 
     assert.equal(result.success, false);
     assert.equal(result.errorCode, 'OUT_OF_STOCK');
+    assert.match(result.error ?? '', /Shoes/);
+    assert.match(result.error ?? '', /42 \/ Black/);
+  });
+
+  it('refuses a missing, unknown or foreign variantId for a product with options as INVALID_ARGUMENT', async () => {
+    const created = setupCreateTx();
+    fakeModel('commune', { findMany: async () => [{ name: 'Es Senia' }] });
+    fakeProducts([
+      makeProduct({
+        id: 'p1',
+        name: 'Shoes',
+        price: 12000,
+        variants: [
+          { id: 'v42', title: '42 / Black', option1: '42', option2: 'Black', price: '12000', inventory_management: 'shopify', inventory_quantity: 5 },
+          { id: 'v43', title: '43 / White', option1: '43', option2: 'White', price: '13000', inventory_management: 'shopify', inventory_quantity: 5 },
+        ],
+      }),
+      makeProduct({
+        id: 'p2',
+        name: 'Hoodie',
+        price: 6000,
+        variants: [{ id: 'v-hoodie-m', title: 'M', option1: 'M', price: '6000', inventory_management: null }],
+      }),
+    ]);
+    fakeModel('subscription', activeSubscription());
+    fakeModel('order', { findFirst: async () => null, count: async () => 0 });
+
+    for (const [label, line] of [
+      ['missing', { productId: 'p1', quantity: 1 }],
+      ['unknown', { productId: 'p1', variantId: 'v-does-not-exist', quantity: 1 }],
+      ['foreign', { productId: 'p1', variantId: 'v-hoodie-m', quantity: 1 }],
+    ] as const) {
+      const result = await executeTool(
+        'createOrder',
+        { items: [line], wilaya: 'Oran', commune: 'Es Senia', address: 'x', ...ids },
+        { idempotencyKey: `draft-${label}` },
+      );
+      assert.equal(result.success, false, label);
+      assert.equal(result.errorCode, 'INVALID_ARGUMENT', label);
+      assert.match(result.error ?? '', /Shoes/, label);
+      assert.equal(result.data?.productId, 'p1', label);
+      assert.equal(result.data?.optionError, label === 'missing' ? 'missing_option' : 'unknown_option', label);
+    }
+    assert.equal(created.length, 0);
   });
 
   it('returns the existing order on a repeated idempotency key', async () => {
@@ -475,6 +527,43 @@ describe('createOrder', () => {
 
     assert.equal(result.success, false);
     assert.match(result.error ?? '', /subscription in Billing/);
+  });
+});
+
+describe('searchProducts', () => {
+  it('returns options and optionNames for each product', async () => {
+    fakeProducts([
+      makeProduct({
+        id: 'p1',
+        name: 'Nike Air Max',
+        price: 12000,
+        optionNames: ['Size', 'Color'],
+        variants: [
+          { id: 10, title: '42 / Black', option1: '42', option2: 'Black', price: '12000', inventory_management: 'shopify', inventory_quantity: 3 },
+          { id: 11, title: '43 / Red', option1: '43', option2: 'Red', price: '13000', inventory_management: 'shopify', inventory_quantity: 0 },
+        ],
+      }),
+      makeProduct({
+        id: 'p2',
+        name: 'Montre Casio',
+        price: 4500,
+        optionNames: [],
+        variants: [{ id: 20, title: 'Default Title', option1: 'Default Title', price: '4500', inventory_management: null }],
+      }),
+    ]);
+
+    const result = await executeTool('searchProducts', { product: '', merchantId: 'm1', conversationId: 'conv1' });
+
+    assert.equal(result.success, true);
+    const products = result.data?.products as any[];
+    assert.equal(products.length, 2);
+    assert.deepEqual(products[0].optionNames, ['Size', 'Color']);
+    assert.deepEqual(products[0].options, [
+      { variantId: '10', values: ['42', 'Black'], label: '42 / Black', price: 12000, inStock: true },
+      { variantId: '11', values: ['43', 'Red'], label: '43 / Red', price: 13000, inStock: false },
+    ]);
+    assert.deepEqual(products[1].optionNames, []);
+    assert.deepEqual(products[1].options, []);
   });
 });
 

@@ -11,6 +11,8 @@ import { orderInclude, serializeOrder, type OrderWithRelations } from './seriali
 import { holdAgent } from './holdAgent';
 import { announceOrderCreated } from './announceOrder';
 import { FakeOrderInput } from '../../validators/order.validator';
+import { resolveOrderVariant } from '../../connections/productOptions';
+import { roundMoney } from './orderItems';
 import eventBus from '../../events/eventBus';
 import { assertUsageLimit } from '../billing/billing.quota';
 
@@ -158,6 +160,14 @@ export const ingestOrder = async (input: FakeOrderInput) => {
     throw new Error(`Product ${input.productId} not found for merchant ${input.merchantId}`);
   }
 
+  const resolved = resolveOrderVariant(product, input.variantId);
+  if (!resolved.ok) {
+    const err: any = new Error(resolved.error);
+    err.status = 400;
+    err.code = resolved.errorCode;
+    throw err;
+  }
+
   const customer = await prisma.customer.upsert({
     where: { merchantId_phone: { merchantId: input.merchantId, phone: input.customerPhone } },
     update: { name: input.customerName },
@@ -173,7 +183,7 @@ export const ingestOrder = async (input: FakeOrderInput) => {
     console.warn(`[orders] no delivery cost configured for wilaya "${input.wilaya}" — defaulting to 0`);
   }
   const deliveryCostValue = deliveryCost?.cost ?? 0;
-  const totalAmount = product.price * input.quantity + deliveryCostValue;
+  const totalAmount = roundMoney(resolved.unitPrice * input.quantity + deliveryCostValue);
 
   const platformOrderId = input.platformOrderId ?? `FAKE-${Date.now()}`;
 
@@ -195,10 +205,10 @@ export const ingestOrder = async (input: FakeOrderInput) => {
             {
               productId: product.id,
               productName: product.name,
-              variantId: null,
-              optionLabel: '',
+              variantId: resolved.variantId,
+              optionLabel: resolved.optionLabel,
               quantity: input.quantity,
-              unitPrice: product.price,
+              unitPrice: resolved.unitPrice,
               position: 0,
             },
           ],

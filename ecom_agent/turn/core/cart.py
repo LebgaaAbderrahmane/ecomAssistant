@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
-from turn.core.session import CartItem, Draft, Product, ReplaceItem, Session, State
+from turn.core import options
+from turn.core.session import CartItem, Draft, Option, PickOption, Product, ReplaceItem, Session, State
 from turn.core.understood import CartOp
 
 
@@ -40,6 +41,15 @@ def pick_product(op: CartOp, shown: list[Product], items: list[CartItem]) -> Pic
         if len(matches) == 1:
             return matches[0]
         return Unclear(matches) if matches else NotShown(op.product)
+    if op.options and len(items) == 1:
+        # "43 plutôt" is about the Cart line, "hadi 42" about the one other product just shown.
+        in_cart = items[0].product
+        other = shown[0] if len(shown) == 1 and shown[0].id != in_cart.id else None
+        if other is None:
+            if in_cart.options or len(shown) < 2:
+                return in_cart
+        elif options.has_word(in_cart, op.options) and (op.op == "replace" or not options.has_word(other, op.options)):
+            return in_cart
     if len(shown) == 1:
         return shown[0]
     if op.op == "add" and op.quantity is not None and len(items) == 1:
@@ -73,14 +83,28 @@ def match_name(name: str, products: list[Product]) -> list[Product]:
     return [p for p in products if all(w in p.name.casefold() for w in words)]
 
 
-def add(session: Session, product: Product, quantity: int | None) -> bool:
+def line_key(item: CartItem) -> tuple[str, str | None]:
+    """Two lines of the same product with different options stay separate (#187)."""
+    return item.product.id, (item.option.variant_id if item.option else None)
+
+
+def add(
+    session: Session,
+    product: Product,
+    quantity: int | None,
+    *,
+    option: Option | None = None,
+    chosen: dict[int, str] | None = None,
+    previous: PickOption | None = None,
+) -> bool:
     """False: over MAX_QUANTITY, nothing changed."""
     items = session.draft.cart if session.draft else []
-    existing = next((i for i in items if i.product.id == product.id), None)
+    wanted_key = (product.id, option.variant_id if option else None)
+    existing = next((i for i in items if line_key(i) == wanted_key), None)
     # "ok nheb Nike" again is not one more. Only a number adds.
     if existing and quantity is None:
         return True
-    item = CartItem(product=product, quantity=_at_least_one(quantity))
+    item = CartItem(product=product, quantity=_at_least_one(quantity), option=option)
     total = item.quantity + (existing.quantity if existing else 0)
     if total > MAX_QUANTITY:
         return False
@@ -88,17 +112,24 @@ def add(session: Session, product: Product, quantity: int | None) -> bool:
     if existing:
         existing.quantity = total
     elif len(draft.cart) >= MAX_CART_ITEMS:
-        session.open_question = ReplaceItem(offered=item)
+        prev = previous or (session.open_question if isinstance(session.open_question, PickOption) else None)
+        session.open_question = ReplaceItem(offered=item, chosen=dict(chosen or {}), previous=prev)
     else:
         draft.cart.append(item)
     return True
 
 
-def replace(session: Session, product: Product, quantity: int | None) -> bool:
+def replace(
+    session: Session,
+    product: Product,
+    quantity: int | None,
+    *,
+    option: Option | None = None,
+) -> bool:
     """Keeps the last item's quantity unless a new one is given. False: over MAX_QUANTITY."""
     items = session.draft.cart if session.draft else []
     keep = items[-1].quantity if items and quantity is None else quantity
-    item = CartItem(product=product, quantity=_at_least_one(keep))
+    item = CartItem(product=product, quantity=_at_least_one(keep), option=option)
     if item.quantity > MAX_QUANTITY:
         return False
     open_draft(session).cart[-1:] = [item]

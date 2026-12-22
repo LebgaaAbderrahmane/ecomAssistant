@@ -6,13 +6,14 @@ import pytest
 from turn.ai.prompts.phrase import phrase_prompt
 from turn.ai.prompts.templates import human_will_reply, template_reply, template_text
 from turn.core.reply import (
-    AnswerCodFirst, AskDeliveryPlace, HowCanIHelp, NotUnderstood, StillThere, AskNewOrder, DeliveryCost, DeliveryUnknown, DraftClosed, NoOrder, OrderStatusInfo,
+    AnswerCodFirst, AskDeliveryPlace, AskOption, HowCanIHelp, NotUnderstood, OptionGroup, OptionNotFound, OptionPrice,
+    OptionSoldOut, StillThere, AskNewOrder, DeliveryCost, DeliveryUnknown, DraftClosed, NoOrder, OrderStatusInfo,
     AnythingElse, AskCodConfirm, AskWhatToChange, CannotChangeProduct, Goodbye, OrderChanged, ProductUnavailable,
     Summary, TooLateToChange,
     UnknownCommune, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
     NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductDetails, ProductList, QuantityTooHigh, Reply,
 )
-from turn.core.session import CartItem, DeliveryAddress, Product
+from turn.core.session import CartItem, DeliveryAddress, Option, Product
 from turn.core.shop_settings import ShopSettings
 from turn.core.understood import Language
 
@@ -30,6 +31,24 @@ ONE_OF_EACH = {
     OrderCancelled: OrderCancelled(product_name="Nike Air Max"),
     OneMoment: OneMoment(),
     AskWhich: AskWhich(products=[NIKE, WATCH]),
+    AskOption: AskOption(
+        product_name="Nike Air Max",
+        missing_names=["Color"],
+        chosen=["42"],
+        groups=[OptionGroup(group=None, values=["Black", "White"])],
+    ),
+    OptionSoldOut: OptionSoldOut(
+        product_name="Nike Air Max",
+        wanted="42 / Red",
+        chosen=["42"],
+        available=[OptionGroup(group=None, values=["Black", "White"])],
+    ),
+    OptionNotFound: OptionNotFound(
+        product_name="Nike Air Max",
+        wanted="45",
+        chosen=[],
+        available=[OptionGroup(group="Black", values=["42", "43"])],
+    ),
     CartChanged: CartChanged(cart=[CartItem(product=NIKE, quantity=2)]),
     OfferReplace: OfferReplace(current=NIKE, new=WATCH),
     AskWilaya: AskWilaya(),
@@ -143,3 +162,29 @@ def test_the_details_text_never_shows_the_photo_link():
 
     assert text == "Nike Air Max: 12000 DZD\nSemelle air"
     assert "https://x/1.png" not in phrase_prompt([details], "french", ShopSettings())
+
+
+def test_option_price_and_label_show_in_cart_and_summary():
+    opt = Option(variant_id="v42", values=["42", "Black"], label="42 / Black", price=Decimal("13500"), in_stock=True)
+    item = CartItem(product=NIKE, quantity=2, option=opt)
+    text = template_reply(CartChanged(cart=[item]), "french")
+    assert "2 x Nike Air Max (42 / Black): 27000 DZD" in text
+
+
+def test_product_list_shows_price_from_and_option_prices():
+    listed = template_reply(ProductList(query="", products=[NIKE], price_from={"p1": Decimal("12000")}), "french")
+    assert "à partir de 12000 DZD" in listed
+
+    single = template_reply(
+        ProductList(
+            query="Nike",
+            products=[NIKE],
+            option_prices=[
+                OptionPrice(price=Decimal("12000"), options=[OptionGroup(values=["42", "43"])]),
+                OptionPrice(price=Decimal("13500"), options=[OptionGroup(values=["44"])]),
+            ],
+        ),
+        "french",
+    )
+    assert "12000 DZD" in single and "42, 43" in single
+    assert "13500 DZD" in single and "44" in single

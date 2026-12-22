@@ -19,8 +19,9 @@ from turn.ai.prompts.templates import human_will_reply, template_text
 from turn.ai.understand import understand
 from turn.core.address import ignore_street_numbers
 from turn.core.chat import ChatLine
+from turn.core.options import fix_option_answer
 from turn.core.quick_check import quick_understood
-from turn.core.reply import ProductDetails, Reply
+from turn.core.reply import AskOption, OptionNotFound, OptionSoldOut, ProductDetails, Reply
 from turn.core.session import Session, UnreadMessage
 from turn.core.shop_settings import ShopSettings, reply_language
 from turn.core.transition import (
@@ -164,7 +165,7 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
             if all(m.text.startswith(PHOTO_MARK) for m in unread):
                 # Only photos: the customer wrote nothing, so a receipt can never confirm or cancel an order.
                 heard = heard.model_copy(update={"answer": None, "cancel": False, "angry": False, "wants_human": False})
-            return ignore_street_numbers(heard, text)
+            return fix_option_answer(ignore_street_numbers(heard, text), session, text)
         case Trigger.ORDER_CREATED:
             return OrderCreated()
         case Trigger.HANDBACK | Trigger.ORDER_CONFIRMED:
@@ -263,7 +264,7 @@ def _run_effects(
         match effect:
             case Say(reply=reply):
                 # Two events of one Turn can ask the same question; the customer reads it once.
-                if reply not in replies:
+                if reply not in replies and not _asked_already(reply, replies):
                     replies.append(reply)
             case Escalate(reason=reason):
                 return session, [], reason
@@ -278,8 +279,19 @@ def _run_effects(
                 if not is_read:
                     # Saved now, so a later failure cannot make the Session forget what back already did.
                     deps.store.save(session)
-                pending.extend(effects)
+                if isinstance(result, ProductGone):
+                    # The stock is read again before a side question shows the old options.
+                    pending.extendleft(reversed(effects))
+                else:
+                    pending.extend(effects)
     return session, replies, None
+
+
+def _asked_already(reply: Reply, replies: list[Reply]) -> bool:
+    """A sold out option is said with what is left, so the option question adds nothing."""
+    return isinstance(reply, AskOption) and any(
+        isinstance(r, OptionSoldOut | OptionNotFound) and r.product_name == reply.product_name for r in replies
+    )
 
 
 def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
@@ -293,8 +305,8 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
                 return OrderMade(order_id=tools.create_order(draft_id, item, address, timeout=timeout))
             except CommuneUnknown:
                 return CommuneRejected(request=effect)
-            except ProductUnavailable:
-                return ProductGone(request=effect)
+            except ProductUnavailable as exc:
+                return ProductGone(request=effect, option_error=exc.option_error)
         case CalculateShipping(wilaya=wilaya):
             return ShippingFound(request=effect, cost=tools.shipping_cost(wilaya, timeout=timeout))
         case CheckCommune(wilaya=wilaya, commune=commune):

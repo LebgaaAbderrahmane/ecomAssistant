@@ -29,7 +29,7 @@ import {
   roundMoney,
   totalOrderQuantity,
 } from '../../orders/orderItems';
-import { cleanOptionLabel, variantCanBuy, type ShopifyVariant } from '../../../connections/shopifyMapping';
+import { productOptions, resolveOrderVariant } from '../../../connections/productOptions';
 import {
   buildProductCatalog,
   fetchProductsByIds,
@@ -125,6 +125,8 @@ function formatProducts(products: Product[]) {
     stockStatus: p.stockStatus,
     description: plainText(p.description),
     imageUrl: (p.images as string[] | null)?.[0] ?? '',
+    options: productOptions(p.variants, p.price),
+    optionNames: Array.isArray(p.optionNames) ? p.optionNames : [],
   }));
 }
 
@@ -582,33 +584,26 @@ const createOrder: ToolHandler = async (entities, ctx) => {
           };
         }
 
-        let variantId: string | null = null;
-        let optionLabel = '';
-        let unitPrice = product.price;
-
-        if (wanted.variantId) {
-          const variants = Array.isArray(product.variants) ? (product.variants as ShopifyVariant[]) : [];
-          const variant = variants.find((v) => v?.id != null && String(v.id) === wanted.variantId);
-          if (!variant) {
-            return { ok: false, failure: { success: false, errorCode: 'NOT_FOUND', error: `Option not found for product "${product.name}"` } };
-          }
-          if (!variantCanBuy(variant)) {
-            return { ok: false, failure: { success: false, errorCode: 'OUT_OF_STOCK', error: `Product "${product.name}" is out of stock` } };
-          }
-          variantId = String(variant.id);
-          optionLabel = cleanOptionLabel(variant.title);
-          unitPrice = variant.price != null ? parseFloat(variant.price) : product.price;
-        } else if (product.stockStatus === 'out_of_stock') {
-          return { ok: false, failure: { success: false, errorCode: 'OUT_OF_STOCK', error: `Product "${product.name}" is out of stock` } };
+        const resolved = resolveOrderVariant(product, wanted.variantId);
+        if (!resolved.ok) {
+          return {
+            ok: false,
+            failure: {
+              success: false,
+              errorCode: resolved.errorCode,
+              error: resolved.error,
+              data: { productId: product.id, optionError: resolved.reason },
+            },
+          };
         }
 
         linesToCreate.push({
           productId: product.id,
           productName: product.name,
-          variantId,
-          optionLabel,
+          variantId: resolved.variantId,
+          optionLabel: resolved.optionLabel,
           quantity: wanted.quantity,
-          unitPrice: roundMoney(unitPrice),
+          unitPrice: resolved.unitPrice,
           position,
         });
       }

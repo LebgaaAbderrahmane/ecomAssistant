@@ -54,8 +54,11 @@ A reminder the agent sends when the customer stops answering while a Draft is op
 _Avoid_: nudge, relance
 
 **Cart**:
-The products in a Draft, each with a quantity. The customer can add, remove, replace a product or change a quantity.
+The products in a Draft, each with its chosen option (if any) and a quantity. The customer can add, remove, replace a product or change a quantity.
 _Avoid_: basket, items
+
+**Product option**:
+One buyable version of a product (size, color, etc.), from Shopify `Product.variants`, with its own price and stock. A product whose only variant is "Default Title" has no options.
 
 **Order line**:
 One product in an order, with its option, quantity and the unit price of that day (`OrderItem`). An order can hold many.

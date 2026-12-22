@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, model_validator
 
 # LLM 1 output. Groq strict mode needs every field required: nullable, no defaults.
 
@@ -17,8 +17,23 @@ class CartOp(BaseModel):
     product: str | None
     position: int | None
     quantity: int | None
+    # Option words the customer said ("42", "Black"). Kept required in the JSON schema for Groq strict mode.
+    options: list[str]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_options(cls, data: Any) -> Any:
+        # Old Session rows saved before options had no "options" key on CartOp.
+        if isinstance(data, dict) and "options" not in data:
+            return {**data, "options": []}
+        return data
 
     _clean = field_validator("product")(_text)
+
+    @field_validator("options")
+    @classmethod
+    def _clean_options(cls, values: list[str]) -> list[str]:
+        return [cleaned for v in values if (cleaned := (v or "").strip())]
 
 
 class Understood(BaseModel):

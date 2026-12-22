@@ -9,7 +9,7 @@ from models.backend import BackendContext, BackendOrder
 from tools import grpc as tool_grpc
 from turn.core.chat import ChatLine
 from turn.core.orders import BackOrder
-from turn.core.session import CartItem, DeliveryAddress, Product
+from turn.core.session import CartItem, DeliveryAddress, Option, Product
 
 # call_tool(name, args, timeout=seconds, idempotency_key=key or None) -> back's JSON answer.
 CallTool = Callable[..., str]
@@ -33,7 +33,11 @@ class CommuneUnknown(Exception):
 
 
 class ProductUnavailable(Exception):
-    """Out of stock or gone. No order was made."""
+    """Out of stock, gone, or rejected for a missing/unknown option. No order was made."""
+
+    def __init__(self, message: str, *, option_error: str | None = None) -> None:
+        super().__init__(message)
+        self.option_error = option_error
 
 
 class OrderRefused(Exception):
@@ -111,15 +115,21 @@ class BackTools:
 
     def create_order(self, draft_id: str, item: CartItem, address: DeliveryAddress, *, timeout: float) -> str:
         """A repeated draft_id returns the order made the first time."""
+        line: dict = {"productId": item.product.id, "quantity": item.quantity}
+        if item.option is not None:
+            line["variantId"] = item.option.variant_id
         args = {
-            "items": [{"productId": item.product.id, "quantity": item.quantity}],
+            "items": [line],
             "wilaya": address.wilaya, "commune": address.commune, "address": address.street,
         }
         data = self._call("createOrder", args, timeout, idempotency_key=draft_id)
-        if data.get("error_code") == _ErrorCode.ERROR_CODE_UNKNOWN_COMMUNE:
+        code = data.get("error_code")
+        if code == _ErrorCode.ERROR_CODE_UNKNOWN_COMMUNE:
             raise CommuneUnknown(address.commune)
-        if data.get("error_code") in (_ErrorCode.ERROR_CODE_OUT_OF_STOCK, _ErrorCode.ERROR_CODE_NOT_FOUND):
-            raise ProductUnavailable(item.product.name)
+        if code in (_ErrorCode.ERROR_CODE_OUT_OF_STOCK, _ErrorCode.ERROR_CODE_NOT_FOUND):
+            raise ProductUnavailable(item.display_name(), option_error=data.get("optionError"))
+        if code == _ErrorCode.ERROR_CODE_INVALID_ARGUMENT and data.get("optionError"):
+            raise ProductUnavailable(item.display_name(), option_error=str(data["optionError"]))
         if "orderId" not in data:
             raise ToolFailed(f"createOrder: {data.get('error') or data}")
         return str(data["orderId"])
@@ -176,6 +186,16 @@ def _utc(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
+def _option(raw: dict) -> Option:
+    return Option(
+        variant_id=str(raw["variantId"]),
+        values=[str(v) for v in (raw.get("values") or [])],
+        label=str(raw.get("label") or ""),
+        price=Decimal(str(raw["price"])),
+        in_stock=bool(raw.get("inStock", True)),
+    )
+
+
 def _product(raw: dict) -> Product:
     return Product(
         id=str(raw["id"]),
@@ -183,6 +203,8 @@ def _product(raw: dict) -> Product:
         price=raw["price"],
         currency=raw.get("currency") or "DZD",
         stock_status=raw.get("stockStatus") or "",
+        options=[_option(o) for o in (raw.get("options") or [])],
+        option_names=[str(n) for n in (raw.get("optionNames") or [])],
         description=raw.get("description") or "",
         image_url=raw.get("imageUrl") or "",
     )
@@ -197,12 +219,24 @@ def _back_order(raw: BackendOrder) -> BackOrder:
         if line.quantity < 1:
             raise ToolFailed(f"the order {raw.order_id} has quantity {line.quantity}")
         price = Decimal(str(line.unit_price)).quantize(Decimal("0.01"))
+        opt = (
+            Option(
+                variant_id=line.variant_id,
+                values=[line.option_label] if line.option_label else [],
+                label=line.option_label,
+                price=price,
+                in_stock=True,
+            )
+            if (line.variant_id or line.option_label)
+            else None
+        )
         cart.append(
             CartItem(
                 product=Product(
                     id=line.product_id, name=line.product_name, price=price, currency=currency, stock_status="",
                 ),
                 quantity=line.quantity,
+                option=opt,
             )
         )
     return BackOrder(

@@ -154,6 +154,7 @@ model Product {
   currency          String   @default("DZD")
   images            Json
   variants          Json
+  optionNames       Json     @default("[]")
   stockStatus       String   @default("in_stock")
   category          String?
   agentEnabled      Boolean  @default(true)

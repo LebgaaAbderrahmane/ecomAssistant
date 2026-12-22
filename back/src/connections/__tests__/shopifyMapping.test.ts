@@ -34,6 +34,25 @@ describe('productFromShopify', () => {
     assert.equal(available({ status: 'archived' }), false);
     assert.equal(available({ published_at: null }), false);
   });
+
+  it('sets price to the lowest in-stock variant price and saves optionNames', () => {
+    const shoes = {
+      ...snowboard,
+      title: 'Shoes',
+      options: [
+        { name: 'Size', position: 1, values: ['41', '42', '43'] },
+        { name: 'Color', position: 2, values: ['Black'] },
+      ],
+      variants: [
+        { id: 1, title: '41 / Black', option1: '41', option2: 'Black', price: '10000.00', inventory_management: 'shopify', inventory_policy: 'deny', inventory_quantity: 0 },
+        { id: 2, title: '42 / Black', option1: '42', option2: 'Black', price: '13000.00', inventory_management: 'shopify', inventory_policy: 'deny', inventory_quantity: 2 },
+        { id: 3, title: '43 / Black', option1: '43', option2: 'Black', price: '12000.00', inventory_management: 'shopify', inventory_policy: 'deny', inventory_quantity: 1 },
+      ],
+    };
+    const product = productFromShopify(shoes, 'DZD');
+    assert.equal(product.price, 12000);
+    assert.deepEqual(product.optionNames, ['Size', 'Color']);
+  });
 });
 
 describe('normalizePhone', () => {

@@ -139,3 +139,13 @@ cases:
   expected_output:
     escalated: true
   metadata: {lang: derdja_arabic}
+
+# Sold out option: tells the customer what is left and never picks another one
+- name: option_sold_out_shows_remaining_derdja
+  inputs:
+    steps: ["nheb Baskets Puma 42 7amra", "mela dirli 43", "Oran, Es Senia, rue 5", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p4, variantId: p4-43-blk, optionLabel: "43 / Black", quantity: 1, totalAmount: 10100}
+    reply: says 42 Red is sold out and shows remaining in-stock options without picking another, then takes 43 / Black automatically (only one 43 left) and confirms
+  metadata: {lang: derdja_latin}
