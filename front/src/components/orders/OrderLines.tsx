@@ -44,15 +44,6 @@ export function orderLinesSummaryParts(
   return { primary: first.productName, suffix: null, title }
 }
 
-export function formatOrderLinesSummary(
-  items: readonly OrderLineSummaryItem[],
-  language?: string,
-): string {
-  if (items.length === 0) return ''
-  const { primary, suffix } = orderLinesSummaryParts(items, language)
-  return suffix ? `${primary} ${suffix}` : primary
-}
-
 export function orderProductSortKey(items: readonly OrderLineSummaryItem[]): string {
   return items.map((item) => item.productName).join(', ')
 }
