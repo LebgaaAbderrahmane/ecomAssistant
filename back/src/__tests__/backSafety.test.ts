@@ -65,6 +65,12 @@ describe('back answers bad requests and stays up', () => {
     });
   }
 
+  // Values that cannot become text broke the code before its try/catch. The first one needs no login.
+  it('Shopify routes answer strange values', async () => {
+    assert.equal((await call('GET', '/store-connection/shopify/callback?hmac=x&a[toString]=1')).status, 500);
+    assert.equal((await call('PATCH', '/store-connection/shopify/store-settings', { currency: { toString: 1 } })).status, 500);
+  });
+
   // Two spaces: the exact bytes are signed, not the parsed JSON.
   const ping = '{"event":"ping",  "sessionId":"s1"}';
   // HMAC-SHA256 of `ping` with the secret above, computed outside this code.

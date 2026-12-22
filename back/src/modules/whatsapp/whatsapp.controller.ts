@@ -104,7 +104,7 @@ export async function handleWebhook(
 ) {
   try {
     if (!isSignedByOpenWA(req)) {
-      console.warn("[WhatsApp] Webhook refused: wrong signature. If OPENWA_WEBHOOK_SECRET changed, connect WhatsApp again.");
+      console.warn("[WhatsApp] Webhook refused: wrong signature. If OPENWA_WEBHOOK_SECRET changed, delete the session and pair WhatsApp again.");
       return res.status(401).json({ message: "Invalid webhook signature" });
     }
 

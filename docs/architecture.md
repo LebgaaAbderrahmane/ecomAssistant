@@ -142,7 +142,7 @@ In this order:
 9. The API router (`routes/index.ts`).
 10. An error handler that returns `err.message`.
 
-Express 4 does not catch errors thrown inside `async` handlers. Handlers without their own `try/catch` can crash the process.
+Express 4 does not catch errors thrown inside `async` handlers. One such error stops the whole process. A handler with any code outside a `try/catch` must be wrapped in `asyncHandler` (`lib/asyncHandler.ts`).
 
 ### 4.4 Route map
 
@@ -385,12 +385,12 @@ Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOST
 - `GET /whatsapp/session/qr` returns the current OpenWA QR without recreating the session, `202 {pending:true}` while no QR is ready (including an authenticating scan), or `409` when the session is unavailable. It lets the onboarding page refresh the QR and resume a pending session after a page reload.
 - Onboarding shows the QR with a 20 s countdown, refreshes it before expiry, recreates the session when a code stays stale, and polls status with backoff, a 120 s timeout and cleanup on success/timeout/unmount. The pairing-code tab uses the same polling lifecycle.
 - All merchants use one OpenWA admin key (`OPENWA_API_KEY`).
-- After `openwa` restarts, it connects every paired session again (`AUTO_START_SESSIONS=true` in `docker-compose.yml`).
+- Sessions do not restart by themselves after `openwa` restarts (`AUTO_START_SESSIONS` is off). Do not just turn it on: it also starts the sessions that a merchant disconnected on purpose.
 
 ### 5.3 Inbound
 
 `whatsapp.controller.ts::handleWebhook`:
-1. Check `X-OpenWA-Signature` on the raw body, in dev too. A wrong one gets 401. The secret is set when the session is made, so after a change of `OPENWA_WEBHOOK_SECRET` connect WhatsApp again.
+1. Check `X-OpenWA-Signature` on the raw body, in dev too. A wrong one gets 401. The secret is set when the session is made, so after a change of `OPENWA_WEBHOOK_SECRET` delete the session and pair WhatsApp again. Reconnect is not enough.
 2. Find the `WhatsAppSession` by `sessionId`. Unknown session: ignore.
 3. Find the sender's phone. If the sender is a WhatsApp LID, try to resolve it to a phone.
 4. Find the conversation for that customer.

@@ -103,8 +103,6 @@ services:
       - QUEUE_ENABLED=false
       - ALLOW_DEV_API_KEY=true
       - ENGINE_TYPE=baileys
-      # Connect every paired WhatsApp again after a restart.
-      - AUTO_START_SESSIONS=true
       - SSRF_ALLOWED_HOSTS=back,host.docker.internal
       - RESOLVE_LID_TO_PHONE=true
       # 18 MB. A bigger file is left out of the webhook: as base64 it passes back's 25 MB limit (back/src/app.ts).
