@@ -37,6 +37,7 @@ def sync(session: Session, order: BackOrder | None, *, handback: bool = False) -
     waiting = order.status == PENDING
     if not known:
         session.draft = None
+        session.waiting_ops = []
         if handback:
             session.shown_products = []
     session.order = PlacedOrder(
@@ -58,6 +59,7 @@ def sync(session: Session, order: BackOrder | None, *, handback: bool = False) -
 
 def forget_order(session: Session) -> None:
     session.order = None
+    session.waiting_ops = []
     if session.state in (State.COD_PENDING, State.ORDERED):
         session.state = State.BROWSING
         session.open_question = None

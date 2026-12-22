@@ -3,7 +3,7 @@ import pytest
 
 from turn.ai.prompts.understand import UNDERSTAND
 from turn.core.session import (
-    ConfirmCodOrder, ConfirmSummary, DeliveryAddress, NewOrderQuestion, PickProduct, PlacedOrder, ReplaceItem, State,
+    ConfirmCodOrder, ConfirmSummary, DeliveryAddress, NewOrderQuestion, PickProduct, PlacedOrder, State,
 )
 from turn.run import run_turn
 
@@ -149,38 +149,10 @@ def test_a_product_question_in_collecting_is_not_an_add_to_the_cart(make_deps, s
 
     sent = say(make_deps, "nheb montre", cart_ops=[op("add", "montre", 1)])[1]
 
-    assert "offer_replace" in sent
+    assert "cart_changed" in sent
 
 
 # The open question comes back
-
-def test_a_side_question_after_the_replace_offer_keeps_the_offer_open(make_deps, shop, store):
-    say(make_deps, "nheb 2 Nike", cart_ops=[op("add", "Nike", 2)])
-    say(make_deps, "w zid montre", cart_ops=[op("add", "montre")])
-    assert isinstance(store.load("c1").open_question, ReplaceItem)
-    shop.calls.clear()
-
-    sent = ask_delivery(make_deps, "Oran")
-
-    assert "delivery_cost" in sent and "offer_replace" in sent
-    session = store.load("c1")
-    assert isinstance(session.open_question, ReplaceItem)
-    assert [i.product.name for i in session.draft.cart] == ["Nike Air Max"]
-
-    say(make_deps, "wah", answer="yes")
-
-    assert [i.product.name for i in store.load("c1").draft.cart] == ["Montre Casio"]
-
-
-def test_a_product_question_after_the_replace_offer_keeps_the_offer_open(make_deps, shop, store):
-    say(make_deps, "nheb 2 Nike", cart_ops=[op("add", "Nike", 2)])
-    say(make_deps, "w zid montre", cart_ops=[op("add", "montre")])
-
-    sent = say(make_deps, "3andkom hoodie?", search="hoodie", question="other")[1]
-
-    assert "product_list" in sent and "offer_replace" in sent
-    assert isinstance(store.load("c1").open_question, ReplaceItem)
-
 
 def test_a_side_question_after_which_one_asks_which_one_again(make_deps, shop, store):
     say(make_deps, "3andkom nike hoodie?", search="nike hoodie", question="other")
@@ -463,7 +435,7 @@ def test_yes_to_a_new_order_opens_a_new_draft_with_a_new_key(make_deps, shop, st
     say(make_deps, "wah", answer="yes")
 
     create = next(c for c in shop.calls if c["name"] == "createOrder")
-    assert create["args"]["items"] == [{"productId": "p2", "quantity": 1}]
+    assert create["args"]["items"] == [{"productId": "p2", "quantity": 1, "unitPrice": 4500.0}]
     assert create["key"] == session.draft.id
     assert store.load("c1").order.cart[0].product.id == "p2"
 

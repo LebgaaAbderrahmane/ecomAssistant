@@ -49,7 +49,7 @@ def test_yes_makes_the_order_with_the_draft_id_then_confirms_it(make_deps, shop,
     create = shop.calls[0]
     assert create["key"] == draft_id
     assert create["args"] == {
-        "items": [{"productId": "p1", "quantity": 2}],
+        "items": [{"productId": "p1", "quantity": 2, "unitPrice": 12000.0}],
         "wilaya": "Oran", "commune": "Es Senia", "address": "cité 200 logements",
     }
     assert "order_confirmed" in sent
@@ -127,15 +127,25 @@ def test_no_with_a_change_shows_the_new_summary(make_deps, shop, store):
     assert store.load("c1").state == State.SUMMARY_SENT
 
 
-def test_yes_with_a_change_keeps_both(make_deps, shop, store):
+def test_yes_with_a_change_shows_the_new_summary_and_waits(make_deps, shop, store):
     fill_draft(make_deps)
     shop.calls.clear()
 
-    say(make_deps, "wah, w zid wa7ed", answer="yes", cart_ops=[op("add", quantity=1)])
+    _, sent = say(make_deps, "wah, w zid wa7ed", answer="yes", cart_ops=[op("add", quantity=1)])
 
-    assert [c["name"] for c in shop.calls] == ["createOrder", "confirmOrder"]
+    assert '"kind":"summary"' in sent and shop.calls == []
+    say(make_deps, "wah", answer="yes")
     assert shop.calls[0]["args"]["items"][0]["quantity"] == 3
     assert store.load("c1").order.cart[0].quantity == 3
+
+
+def test_yes_with_only_a_new_address_still_orders(make_deps, shop, store):
+    fill_draft(make_deps)
+    shop.calls.clear()
+
+    say(make_deps, "wah, rue 9", answer="yes", street="rue 9")
+
+    assert shop.calls[0]["name"] == "createOrder" and shop.calls[0]["args"]["address"] == "rue 9"
 
 
 @pytest.mark.parametrize("heard, read", [

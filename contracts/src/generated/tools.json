@@ -142,7 +142,7 @@
           "name": "items",
           "type": "object[]",
           "required": true,
-          "description": "Order lines: [{productId, variantId?, quantity}]"
+          "description": "Order lines: [{productId, variantId?, quantity, unitPrice?}]"
         },
         {
           "name": "wilaya",

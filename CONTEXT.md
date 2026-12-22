@@ -54,7 +54,7 @@ A reminder the agent sends when the customer stops answering while a Draft is op
 _Avoid_: nudge, relance
 
 **Cart**:
-The products in a Draft, each with its chosen option (if any) and a quantity. The customer can add, remove, replace a product or change a quantity.
+The products in a Draft, each with its chosen option (if any) and a quantity. A line is one product and option: the same product in two options is two lines. At most 10 lines and 20 pieces per line. The customer can add, remove, replace a product or change a quantity.
 _Avoid_: basket, items
 
 **Product option**:

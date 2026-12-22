@@ -79,7 +79,7 @@ class Shop(BaseModel):
 
 
 class Chat(BaseModel):
-    """Case input. Steps: customer messages, or @order_created, @handback, @follow_up, @shipped, @merchant_cancelled, @sold_out, @back_up."""
+    """Case input. Steps: customer messages, or @order_created, @handback, @follow_up, @shipped, @merchant_cancelled, @sold_out [product id], @back_up."""
 
     steps: list[str]
     shop: Shop = Shop()
@@ -206,8 +206,9 @@ def _merchant_step(step: str, shop: FakeShop, setup: Shop) -> bool:
         order.update(status="SHIPPED", trackingNumber="TRK1")
     elif step == "@merchant_cancelled" and order:
         order["status"] = "CANCELLED"
-    elif step == "@sold_out":
-        for product in shop.products:
+    elif step.split()[0] == "@sold_out":
+        # "@sold_out p2" empties one product, "@sold_out" all of them.
+        for product in [p for p in shop.products if step.split()[1:] in ([], [p["id"]])]:
             product["stockStatus"] = "OUT_OF_STOCK"
             for opt in product.get("options") or []:
                 opt["inStock"] = False

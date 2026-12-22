@@ -28,18 +28,11 @@ def test_a_customer_starts_an_order(make_deps, shop, store):
     assert "cart_changed" in llm2.prompts[0]
     assert "ask_wilaya" in llm2.prompts[0]
 
-    llm2 = phrases("Tbedel Nike b Montre?")
+    llm2 = phrases("...")
     run_turn(customer_says("w zid montre"), make_deps(understands(cart_ops=[add(product="montre")]), llm2))
     assert shop.calls[-1] == {"name": "searchProducts", "args": {"product": "montre"}}
-    assert cart(store) == [("Nike Air Max", 2)]
-    assert "offer_replace" in llm2.prompts[0]
-
-    llm1 = understands(answer="yes")
-    run_turn(customer_says("wah"), make_deps(llm1, phrases("...")))
-    assert "Montre Casio" in llm1.prompts[0]
-    assert cart(store) == [("Montre Casio", 1)]
+    assert cart(store) == [("Nike Air Max", 2), ("Montre Casio", 1)]
     assert store.load("c1").state == State.COLLECTING
-    assert [c["name"] for c in shop.calls] == ["searchProducts", "searchProducts"]
 
 
 def test_llm1_sees_the_cart(make_deps):
@@ -75,5 +68,5 @@ def test_two_products_and_the_address_in_one_message(make_deps, shop, store, ret
 
     run_turn(customer_says("1 Nike w 1 montre, Oran, Es Senia, rue 5"), make_deps(llm1, llm2))
 
-    assert llm2.prompts[0].count("offer_replace") == 1
+    assert cart(store) == [("Nike Air Max", 1), ("Montre Casio", 1)]
     assert store.load("c1").delivery_address.commune == "Es Senia"

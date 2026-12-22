@@ -6,8 +6,8 @@ from turn.core import address, options
 from turn.core.chat import ChatLine
 from turn.core.reply import AskCommune, AskStreet, AskWilaya
 from turn.core.session import (
-    AnythingElseQuestion, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, NewOrderQuestion, PickOption, PickProduct,
-    Product, ReplaceItem, Session, State,
+    AnythingElseQuestion, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, NewOrderQuestion, PickLine, PickOption, PickProduct,
+    Product, SearchRest, Session, State,
 )
 
 # back writes it before what it sees in a photo (whatsapp.controller.ts).
@@ -50,9 +50,13 @@ Never guess. Only fill what the message says.
   Null when the question names no place. It is never the customer's own address: wilaya, commune and street stay null.
 - cart_ops: changes to the order, in the order the customer said them. One entry per change:
   - add: the customer wants a product ("nheb", "bghit", "je veux", "zid", "أريد").
+    Two products are two entries, each with its own name, quantity and options.
   - remove: the customer takes a product out of the order ("na7i", "enlève").
   - set_qty: the customer gives a new total quantity for a product already in the order.
-  - replace: the customer wants this product instead of the one in the order ("bedel", "plutôt").
+  - replace: the customer wants this instead of something in the order ("bedel", "plutôt"). product = the new
+    one, replaces = the name of the one it takes the place of, null when they do not name it. Only when the
+    customer asks to swap: a second product is an add, never a replace.
+  replaces is null for add, remove and set_qty.
   product = the product name the customer used, null for "it", "this one" or "the first one".
   position = its number in "Products we showed" when the customer points at one ("the first one" = 1,
   "lewla" = 1, "tanya" = 2). Else null.
@@ -64,6 +68,8 @@ Never guess. Only fill what the message says.
   When our last question asks for an option, a bare value like "42" is an option (options ["42"], quantity null,
   street null), never a quantity or a street. "2 en 42" or "zouj f 42" is quantity 2, options ["42"].
   "zid wa7ed" (one more) with no product = add with product null, quantity 1.
+  "both in 42" is one entry per product it is about, each with options ["42"]. "one in 42 and one in 43" is two
+  entries with quantity 1.
   A number inside a street address is never a quantity.
 - wilaya, commune, street: the customer's delivery place, only what this message says.
   Write wilaya and commune in Latin letters with their usual French spelling, even when the customer writes
@@ -83,8 +89,13 @@ Examples (other fields null, false or []):
 - "42" after "Which size/color?" -> cart_ops [add product null quantity null options ["42"]], street null
 - "2 en 42" after "Which size/color?" -> cart_ops [add product null quantity 2 options ["42"]]
 - "bghit lewla" -> cart_ops [add position 1 options []]
+- "nheb Puma 42 w veste M" -> cart_ops [add product "Puma" options ["42"], add product "veste" options ["M"]]
+- "2 f noir w wa7da f blanc" after "Which color?" -> cart_ops [add product null quantity 2 options ["Black"],
+  add product null quantity 1 options ["White"]]
+- "zid wa7da 43" -> cart_ops [add product null quantity 1 options ["43"]]
+- "43 plutôt" -> cart_ops [add product null quantity null options ["43"]]
+- "la chemise, machi les chaussures" -> cart_ops [replace product "chemise" replaces "chaussures"]
 - "dir 3" (the order holds a product) -> cart_ops [set_qty quantity 3 options []]
-- "wah" after "replace X with Y?" -> answer "yes"
 - "la dirli 3 machi wa7da" after the summary -> answer "no", cart_ops [set_qty quantity 3]
 - "la la khaliha, nconfirmi" after "keep the order?" -> answer "yes" (khaliha = leave it as it is, nconfirmi = I confirm)
 - "ih annuliha" after "keep the order?" -> answer "no" (annuliha = cancel it)
@@ -116,8 +127,8 @@ _ANYTHING_ELSE = """\
 We asked if the customer needs anything else (the order is made). yes = they do, no = they don't.
 A thank you alone ("shukran", "merci") has no answer."""
 _NEW_ORDER = """\
-The customer's order is made and can still change, but it holds one product. We asked: a new, separate order for
-the new product? yes = a new order, no = no new order (only the current order stays)."""
+The customer's order is made and can still change, but no product can be added to it. We asked: a new, separate
+order for the new product? yes = a new order, no = no new order (only the current order stays)."""
 _KEEP_ORDER = """\
 You said no. Are you sure? Do you want to keep the order? yes = keep it, no = cancel it.
 A message that asks to cancel is "no", even when it starts with "wah" or "oui".
@@ -149,7 +160,11 @@ def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = 
         items, title = (session.draft.cart if session.draft else []), "The customer's order"
     cart = [
         f"- {item.quantity} x {item.display_name()}"
-        + (f" (waiting for option{_product_options_hint(item.product)})" if options.needs_option(item) else "")
+        + (
+            f" (waiting for option{_product_options_hint(item.product)}"
+            + (f", chosen so far: {', '.join(options.ordered_values(item.chosen))}" if item.chosen else "") + ")"
+            if options.needs_option(item) else ""
+        )
         for item in items
     ]
     parts = [
@@ -191,9 +206,6 @@ def last_question(session: Session) -> str | None:
             return _CONFIRM_ORDER
         case KeepCodOrder():
             return _KEEP_ORDER
-        case ReplaceItem(offered=offered):
-            current = session.draft.cart[-1].product.name
-            return f"An order holds one product. Replace {current} with {offered.product.name}?"
         case PickProduct(products=products):
             names = "\n".join(f"{i}. {p.name}" for i, p in enumerate(products, start=1))
             return f"Which one do you want?\n{names}"
@@ -208,6 +220,15 @@ def last_question(session: Session) -> str | None:
                     "A bare size/number like \"42\" is an option, NOT a quantity or a street."
                 )
             return "Which option do you want?"
+        case PickLine():
+            lines = "\n".join(f"{i}. {item.quantity} x {item.display_name()}" for i, item in enumerate(session.draft.cart, 1))
+            return (
+                f"Which product of the order do you mean?\n{lines}\n"
+                "Put it in cart_ops: position = its number in this list, or its name or option words."
+            )
+        case SearchRest():
+            names = ", ".join(op.product for op in session.waiting_ops if op.product)
+            return f"We have not checked these products yet: {names}. Do we continue? yes = check them, no = drop them."
         case ConfirmSummary():
             return _CONFIRM_SUMMARY
         case AnythingElseQuestion():

@@ -32,12 +32,18 @@ class CommuneUnknown(Exception):
     """back does not know this commune in this wilaya. Nothing was written."""
 
 
-class ProductUnavailable(Exception):
-    """Out of stock, gone, or rejected for a missing/unknown option. No order was made."""
+class LineRefused(Exception):
+    """No order was made: a line is out of stock or gone, has a bad option, or its price changed."""
 
-    def __init__(self, message: str, *, option_error: str | None = None) -> None:
+    def __init__(
+        self, message: str, *, option_error: str | None = None, product_id: str | None = None,
+        variant_id: str | None = None, prices: tuple[tuple[str, str | None, Decimal], ...] = (),
+    ) -> None:
         super().__init__(message)
         self.option_error = option_error
+        self.product_id = product_id
+        self.variant_id = variant_id
+        self.prices = prices
 
 
 class OrderRefused(Exception):
@@ -113,23 +119,32 @@ class BackTools:
         before = [m for m in messages if m.created_at and _utc(m.created_at) < _utc(sent_at)]
         return [ChatLine(sender=m.sender, text=m.text) for m in before[-RECENT_MESSAGES:]]
 
-    def create_order(self, draft_id: str, item: CartItem, address: DeliveryAddress, *, timeout: float) -> str:
+    def create_order(self, draft_id: str, items: list[CartItem], address: DeliveryAddress, *, timeout: float) -> str:
         """A repeated draft_id returns the order made the first time."""
-        line: dict = {"productId": item.product.id, "quantity": item.quantity}
-        if item.option is not None:
-            line["variantId"] = item.option.variant_id
-        args = {
-            "items": [line],
-            "wilaya": address.wilaya, "commune": address.commune, "address": address.street,
-        }
+        lines: list[dict] = []
+        for item in items:
+            line: dict = {"productId": item.product.id, "quantity": item.quantity, "unitPrice": float(item.unit_price())}
+            if item.option is not None:
+                line["variantId"] = item.option.variant_id
+            lines.append(line)
+        args = {"items": lines, "wilaya": address.wilaya, "commune": address.commune, "address": address.street}
         data = self._call("createOrder", args, timeout, idempotency_key=draft_id)
         code = data.get("error_code")
         if code == _ErrorCode.ERROR_CODE_UNKNOWN_COMMUNE:
             raise CommuneUnknown(address.commune)
-        if code in (_ErrorCode.ERROR_CODE_OUT_OF_STOCK, _ErrorCode.ERROR_CODE_NOT_FOUND):
-            raise ProductUnavailable(item.display_name(), option_error=data.get("optionError"))
-        if code == _ErrorCode.ERROR_CODE_INVALID_ARGUMENT and data.get("optionError"):
-            raise ProductUnavailable(item.display_name(), option_error=str(data["optionError"]))
+        gone = code in (_ErrorCode.ERROR_CODE_OUT_OF_STOCK, _ErrorCode.ERROR_CODE_NOT_FOUND)
+        if gone or (code == _ErrorCode.ERROR_CODE_INVALID_ARGUMENT and data.get("optionError")):
+            try:
+                prices = tuple(
+                    (str(p["productId"]), p.get("variantId") or None, Decimal(str(p["unitPrice"])))
+                    for p in data.get("priceChanges") or []
+                )
+            except (KeyError, TypeError, InvalidOperation) as exc:
+                raise ToolFailed(f"createOrder: bad price changes: {exc!r}") from exc
+            raise LineRefused(
+                str(data.get("error") or "line refused"), option_error=data.get("optionError"),
+                product_id=data.get("productId"), variant_id=data.get("variantId"), prices=prices,
+            )
         if "orderId" not in data:
             raise ToolFailed(f"createOrder: {data.get('error') or data}")
         return str(data["orderId"])

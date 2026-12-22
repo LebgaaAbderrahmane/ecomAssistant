@@ -10,7 +10,7 @@ from typing import Literal, assert_never
 
 from pydantic_ai.models import Model
 
-from turn.ai.budget import BudgetSpent, TurnBudget, budgeted
+from turn.ai.budget import LLM_CALL_SECONDS, MIN_CALL_SECONDS, BudgetSpent, TurnBudget, budgeted
 from turn.ai.models import default_models, default_quick_check_model
 from turn.ai.phrase import phrase
 from turn.ai.quick_check import QUICK_CHECK_SECONDS, quick_check
@@ -21,23 +21,25 @@ from turn.core.address import ignore_street_numbers
 from turn.core.chat import ChatLine
 from turn.core.options import fix_option_answer
 from turn.core.quick_check import quick_understood
-from turn.core.reply import AskOption, OptionNotFound, OptionSoldOut, ProductDetails, Reply
+from turn.core.reply import (
+    QUESTIONS, AskOption, CartFull, NoMatch, OptionNotFound, OptionSoldOut, ProductDetails, ProductUnavailable, Reply, Summary,
+)
 from turn.core.session import Session, UnreadMessage
 from turn.core.shop_settings import ShopSettings, reply_language
 from turn.core.transition import (
     READ_EFFECTS, CancelOrder, CancelResult, CommuneRejected, ConfirmOrder, ConfirmResult, CreateOrder, Escalate, EscalationReason,
     CalculateShipping, CheckCommune, CommuneFound, Event, FollowUpDue, HandbackReceived, ModifyOrder, ModifyResult, OrderCreated, OrderLocked, OrderMade, OrderRead, ProductGone,
-    ReadOrder, Say, SearchProducts, SearchResult, ShippingFound, ToolCall, TurnFailed, transition,
+    MAX_SEARCHES, ReadOrder, Say, SearchDeferred, SearchProducts, SearchResult, ShippingFound, ToolCall, TurnFailed, transition,
 )
 from turn.core.understood import Language, Understood
-from turn.infra.back import BackTools, CommuneUnknown, OrderCancelled, OrderRefused, ProductUnavailable, ToolFailed
+from turn.infra.back import BackTools, CommuneUnknown, LineRefused, OrderCancelled, OrderRefused, ToolFailed
 from turn.infra.session_store import SessionStore
 from turn_guard import TurnGuard, TurnResult
 
 logger = logging.getLogger(__name__)
 
-# The most reads: the old order, then two product searches, each with its commune check. A yes to the Summary needs 2 writes: createOrder, confirmOrder.
-MAX_READS = 5
+# The most reads: the old order, the product searches, a commune check and a delivery cost. A yes to the Summary needs 2 writes: createOrder, confirmOrder.
+MAX_READS = MAX_SEARCHES + 3
 MAX_WRITES = 2
 # A read from back's own database: it must leave the Turn time for LLM 1 and LLM 2.
 RECENT_CHAT_SECONDS = 2.0
@@ -274,7 +276,7 @@ def _run_effects(
                 reads, writes = reads + is_read, writes + (not is_read)
                 if reads > MAX_READS or writes > MAX_WRITES:
                     raise TooManySteps(f"over {MAX_READS} reads or {MAX_WRITES} writes in one Turn")
-                result = _call_tool(effect, deps.tools, budget)
+                result = _search_or_defer(effect, deps.tools, budget) if _is_cart_search(effect) else _call_tool(effect, deps.tools, budget)
                 session, effects = transition(session, result, new_draft_id=new_draft_id)
                 if not is_read:
                     # Saved now, so a later failure cannot make the Session forget what back already did.
@@ -284,7 +286,45 @@ def _run_effects(
                     pending.extendleft(reversed(effects))
                 else:
                     pending.extend(effects)
-    return session, replies, None
+    return session, _tidy(replies), None
+
+
+def _tidy(replies: list[Reply]) -> list[Reply]:
+    """One sentence for all the products not available, and one "something else?" at most."""
+    tidy: list[Reply] = []
+    for reply in replies:
+        same = next((r for r in tidy if type(r) is type(reply)), None)
+        match reply:
+            case ProductUnavailable() | CartFull() if same:
+                same.product_name = f"{same.product_name}, {reply.product_name}"
+            case NoMatch() if same:
+                same.query = f"{same.query}, {reply.query}"
+            case _:
+                tidy.append(reply)
+    asked = any(isinstance(r, (*QUESTIONS, Summary)) and not isinstance(r, ProductUnavailable | NoMatch) for r in tidy)
+    for reply in reversed(tidy):
+        if isinstance(reply, ProductUnavailable | NoMatch):
+            reply.ask_other = not asked
+            asked = True
+    return tidy
+
+
+def _is_cart_search(effect: ToolCall) -> bool:
+    return isinstance(effect, SearchProducts) and effect.number > 0
+
+
+def _search_or_defer(effect: SearchProducts, tools: BackTools, budget: TurnBudget) -> Event:
+    """A product to order waits for the next message rather than fail the Turn."""
+    # A product after the first also leaves LLM 2 its time.
+    if budget.remaining() < (LLM_CALL_SECONDS if effect.number > 1 else MIN_CALL_SECONDS):
+        return SearchDeferred(request=effect)
+    try:
+        return _call_tool(effect, tools, budget)
+    except ToolFailed:
+        # back works if an earlier search did: this one was too slow. Alone, it is a Failed Turn.
+        if effect.number == 1:
+            raise
+        return SearchDeferred(request=effect)
 
 
 def _asked_already(reply: Reply, replies: list[Reply]) -> bool:
@@ -300,13 +340,16 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
         case SearchProducts(query=query):
             products, more = tools.search_products(query, timeout=timeout)
             return SearchResult(request=effect, products=products, more=more)
-        case CreateOrder(draft_id=draft_id, item=item, delivery_address=address):
+        case CreateOrder(draft_id=draft_id, items=items, delivery_address=address):
             try:
-                return OrderMade(order_id=tools.create_order(draft_id, item, address, timeout=timeout))
+                return OrderMade(order_id=tools.create_order(draft_id, items, address, timeout=timeout))
             except CommuneUnknown:
                 return CommuneRejected(request=effect)
-            except ProductUnavailable as exc:
-                return ProductGone(request=effect, option_error=exc.option_error)
+            except LineRefused as exc:
+                return ProductGone(
+                    request=effect, option_error=exc.option_error,
+                    product_id=exc.product_id, variant_id=exc.variant_id, prices=exc.prices,
+                )
         case CalculateShipping(wilaya=wilaya):
             return ShippingFound(request=effect, cost=tools.shipping_cost(wilaya, timeout=timeout))
         case CheckCommune(wilaya=wilaya, commune=commune):

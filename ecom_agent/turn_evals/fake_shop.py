@@ -226,11 +226,12 @@ class FakeShop:
         if refused := _unknown_commune(entities):
             return refused
         order_items: list[dict] = []
+        price_changes: list[dict] = []
         subtotal = 0.0
         for line in wanted:
             product = next((p for p in self.products if p["id"] == line.get("productId")), None)
             if product is None:
-                return _refused("Product not found", _R.ERROR_CODE_NOT_FOUND)
+                return _refused("Product not found", _R.ERROR_CODE_NOT_FOUND, productId=line.get("productId"))
             opts = product.get("options") or []
             wanted_vid = line.get("variantId")
             variant_id = ""
@@ -250,6 +251,7 @@ class FakeShop:
                         f'Unknown option for product "{product["name"]}"',
                         _R.ERROR_CODE_INVALID_ARGUMENT,
                         productId=product["id"],
+                        variantId=str(wanted_vid),
                         optionError="unknown_option",
                     )
                 if not opt.get("inStock", True) or product["stockStatus"] == "OUT_OF_STOCK":
@@ -257,6 +259,7 @@ class FakeShop:
                         f'Product "{product["name"]}" ({opt["label"]}) is out of stock',
                         _R.ERROR_CODE_OUT_OF_STOCK,
                         productId=product["id"],
+                        variantId=str(opt["variantId"]),
                         optionError="out_of_stock",
                     )
                 variant_id = str(opt["variantId"])
@@ -268,6 +271,7 @@ class FakeShop:
                         f'Unknown option for product "{product["name"]}"',
                         _R.ERROR_CODE_INVALID_ARGUMENT,
                         productId=product["id"],
+                        variantId=str(wanted_vid),
                         optionError="unknown_option",
                     )
                 if product["stockStatus"] == "OUT_OF_STOCK":
@@ -277,6 +281,9 @@ class FakeShop:
                         productId=product["id"],
                         optionError="out_of_stock",
                     )
+            told = line.get("unitPrice")
+            if told is not None and round(float(told), 2) != round(float(unit_price), 2):
+                price_changes.append({"productId": product["id"], "variantId": variant_id, "unitPrice": unit_price})
             quantity = int(line.get("quantity") or 1)
             order_items.append({
                 "productId": product["id"],
@@ -287,6 +294,12 @@ class FakeShop:
                 "unitPrice": unit_price,
             })
             subtotal += unit_price * quantity
+        if price_changes:
+            first = price_changes[0]
+            return _refused(
+                "The price changed", _R.ERROR_CODE_INVALID_ARGUMENT, productId=first["productId"],
+                variantId=first["variantId"], optionError="price_changed", priceChanges=price_changes,
+            )
         delivery = SHIPPING.get(wilaya, ("", 0))[1]
         first = order_items[0]
         total_qty = sum(i["quantity"] for i in order_items)

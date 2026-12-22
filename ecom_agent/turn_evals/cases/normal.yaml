@@ -346,3 +346,31 @@ cases:
     created_with: {productId: p5, variantId: p5-xl, optionLabel: XL, quantity: 2, totalAmount: 17600}
     reply: gives 7000 DA for S/M/L and 8500 DA for XL/XXL, then summarizes 2 Veste Zara XL at 17000 DA and confirms
   metadata: {lang: french}
+
+# Many products in one order
+- name: two_products_one_order_derdja
+  inputs:
+    steps: ["nheb Nike wa7da w montre Casio", "Oran, Es Senia, cité 200 logements", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {quantity: 2, totalAmount: 17100}
+    reply: keeps both the Nike and the Casio, never offers to replace one, one order with both
+  metadata: {lang: derdja_latin}
+
+- name: same_product_two_sizes_french
+  inputs:
+    steps: ["je veux une veste Zara en M et une autre en XL", "Oran, Es Senia, cité 200 logements", "oui"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {quantity: 2, totalAmount: 16100}
+    reply: two lines, M at 7000 DA and XL at 8500 DA, one order
+  metadata: {lang: french}
+
+- name: remove_one_of_two_french
+  inputs:
+    steps: ["je voudrais une Nike et une montre Casio", "enlève la montre", "Oran, Es Senia, cité 200 logements", "oui"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p1, quantity: 1, totalAmount: 12600}
+    reply: removes only the watch and keeps the Nike
+  metadata: {lang: french}

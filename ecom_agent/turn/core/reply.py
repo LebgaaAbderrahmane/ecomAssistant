@@ -49,6 +49,8 @@ class ProductDetails(BaseModel):
 class NoMatch(BaseModel):
     kind: Literal["no_match"] = "no_match"
     query: str
+    # False when another question follows in the same Turn.
+    ask_other: bool = True
 
 
 class AskProduct(BaseModel):
@@ -126,12 +128,39 @@ class OptionNotFound(BaseModel):
     available: list[OptionGroup]
 
 
-class OfferReplace(BaseModel):
-    kind: Literal["offer_replace"] = "offer_replace"
-    current: Product
-    new: Product
-    current_option: str = ""
-    new_option: str = ""
+class AskWhichLine(BaseModel):
+    """Which line of the Cart a change is about."""
+
+    kind: Literal["ask_which_line"] = "ask_which_line"
+    cart: list[CartItem]
+
+
+class CartFull(BaseModel):
+    """product_name: what was not added."""
+
+    kind: Literal["cart_full"] = "cart_full"
+    product_name: str
+    max_items: int
+
+
+class SearchRest(BaseModel):
+    """Products one Turn could not search."""
+
+    kind: Literal["search_rest"] = "search_rest"
+    products: list[str]
+
+
+class PriceChange(BaseModel):
+    product_name: str
+    price: Decimal
+    currency: str
+
+
+class PriceChanged(BaseModel):
+    """The price changed after the Summary. No order was made."""
+
+    kind: Literal["price_changed"] = "price_changed"
+    lines: list[PriceChange]
 
 
 class AskWilaya(BaseModel):
@@ -194,6 +223,8 @@ class Goodbye(BaseModel):
 class ProductUnavailable(BaseModel):
     kind: Literal["product_unavailable"] = "product_unavailable"
     product_name: str
+    # False when another question follows in the same Turn.
+    ask_other: bool = True
 
 
 class QuantityTooHigh(BaseModel):
@@ -254,8 +285,16 @@ class StillThere(BaseModel):
 
 Reply = (
     ProductList | ProductDetails | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
-    | AskWhich | AskOption | OptionSoldOut | OptionNotFound | CartChanged | OfferReplace | AskWilaya | AskCommune | AskStreet
+    | AskWhich | AskOption | OptionSoldOut | OptionNotFound | CartChanged | AskWhichLine | CartFull
+    | SearchRest | PriceChanged | AskWilaya | AskCommune | AskStreet
     | UnknownCommune | Summary | AskWhatToChange | OrderChanged | TooLateToChange | CannotChangeProduct | AnythingElse
     | Goodbye | ProductUnavailable | QuantityTooHigh | OneMoment | DeliveryCost | AnswerCodFirst | AskDeliveryPlace | DeliveryUnknown | OrderStatusInfo
     | NoOrder | DraftClosed | AskNewOrder | HowCanIHelp | NotUnderstood | StillThere
+)
+
+# A Turn asks one question at most.
+QUESTIONS = (
+    AskProduct, AskWhich, AskWhichLine, AskOption, OptionSoldOut, OptionNotFound, AskWilaya, AskCommune, AskStreet,
+    NoMatch, QuantityTooHigh, UnknownCommune, AskWhatToChange, ProductUnavailable, AskNewOrder, AskDeliveryPlace,
+    SearchRest,
 )

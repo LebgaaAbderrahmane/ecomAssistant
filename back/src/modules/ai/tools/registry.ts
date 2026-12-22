@@ -569,11 +569,20 @@ const createOrder: ToolHandler = async (entities, ctx) => {
       }> = [];
 
       let currency: string | null = null;
+      const priceChanges: Array<{ productId: string; variantId: string | null; unitPrice: number }> = [];
       for (let position = 0; position < wantedItems.length; position += 1) {
         const wanted = wantedItems[position];
         const product = productsById.get(wanted.productId);
         if (!product) {
-          return { ok: false, failure: { success: false, errorCode: 'NOT_FOUND', error: `Product not found. Choose a product first.` } };
+          return {
+            ok: false,
+            failure: {
+              success: false,
+              errorCode: 'NOT_FOUND',
+              error: `Product not found. Choose a product first.`,
+              data: { productId: wanted.productId },
+            },
+          };
         }
         if (currency === null) {
           currency = product.currency;
@@ -592,9 +601,13 @@ const createOrder: ToolHandler = async (entities, ctx) => {
               success: false,
               errorCode: resolved.errorCode,
               error: resolved.error,
-              data: { productId: product.id, optionError: resolved.reason },
+              data: { productId: product.id, variantId: wanted.variantId, optionError: resolved.reason },
             },
           };
+        }
+
+        if (wanted.unitPrice !== undefined && roundMoney(wanted.unitPrice) !== resolved.unitPrice) {
+          priceChanges.push({ productId: product.id, variantId: resolved.variantId, unitPrice: resolved.unitPrice });
         }
 
         linesToCreate.push({
@@ -606,6 +619,18 @@ const createOrder: ToolHandler = async (entities, ctx) => {
           unitPrice: resolved.unitPrice,
           position,
         });
+      }
+
+      if (priceChanges.length) {
+        return {
+          ok: false,
+          failure: {
+            success: false,
+            errorCode: 'INVALID_ARGUMENT',
+            error: 'The price changed since the customer was told',
+            data: { ...priceChanges[0], optionError: 'price_changed', priceChanges },
+          },
+        };
       }
 
       const orderCurrency = currency!;

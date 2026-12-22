@@ -133,7 +133,9 @@ On `success=false` with a gRPC OK status, `data_json` may still carry useful
 context:
 
 - `searchProducts` NOT_FOUND → `{"query": "..."}` alongside the `error`.
-- `createOrder` option refusal (`INVALID_ARGUMENT` or `OUT_OF_STOCK`) → `{"productId": "...", "optionError": "missing_option" | "unknown_option" | "out_of_stock"}` alongside the `error`, so the agent can refresh options and ask again instead of failing the Turn.
+- `createOrder` option refusal (`INVALID_ARGUMENT` or `OUT_OF_STOCK`) → `{"productId": "...", "variantId": "...", "optionError": "missing_option" | "unknown_option" | "out_of_stock"}` alongside the `error`, so the agent knows which line it is and can ask again instead of failing the Turn. `variantId` is absent when the line sent none.
+- `createOrder` `NOT_FOUND` → `{"productId": "..."}`, the line whose product is gone.
+- `createOrder` changed price (`INVALID_ARGUMENT`): a line's `unitPrice` differs from today's → `{"optionError": "price_changed", "productId", "variantId", "unitPrice", "priceChanges": [{"productId", "variantId", "unitPrice"}]}`. `priceChanges` lists every such line; `variantId` is null for a product with no options.
 - All other failures → `"{}"` with the explanation in `error`.
 
 ### data_json shapes per tool
@@ -147,7 +149,7 @@ context:
 | `calculateShipping` | `{"wilaya", "cost"}` |
 | `checkCommune` | `{"wilaya", "commune"}`, the official names. `UNKNOWN_COMMUNE` when no commune is sure |
 | `getOrderStatus` | `{"orderId", "status", "trackingNumber"}` |
-| `createOrder` | `{"orderId", "items", "productName", "quantity", "totalAmount", "deliveryCost", "wilaya", "commune", "address"}` — input takes `items: [{productId, variantId?, quantity}]`, `wilaya`, `commune`, optional `address` |
+| `createOrder` | `{"orderId", "items", "productName", "quantity", "totalAmount", "deliveryCost", "wilaya", "commune", "address"}` — input takes `items: [{productId, variantId?, quantity, unitPrice?}]`, `wilaya`, `commune`, optional `address` |
 | `confirmOrder` | `{"orderId", "productName", "status"}` |
 | `modifyOrder` | `{"orderId", "items", "productName", "quantity", "wilaya", "commune", "address", "deliveryCost", "totalAmount"}` |
 | `cancelOrder` | `{"orderId", "productName", "status"}` |

@@ -126,6 +126,8 @@ export const OrderLineArgSchema = z.object({
   productId: z.string().min(1),
   variantId: z.string().min(1).optional(),
   quantity: z.number().int().positive(),
+  // The price the customer was told. When today's differs, no order is made.
+  unitPrice: z.number().nonnegative().optional(),
 });
 
 export const CreateOrderArgsSchema = z.object({

@@ -149,3 +149,13 @@ cases:
     created_with: {productId: p4, variantId: p4-43-blk, optionLabel: "43 / Black", quantity: 1, totalAmount: 10100}
     reply: says 42 Red is sold out and shows remaining in-stock options without picking another, then takes 43 / Black automatically (only one 43 left) and confirms
   metadata: {lang: derdja_latin}
+
+# One line of two sells out between the Summary and the yes
+- name: one_line_sold_out_at_yes_derdja
+  inputs:
+    steps: ["nheb Nike w montre Casio", "Oran, Es Senia, cité 200 logements", "@sold_out p2", "ih", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p1, quantity: 1, totalAmount: 12600}
+    reply: says the Casio watch is sold out, shows the new summary with the Nike only and waits for a new yes
+  metadata: {lang: derdja_latin}

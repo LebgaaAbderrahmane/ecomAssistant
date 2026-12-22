@@ -446,6 +446,54 @@ describe('createOrder', () => {
     assert.match(result.error ?? '', /42 \/ Black/);
   });
 
+  it('makes no order when a price differs from the one the customer was told, and names every such line', async () => {
+    const created = setupCreateTx();
+    fakeModel('commune', { findMany: async () => [{ name: 'Es Senia' }] });
+    fakeProducts([
+      makeProduct({ id: 'p1', name: 'Nike', price: 11000 }),
+      makeProduct({ id: 'p2', name: 'Casio', price: 4500 }),
+      makeProduct({ id: 'p3', name: 'Hoodie', price: 6500 }),
+    ]);
+    fakeModel('subscription', activeSubscription());
+    fakeModel('order', { findFirst: async () => null, count: async () => 0 });
+    const items = [
+      { productId: 'p1', quantity: 1, unitPrice: 9500 },
+      { productId: 'p2', quantity: 1, unitPrice: 4500 },
+      { productId: 'p3', quantity: 2, unitPrice: 6000 },
+    ];
+
+    const result = await executeTool(
+      'createOrder',
+      { items, wilaya: 'Oran', commune: 'Es Senia', address: 'x', ...ids },
+      { idempotencyKey: 'draft-price' },
+    );
+
+    assert.equal(result.success, false);
+    assert.equal(result.data?.optionError, 'price_changed');
+    assert.deepEqual(result.data?.priceChanges, [
+      { productId: 'p1', variantId: null, unitPrice: 11000 },
+      { productId: 'p3', variantId: null, unitPrice: 6500 },
+    ]);
+    assert.equal(created.length, 0);
+  });
+
+  it('names the line that is gone', async () => {
+    setupCreateTx();
+    fakeModel('commune', { findMany: async () => [{ name: 'Es Senia' }] });
+    fakeProducts([makeProduct({ id: 'p1', name: 'Nike', price: 11000 })]);
+    fakeModel('subscription', activeSubscription());
+    fakeModel('order', { findFirst: async () => null, count: async () => 0 });
+
+    const result = await executeTool(
+      'createOrder',
+      { items: [{ productId: 'p1', quantity: 1 }, { productId: 'p9', quantity: 1 }], wilaya: 'Oran', commune: 'Es Senia', ...ids },
+      { idempotencyKey: 'draft-gone' },
+    );
+
+    assert.equal(result.errorCode, 'NOT_FOUND');
+    assert.equal(result.data?.productId, 'p9');
+  });
+
   it('refuses a missing, unknown or foreign variantId for a product with options as INVALID_ARGUMENT', async () => {
     const created = setupCreateTx();
     fakeModel('commune', { findMany: async () => [{ name: 'Es Senia' }] });

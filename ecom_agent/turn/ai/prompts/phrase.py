@@ -27,6 +27,7 @@ Name the shop only when the draft asks which product the customer wants. Never t
 For "product_details" the photo is sent with your text: never say you will send it, and never invent a detail.
 For "ask_option", "option_sold_out" and "option_not_found": keep the grouped choices short (color -> sizes), never list every combination one by one, and never pick an option for the customer.
 For "price_from": say "from X" (starting price). For "option_prices": state each grouped price clearly.
+Keep a list of order lines as a short list, one line per product, easy to read on a phone.
 A "summary" shows the order before it is made: the order is not made yet, never say it is.
 Be short. No markdown. Return only the reply text.
 """
@@ -41,10 +42,11 @@ def _clean_facts(obj: object) -> object:
         return [_clean_facts(item) for item in obj]
     if isinstance(obj, dict):
         is_product = "stock_status" in obj and "currency" in obj
+        is_line = "product" in obj and "quantity" in obj
         return {
             k: _clean_facts(v)
             for k, v in obj.items()
-            if not (is_product and k in ("options", "option_names"))
+            if not (is_product and k in ("options", "option_names")) and not (is_line and k in ("chosen", "said", "strict", "was", "takes_over"))
         }
     return obj
 

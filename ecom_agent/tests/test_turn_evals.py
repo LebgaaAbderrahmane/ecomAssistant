@@ -74,3 +74,12 @@ def test_the_expected_writes_on_the_last_step_pass():
     turns = [Turn(customer="la", agent="..."), Turn(customer="la, annuliha", agent="...", wrote=["cancelled"])]
 
     assert all(check(turns, Expected(results=["cancelled"])).values())
+
+
+def test_an_unknown_option_names_its_line_like_back():
+    refused = answer(
+        FakeShop(), "createOrder", "d1", items=[{"productId": "p4", "variantId": "gone", "quantity": 1}],
+        wilaya="Oran", commune="Es Senia", address="x",
+    )
+
+    assert (refused["productId"], refused["variantId"], refused["optionError"]) == ("p4", "gone", "unknown_option")

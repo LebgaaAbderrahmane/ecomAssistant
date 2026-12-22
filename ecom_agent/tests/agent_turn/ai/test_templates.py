@@ -11,7 +11,8 @@ from turn.core.reply import (
     AnythingElse, AskCodConfirm, AskWhatToChange, CannotChangeProduct, Goodbye, OrderChanged, ProductUnavailable,
     Summary, TooLateToChange,
     UnknownCommune, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
-    NoMatch, OfferReplace, OneMoment, OrderCancelled, OrderConfirmed, ProductDetails, ProductList, QuantityTooHigh, Reply,
+    AskWhichLine, CartFull, NoMatch, OneMoment, OrderCancelled, OrderConfirmed, PriceChange, PriceChanged, ProductDetails,
+    ProductList, QuantityTooHigh, Reply, SearchRest,
 )
 from turn.core.session import CartItem, DeliveryAddress, Option, Product
 from turn.core.shop_settings import ShopSettings
@@ -50,7 +51,10 @@ ONE_OF_EACH = {
         available=[OptionGroup(group="Black", values=["42", "43"])],
     ),
     CartChanged: CartChanged(cart=[CartItem(product=NIKE, quantity=2)]),
-    OfferReplace: OfferReplace(current=NIKE, new=WATCH),
+    AskWhichLine: AskWhichLine(cart=[CartItem(product=NIKE, quantity=1)]),
+    CartFull: CartFull(product_name="Montre", max_items=10),
+    SearchRest: SearchRest(products=["Montre"]),
+    PriceChanged: PriceChanged(lines=[PriceChange(product_name="Nike", price=13000, currency="DZD")]),
     AskWilaya: AskWilaya(),
     AskCommune: AskCommune(wilaya="Oran"),
     AskStreet: AskStreet(),
@@ -112,13 +116,6 @@ def test_the_cart_text_shows_quantity_and_line_total():
     text = template_reply(CartChanged(cart=[CartItem(product=NIKE, quantity=2)]), "french")
 
     assert "2 x Nike Air Max: 24000 DZD" in text
-
-
-def test_the_replace_offer_names_both_products():
-    text = template_reply(OfferReplace(current=NIKE, new=WATCH), "derdja_latin")
-
-    assert "Nike Air Max" in text
-    assert "Montre Casio" in text
 
 
 @pytest.mark.parametrize("language", get_args(Language))

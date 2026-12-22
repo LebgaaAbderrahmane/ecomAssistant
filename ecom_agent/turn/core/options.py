@@ -61,6 +61,15 @@ def has_word(product: Product, words: list[str]) -> bool:
     return any(_matching_axes(word, product.options) for word in _expand_tokens(words, product.options))
 
 
+def names_another(product: Product, chosen: dict[int, str], said: list[str]) -> bool:
+    """A word that can only be another value of an axis already chosen: "43" when 42 is."""
+    for word in _expand_tokens(said, product.options):
+        found = _matching_axes(word, product.options)
+        if found and all(axis in chosen and _norm(chosen[axis]) != _norm(value) for axis, value in found):
+            return True
+    return False
+
+
 def says_same(option: Option, words: list[str]) -> bool:
     """Every word is a value of this option: "42" is the 42 / Black in the Cart."""
     return all(_matching_axes(word, [option]) for word in _expand_tokens(words, [option]))

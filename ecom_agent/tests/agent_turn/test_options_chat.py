@@ -96,7 +96,7 @@ def test_single_non_default_variant_is_taken_without_asking_and_sent_to_create_o
     say(make_deps, "wah", answer="yes")
 
     create = next(c for c in shop.calls if c["name"] == "createOrder")
-    assert create["args"]["items"] == [{"productId": "p6", "variantId": "p6-50", "quantity": 1}]
+    assert create["args"]["items"] == [{"productId": "p6", "variantId": "p6-50", "quantity": 1, "unitPrice": 3200.0}]
 
 
 def test_sold_out_option_is_reported_with_remaining_options_and_never_auto_swapped(make_deps, shop, store):
@@ -230,7 +230,7 @@ def test_summary_order_and_sold_out_at_yes_refreshes_and_keeps_waiting_line(make
     assert '"kind":"order_confirmed"' in sent_ok
     assert "Veste Zara XXL" in sent_ok
     create = next(c for c in reversed(shop.calls) if c["name"] == "createOrder")
-    assert create["args"]["items"] == [{"productId": "p5", "variantId": "p5-xxl", "quantity": 2}]
+    assert create["args"]["items"] == [{"productId": "p5", "variantId": "p5-xxl", "quantity": 2, "unitPrice": 8500.0}]
     assert shop.orders[store.load("c1").order.id]["totalAmount"] == 17600
 
     _, _, sent_status = say(make_deps, "win commande?", question="order_status")
@@ -286,13 +286,11 @@ def test_add_same_product_without_option_updates_or_keeps_same_line_no_replace(m
 
     # "zid wa7ed" (no option) adds 1 to the same line.
     _, _, sent_add = say(make_deps, "zid wa7ed", cart_ops=[op("add", quantity=1)])
-    assert "offer_replace" not in sent_add
     assert store.load("c1").draft.cart[0].quantity == 2
     assert store.load("c1").draft.cart[0].option.label == "42 / Black"
 
     # "ok nheb Puma" (same product, no option, no qty) changes nothing and does not offer replace.
     _, _, sent_repeat = say(make_deps, "ok nheb Puma", cart_ops=[op("add", "Puma")])
-    assert "offer_replace" not in sent_repeat
     assert store.load("c1").draft.cart[0].quantity == 2
     assert store.load("c1").draft.cart[0].option.label == "42 / Black"
 
@@ -401,7 +399,6 @@ def test_bare_option_with_no_product_name_changes_single_cart_line_keeping_qty(m
     _, _, sent = say(make_deps, "43 plutôt", cart_ops=[op(kind, options=["43"])])
 
     assert "ask_which" not in sent
-    assert "offer_replace" not in sent
     assert "43 / Black" in sent
     item = store.load("c1").draft.cart[0]
     assert item.quantity == 2
@@ -454,16 +451,14 @@ def test_side_question_with_no_product_name_while_pick_option_open_answers_and_r
     assert store.load("c1").open_question == PickOption(line_index=0, chosen={0: "42"})
 
 
-def test_chosen_option_survives_refused_replace_offer(make_deps, shop, store):
+def test_chosen_option_survives_a_second_product(make_deps, store):
     say(make_deps, "nheb Puma 42", cart_ops=[op("add", "Puma", 1, options=["42"])])
 
-    _, _, sent_offer = say(make_deps, "w zid montre", cart_ops=[op("add", "Montre", 1)])
-    assert '"kind":"offer_replace"' in sent_offer
+    _, _, sent = say(make_deps, "w zid montre", cart_ops=[op("add", "Montre", 1)])
 
-    _, _, sent_refuse = say(make_deps, "la", answer="no")
-    assert '"kind":"ask_option"' in sent_refuse
-    assert '"chosen":["42"]' in sent_refuse
+    assert '"kind":"ask_option"' in sent and '"chosen":["42"]' in sent
     assert store.load("c1").open_question == PickOption(line_index=0, chosen={0: "42"})
+    assert [i.product.name for i in store.load("c1").draft.cart] == ["Baskets Puma", "Montre Casio"]
 
 
 def test_after_order_an_op_with_option_words_gets_cannot_change_product(make_deps, shop, store):
@@ -520,8 +515,8 @@ def test_a_bare_option_is_for_the_product_just_shown_not_the_one_in_the_cart(mak
 
     say(make_deps, "nheb hadi 42 k7la", cart_ops=[op("add", quantity=1, options=["42", "Black"])])
 
-    offered = store.load("c1").open_question.offered
-    assert (offered.product.name, offered.option.label) == ("Baskets Puma", "42 / Black")
+    added = store.load("c1").draft.cart[1]
+    assert (added.product.name, added.option.label) == ("Baskets Puma", "42 / Black")
 
 
 def test_shared_values_keep_the_first_axis_when_the_second_is_sold_out(make_deps, shop, store):
