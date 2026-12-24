@@ -144,10 +144,15 @@ class BackTools:
         ]
         return [ChatLine(sender=m.sender, text=m.text) for m in before[-RECENT_MESSAGES:]]
 
-    def create_order(self, draft_id: str, items: list[CartItem], address: DeliveryAddress, *, timeout: float) -> OrderWriteResult:
+    def create_order(
+        self, draft_id: str, items: list[CartItem], address: DeliveryAddress, *,
+        customer_name: str | None = None, timeout: float,
+    ) -> OrderWriteResult:
         """A repeated draft_id returns the order made the first time."""
         lines = _serialize_lines(items)
         args = {"items": lines, "wilaya": address.wilaya, "commune": address.commune, "address": address.street}
+        if customer_name:
+            args["customerName"] = customer_name
         data = self._call("createOrder", args, timeout, idempotency_key=draft_id)
         code = data.get("error_code")
         if code == _ErrorCode.ERROR_CODE_UNKNOWN_COMMUNE:

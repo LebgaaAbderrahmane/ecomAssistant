@@ -211,7 +211,7 @@ def test_option_prices_groups_same_price_options():
 def heard(**fields) -> Understood:
     base = dict(
         language="derdja_latin", answer=None, cancel=False, wants_human=False, angry=False, search=None,
-        question=None, delivery_question_place=None, cart_ops=[], wilaya=None, commune=None, street=None,
+        question=None, delivery_question_place=None, cart_ops=[], wilaya=None, commune=None, street=None, name=None,
     )
     return Understood(**{**base, **fields})
 

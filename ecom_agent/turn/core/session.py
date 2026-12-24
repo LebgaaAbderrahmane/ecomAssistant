@@ -198,6 +198,8 @@ class Session(BaseModel):
     draft: Draft | None = None
     # Beside the Draft: a customer can give it before a product is picked.
     delivery_address: DeliveryAddress = DeliveryAddress()
+    # Given in the chat. createOrder sends it, so back can replace the WhatsApp profile name.
+    customer_name: str | None = None
     # Made in the chat, or read from back. None until the Session knows it.
     order: PlacedOrder | None = None
     # Pending edit to `order` until saved or dropped.

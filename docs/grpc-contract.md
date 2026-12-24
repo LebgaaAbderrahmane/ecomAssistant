@@ -150,7 +150,7 @@ context:
 | `calculateShipping` | `{"wilaya", "cost"}` |
 | `checkCommune` | `{"wilaya", "commune"}`, the official names. `UNKNOWN_COMMUNE` when no commune is sure |
 | `getOrderStatus` | `{"orderId", "status", "trackingNumber"}` |
-| `createOrder` | `{"orderId", "items", "productName", "quantity", "totalAmount", "deliveryCost", "wilaya", "commune", "address", "currency"}` — input takes `items: [{productId, variantId?, quantity, unitPrice?}]`, `wilaya`, `commune`, optional `address` |
+| `createOrder` | `{"orderId", "items", "productName", "quantity", "totalAmount", "deliveryCost", "wilaya", "commune", "address", "currency"}` — input takes `items: [{productId, variantId?, quantity, unitPrice?}]`, `wilaya`, `commune`, optional `address`, optional `customerName` (saved as the name of the customer) |
 | `confirmOrder` | `{"orderId", "productName", "status"}` |
 | `modifyOrder` | `{"orderId", "items", "productName", "quantity", "wilaya", "commune", "address", "deliveryCost", "totalAmount", "currency"}` — input takes optional `items: [{productId, variantId?, quantity, unitPrice?}]` (full list), `wilaya`, `commune`, `address`, `expected: {items, wilaya, commune, address, deliveryCost}` |
 | `cancelOrder` | `{"orderId", "productName", "status"}` |

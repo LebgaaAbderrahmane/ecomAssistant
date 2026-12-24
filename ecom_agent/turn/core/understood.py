@@ -57,8 +57,10 @@ class Understood(BaseModel):
     wilaya: str | None
     commune: str | None
     street: str | None
+    # The customer's own name.
+    name: str | None
 
-    _clean = field_validator("search", "delivery_question_place", "wilaya", "commune", "street")(_text)
+    _clean = field_validator("search", "delivery_question_place", "wilaya", "commune", "street", "name")(_text)
 
 
 def photo_only(heard: Understood, language: Language) -> Understood:
@@ -67,5 +69,5 @@ def photo_only(heard: Understood, language: Language) -> Understood:
     return Understood(
         language=language, answer=None, cancel=False, wants_human=False, angry=False,
         search=heard.search or named, question=heard.question, delivery_question_place=None,
-        cart_ops=[], wilaya=None, commune=None, street=None,
+        cart_ops=[], wilaya=None, commune=None, street=None, name=None,
     )

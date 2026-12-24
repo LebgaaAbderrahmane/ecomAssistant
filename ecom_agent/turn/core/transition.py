@@ -65,6 +65,7 @@ class CreateOrder:
     draft_id: str
     items: list[CartItem]
     delivery_address: DeliveryAddress
+    customer_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -278,6 +279,7 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
             session.failed_turns = 0
             # Only the next message answers "for which wilaya?". The prompt reads it as a delivery question.
             session.asked_delivery_place = False
+            session.customer_name = event.name or session.customer_name
             reason = "asked_human" if event.wants_human else "angry" if event.angry else None
             if reason:
                 session.language = event.language
@@ -645,7 +647,7 @@ def _heard_nothing(msg: Understood) -> bool:
     return (
         msg.answer is None and not msg.cancel and msg.search is None and msg.question in (None, "other")
         and msg.delivery_question_place is None and not msg.cart_ops
-        and not (msg.wilaya or msg.commune or msg.street)
+        and not (msg.wilaya or msg.commune or msg.street or msg.name)
     )
 
 
@@ -1013,7 +1015,7 @@ def _ends_with_summary(effects: list[Effect]) -> bool:
 def _create_order(session: Session) -> CreateOrder:
     return CreateOrder(
         draft_id=session.draft.id, items=_cart(session),
-        delivery_address=session.delivery_address.model_copy(),
+        delivery_address=session.delivery_address.model_copy(), customer_name=session.customer_name,
     )
 
 

@@ -275,8 +275,10 @@ const fakeProducts = (rows: FakeProductRow[]) =>
   });
 
 describe('createOrder', () => {
+  const customerUpdates: any[] = [];
   const setupCreateTx = () => {
     const created: any[] = [];
+    customerUpdates.length = 0;
     const tx = {
       order: {
         create: async (args: any) => {
@@ -290,7 +292,7 @@ describe('createOrder', () => {
           };
         },
       },
-      customer: { update: async () => ({}) },
+      customer: { update: async (args: any) => void customerUpdates.push(args.data) },
       conversation: { update: async () => ({}) },
     };
     fakeModel('$transaction', async (fn: (t: typeof tx) => unknown) => fn(tx));
@@ -346,6 +348,27 @@ describe('createOrder', () => {
     assert.equal(result.data?.quantity, 3);
     assert.equal(result.data?.totalAmount, 29600);
   });
+
+  for (const [customerName, saved] of [
+    ['  Test Client ', { name: 'Test Client' }],
+    [undefined, {}],
+  ] as const) {
+    it(`saves the name given in the chat on the customer (${customerName})`, async () => {
+      setupCreateTx();
+      fakeModel('commune', { findMany: async () => [{ name: 'Es Senia' }] });
+      fakeProducts([makeProduct({ id: 'p1', name: 'Shoes', price: 12000 })]);
+      fakeModel('wilayaDeliveryCost', { findUnique: async () => ({ cost: 600 }) });
+      fakeModel('subscription', activeSubscription());
+      fakeModel('order', { findFirst: async () => null, count: async () => 0 });
+
+      const result = await executeTool('createOrder', {
+        items: [{ productId: 'p1', quantity: 1 }], wilaya: 'Oran', commune: 'Es Senia', customerName, ...ids,
+      });
+
+      assert.equal(result.success, true, result.error);
+      assert.deepEqual(customerUpdates, [{ wilaya: 'Oran', commune: 'Es Senia', ...saved }]);
+    });
+  }
 
   it('allows the same product twice with different options', async () => {
     const created = setupCreateTx();

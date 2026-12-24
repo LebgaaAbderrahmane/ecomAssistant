@@ -135,6 +135,7 @@ export const CreateOrderArgsSchema = z.object({
   wilaya: z.string().min(1),
   commune: z.string().min(1),
   address: z.string().min(1).optional(),
+  customerName: z.string().trim().min(1).optional(),
   ...InjectedMerchantId,
   ...InjectedCustomerId,
   ...InjectedConversationId,

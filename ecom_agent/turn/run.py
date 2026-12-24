@@ -350,9 +350,9 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
         case SearchProducts(query=query):
             products, more = tools.search_products(query, timeout=timeout)
             return SearchResult(request=effect, products=products, more=more)
-        case CreateOrder(draft_id=draft_id, items=items, delivery_address=address):
+        case CreateOrder(draft_id=draft_id, items=items, delivery_address=address, customer_name=name):
             try:
-                made = tools.create_order(draft_id, items, address, timeout=timeout)
+                made = tools.create_order(draft_id, items, address, customer_name=name, timeout=timeout)
                 return OrderMade(
                     order_id=made.order_id, items=made.items, total_amount=made.total_amount,
                     delivery_cost=made.delivery_cost, delivery_address=made.delivery_address,

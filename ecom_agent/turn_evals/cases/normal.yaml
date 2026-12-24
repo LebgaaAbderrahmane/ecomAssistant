@@ -241,6 +241,14 @@ cases:
     reply: says the delivery to Alger is 400 DA, makes no new order
   metadata: {lang: derdja_latin}
 
+- name: name_given_in_the_chat_goes_with_the_order
+  inputs:
+    steps: ["salam, ana Test Client, nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p1, quantity: 1, wilaya: Oran, customerName: Test Client}
+  metadata: {lang: derdja_latin}
+
 - name: recent_hello_says_what_it_can_do
   inputs:
     steps: ["salam"]
