@@ -180,8 +180,4 @@ export class NoestProvider extends AbstractDeliveryProvider {
       return 0
     }
   }
-
-  verifyWebhookSignature(_payload: Buffer, _signature: string): boolean {
-    return true
-  }
 }

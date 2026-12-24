@@ -1,10 +1,21 @@
 import prisma from '../../config/db.config.js'
 import { ProviderFactory } from './providers/ProviderFactory.js'
-import type { ParcelInput, ShipOrderInput, WebhookEvent } from './providers/types.js'
+import { maystroWebhook } from './providers/MaystroProvider.js'
+import type { DeliveryWebhook, ParcelInput, ShipOrderInput, WebhookStatus } from './providers/types.js'
 import type { WilayaCostRow } from './wilayaCosts.js'
 import { sendDeliveryStatusNotification } from '../whatsapp/whatsapp.controller.js'
 import { decryptToken, encryptToken } from '../../lib/crypto.js'
 import { formatOrderItems } from '../orders/orderItems.js'
+
+// Only the companies we can ask for the real status. The others are refused: we have no way to check their webhooks.
+const WEBHOOKS = new Map<string, DeliveryWebhook>([['maystro', maystroWebhook]])
+
+const ORDER_STATUS = {
+  shipped: 'SHIPPED',
+  delivered: 'DELIVERED',
+  returned: 'CANCELLED',
+  cancelled: 'CANCELLED',
+} as const satisfies Record<WebhookStatus, string>
 
 /** The driver of a connected merchant. The API keys are only readable in here. */
 const connectedDriver = async (merchantId: string) => {
@@ -135,46 +146,39 @@ export const deliveryService = {
     return driver.getTracking(trackingNumber)
   },
 
-  async handleWebhook(provider: string, payload: Buffer, body: unknown) {
-    const configs = await prisma.deliveryProviderConfig.findMany({
-      where: { provider, isConnected: true },
-      include: { merchant: true },
+  /** Returns false when the webhook is refused. Throws when the delivery company does not answer. */
+  async handleWebhook(provider: string, body: unknown): Promise<boolean> {
+    const webhook = WEBHOOKS.get(provider)
+    if (!webhook) return false
+
+    const tracking = webhook.trackingOf(body)
+    if (!tracking) return true
+
+    const orders = await prisma.order.findMany({
+      where: {
+        deliveryProvider: provider,
+        merchant: { deliveryConfig: { provider, isConnected: true } },
+        OR: [{ trackingNumber: tracking }, { platformOrderId: tracking }],
+      },
+      include: { customer: true, items: { orderBy: { position: 'asc' } } },
     })
 
-    for (const config of configs) {
-      const driver = ProviderFactory.create(config.provider, config.merchantId, decryptToken(config.apiId!), decryptToken(config.apiToken!))
-      if (!driver.verifyWebhookSignature(payload, '')) continue
+    for (const order of orders) {
+      if (!order.trackingNumber) continue
 
-      const event = driver.parseWebhook(payload.toString('utf8'), body)
-      if (!event) continue
+      const { driver } = await connectedDriver(order.merchantId)
+      const status = webhook.statusOf((await driver.getTracking(order.trackingNumber)).status)
+      if (!status) continue
 
-      const order = await prisma.order.findFirst({
-        where: {
-          merchantId: config.merchantId,
-          OR: [
-            { trackingNumber: event.tracking },
-            { platformOrderId: event.tracking },
-          ],
-        },
-        include: { customer: true, merchant: true, items: { orderBy: { position: 'asc' } } },
-      })
-      if (!order) continue
-
-      const statusMap: Partial<Record<WebhookEvent['status'], 'SHIPPED' | 'DELIVERED' | 'CANCELLED'>> = {
-        shipped: 'SHIPPED',
-        delivered: 'DELIVERED',
-        returned: 'CANCELLED',
-        cancelled: 'CANCELLED',
-      }
-      const newStatus = statusMap[event.status]
-      if (!newStatus) continue
-
-      await prisma.order.update({
-        where: { id: order.id },
+      // A webhook that comes twice changes nothing the second time, so the customer gets one message.
+      const newStatus = ORDER_STATUS[status]
+      const { count } = await prisma.order.updateMany({
+        where: { id: order.id, status: { not: newStatus } },
         data: { status: newStatus },
       })
+      if (count === 0) continue
 
-      if (event.status === 'shipped' || event.status === 'delivered') {
+      if (status === 'shipped' || status === 'delivered') {
         await sendDeliveryStatusNotification({
           orderId: order.id,
           merchantId: order.merchantId,
@@ -185,15 +189,13 @@ export const deliveryService = {
           platformOrderId: order.platformOrderId,
           totalAmount: order.totalAmount,
           wilaya: order.wilaya,
-          trackingNumber: order.trackingNumber ?? event.tracking,
-          status: event.status,
+          trackingNumber: order.trackingNumber,
+          status,
           provider,
         })
       }
-
-      return { received: true, orderId: order.id, status: event.status }
     }
 
-    return { received: true, processed: false }
+    return true
   },
 }

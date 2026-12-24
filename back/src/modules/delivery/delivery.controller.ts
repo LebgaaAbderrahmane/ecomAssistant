@@ -117,13 +117,16 @@ export const getTracking = async (req: AuthenticatedRequest, res: Response) => {
 
 export const handleWebhook = async (req: Request, res: Response) => {
   const { provider } = req.params
-  const rawBody = (req as any).rawBody
 
   try {
-    const result = await deliveryService.handleWebhook(provider, rawBody ?? Buffer.from(''), req.body)
-    res.status(200).json(result)
+    if (!(await deliveryService.handleWebhook(provider, req.body))) {
+      console.warn('[Delivery] webhook refused, provider:', JSON.stringify(provider))
+      res.status(403).json({ message: 'Webhook refused' })
+      return
+    }
+    res.json({ received: true })
   } catch (err: any) {
     console.error(`[Delivery] webhook for ${provider} failed:`, err?.message || err)
-    res.status(200).json({ received: true })
+    res.status(502).json({ message: 'The delivery company did not confirm the status' })
   }
 }
