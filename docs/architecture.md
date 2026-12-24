@@ -200,6 +200,7 @@ Metric definitions are in `docs/metrics/README.md`.
 
 Queue names and options are in `back/src/queues/`.
 `follow-up` is the only queue with delayed jobs.
+`sessionCheck.worker.ts` has no queue: it is a one-minute timer inside `back` (see 5.2).
 
 Email delivery lives in `back/src/modules/mail/`. `resolveMailTransport` selects SMTP, SendGrid or the development log transport; SMTP uses Nodemailer with Gmail defaults (`smtp.gmail.com:465`, implicit TLS) and the `EMAIL_*` variables also used by `usthb-mosque-platform`. Templates are FR/EN/AR with escaped HTML and RTL Arabic; the auth service stores the OTP transiently in Redis (`mail-code:<ref>`, 15 min) and passes only `codeRef` to BullMQ.
 
@@ -246,7 +247,7 @@ erDiagram
 | `Conversation` | One per `(merchantId, customerId)`. Holds `state`, `currentOrderId`, `currentProductId`, `takenOverByHuman`, `escalatedAt`, `escalationReason`, `lastReadMessageAt`, `memory`. |
 | `Message` | One WhatsApp message. Direction `IN` or `OUT`, sender `CUSTOMER`, `AI` or `MERCHANT`, text, media fields, `whatsappMessageId`, `deliveryStatus` (`queued`, `sent`, `failed`) and `deliveryError`. A reply of the agent that did not go out is `failed` too. |
 | `WilayaDeliveryCost` | Delivery price per wilaya per merchant. |
-| `WhatsAppSession` | One OpenWA session per merchant: session id, status, phone number. |
+| `WhatsAppSession` | One OpenWA session per merchant: session id, status, phone number, `autoReconnect` (see 5.2). |
 | `DeliveryProviderConfig` | The merchant's carrier and credentials. One per merchant. |
 | `Notification` | Dashboard notifications (escalations, disconnects). |
 | `QuickReply` | Per-merchant saved canned replies shown in the Inbox composer. |
@@ -388,7 +389,9 @@ Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOST
 - `GET /whatsapp/session/qr` returns the current OpenWA QR without recreating the session, `202 {pending:true}` while no QR is ready (including an authenticating scan), or `409` when the session is unavailable. It lets the onboarding page refresh the QR and resume a pending session after a page reload.
 - Onboarding shows the QR with a 20 s countdown, refreshes it before expiry, recreates the session when a code stays stale, and polls status with backoff, a 120 s timeout and cleanup on success/timeout/unmount. The pairing-code tab uses the same polling lifecycle.
 - All merchants use one OpenWA admin key (`OPENWA_API_KEY`).
-- Sessions do not restart by themselves after `openwa` restarts (`AUTO_START_SESSIONS` is off). Do not just turn it on: it also starts the sessions that a merchant disconnected on purpose.
+- **Reconnect.** After a restart, `openwa` keeps every session off and sends no event. `workers/sessionCheck.worker.ts` runs `sessionCheck.ts::checkSessions` when `back` starts and then every minute. It asks OpenWA for the real status, saves it, and starts the sessions that are `disconnected` or `failed`.
+- `WhatsAppSession.autoReconnect` says which sessions to start. It turns on when WhatsApp connects. It turns off when the merchant disconnects, when OpenWA asks for a new QR code (a device removed on the phone) and when OpenWA does not know the session. So these are never started again by the check.
+- Keep `AUTO_START_SESSIONS` off: it also starts the sessions that a merchant disconnected on purpose.
 
 ### 5.3 Inbound
 

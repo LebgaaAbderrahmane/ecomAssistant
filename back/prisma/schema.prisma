@@ -349,6 +349,8 @@ model WhatsAppSession {
   sessionId   String   @unique
   status      String   @default("disconnected")
   phoneNumber String?
+  // True once WhatsApp was connected. False again when the merchant disconnects or a new QR code is needed.
+  autoReconnect Boolean @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

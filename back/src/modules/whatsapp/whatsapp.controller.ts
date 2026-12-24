@@ -20,6 +20,7 @@ import { mayMessageCustomer } from "../ai/agent.bridge";
 import { transcribeAudio } from "../ai/media/transcription.service";
 import { captionImage } from "../ai/media/imageCaption.service";
 import { ensureMediaDir, publicMediaUrl, resolveMediaPath } from "../../lib/uploads";
+import { markDisconnectedByMerchant, saveSessionStatus } from "./session.service";
 import { extractQrBase64, isWhatsAppConnected, normalizeWhatsAppStatus } from "./whatsapp.helpers";
 
 function mimeToExt(mime: string): string {
@@ -317,8 +318,7 @@ export async function handleWebhook(
       }
 
       case "session.status": {
-        const rawStatus = data.status as string;
-        const status = rawStatus === "ready" ? "connected" : rawStatus;
+        const status = normalizeWhatsAppStatus(data.status as string);
 
         const waSession = await prisma.whatsAppSession.findUnique({
           where: { sessionId },
@@ -326,31 +326,13 @@ export async function handleWebhook(
 
         const previousStatus = waSession?.status;
 
-        await prisma.whatsAppSession.updateMany({
-          where: { sessionId },
-          data: { status },
-        });
-
-        if (status === "connected") {
-          try {
-            const remote = await openwaService.getSession(sessionId);
-            if (remote.phone && waSession?.phoneNumber !== remote.phone) {
-              await prisma.whatsAppSession.updateMany({
-                where: { sessionId },
-                data: { phoneNumber: remote.phone },
-              });
-            }
-          } catch {
-            // phone number is optional, ignore failures
-          }
-        }
-
         if (waSession) {
-          notificationService.emitSessionStatus({
-            merchantId: waSession.merchantId,
-            status,
-            phoneNumber: waSession.phoneNumber ?? undefined,
-          });
+          let phone: string | null | undefined;
+          if (isWhatsAppConnected(status)) {
+            // The phone number is optional.
+            phone = (await openwaService.getSession(sessionId).catch(() => null))?.phone;
+          }
+          await saveSessionStatus(waSession, { status, phone });
 
           if (previousStatus !== "disconnected" && status === "disconnected") {
             await notificationService.createNotification(
@@ -437,6 +419,7 @@ export async function createSession(
       where: { merchantId },
     });
     if (existing) {
+      await markDisconnectedByMerchant(existing.id);
       try {
         await openwaService.stopSession(existing.sessionId);
       } catch {}
@@ -671,6 +654,7 @@ export async function deleteSession(
     if (!waSession) {
       return res.status(404).json({ message: "No session found" });
     }
+    await markDisconnectedByMerchant(waSession.id);
 
     try {
       const webhooks = await openwaService.listWebhooks(waSession.sessionId);
@@ -715,15 +699,11 @@ export async function disconnectSession(
     if (!waSession) {
       return res.status(404).json({ message: "No session found" });
     }
+    await markDisconnectedByMerchant(waSession.id);
 
     try {
       await openwaService.stopSession(waSession.sessionId);
     } catch {}
-
-    await prisma.whatsAppSession.update({
-      where: { id: waSession.id },
-      data: { status: "disconnected" },
-    });
 
     notificationService.emitSessionStatus({
       merchantId,
@@ -781,6 +761,7 @@ export async function requestPairingCode(
     let sessionId: string;
 
     if (existing) {
+      await markDisconnectedByMerchant(existing.id);
       try { await openwaService.stopSession(existing.sessionId); } catch {}
       try { await openwaService.logoutSession(existing.sessionId); } catch {}
       try { await openwaService.deleteSession(existing.sessionId); } catch {}
