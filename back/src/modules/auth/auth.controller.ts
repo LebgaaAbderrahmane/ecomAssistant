@@ -98,12 +98,8 @@ export const verifyEmail = async (
       "Invalid verification code",
       "Merchant not found",
       "Email already verified",
-      "Trop de tentatives. Veuillez réessayer dans 15 minutes.",
     ];
 
-    if (error.message === "Trop de tentatives. Veuillez réessayer dans 15 minutes.") {
-      return res.status(429).json({ message: error.message });
-    }
     if (clientErrors.includes(error.message)) {
       return res.status(400).json({ message: error.message });
     }
@@ -246,12 +242,8 @@ export const resetPassword = async (
     const clientErrors = [
       "Reset code expired or invalid",
       "Invalid reset code",
-      "Trop de tentatives. Veuillez réessayer dans 15 minutes.",
     ];
 
-    if (error.message === "Trop de tentatives. Veuillez réessayer dans 15 minutes.") {
-      return res.status(429).json({ message: error.message });
-    }
     if (clientErrors.includes(error.message)) {
       return res.status(400).json({ message: error.message });
     }

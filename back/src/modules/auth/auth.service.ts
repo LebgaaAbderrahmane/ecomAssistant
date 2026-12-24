@@ -62,9 +62,7 @@ export const registerMerchant = async (
 
   const otp = generateOTP();
   if (config.isDev) console.log(`\n🔑 [DEV] OTP for ${email}: ${otp}\n`);
-  const hashedOTP = await hashOTP(otp);
-
-  await redis.set(`otp:${email}`, hashedOTP, { EX: 600 });
+  await saveCode(`otp:${email}`, otp);
 
   const codeRef = await storeMailCode(otp);
   await emailQueue.add("send-verification", {
@@ -77,46 +75,35 @@ export const registerMerchant = async (
   return merchant;
 };
 
+const OTP_TTL = 600;
 const OTP_MAX_ATTEMPTS = 5;
-const OTP_LOCKOUT_MINUTES = 15;
 
-async function checkOTPAttempts(email: string): Promise<void> {
-  const attemptsKey = `otp-attempts:${email}`;
-  const attempts = await redis.get(attemptsKey);
-  const count = attempts ? parseInt(attempts, 10) : 0;
-
-  if (count >= OTP_MAX_ATTEMPTS) {
-    throw new Error("Trop de tentatives. Veuillez réessayer dans 15 minutes.");
-  }
+/** Saves a new code. It starts with no tries, so too many wrong tries never lock the merchant out. */
+async function saveCode(key: string, code: string): Promise<void> {
+  const hash = await hashOTP(code);
+  await redis.del(`${key}:tries`);
+  await redis.set(key, hash, { EX: OTP_TTL });
 }
 
-async function incrementOTPAttempts(email: string): Promise<void> {
-  const attemptsKey = `otp-attempts:${email}`;
-  await redis.incr(attemptsKey);
-  await redis.expire(attemptsKey, OTP_LOCKOUT_MINUTES * 60);
-}
+/** A right code works once. After OTP_MAX_ATTEMPTS wrong ones it is deleted. */
+async function checkCode(key: string, code: string): Promise<"ok" | "wrong" | "gone"> {
+  // Counted before the compare, so tries sent at the same time are counted too.
+  const tries = await redis.incr(`${key}:tries`);
+  await redis.expire(`${key}:tries`, OTP_TTL);
 
-async function clearOTPAttempts(email: string): Promise<void> {
-  await redis.del(`otp-attempts:${email}`);
+  const hash = await redis.get(key);
+  if (!hash || tries > OTP_MAX_ATTEMPTS) return "gone";
+
+  const isValid = await compareOTP(code, hash);
+  if (isValid || tries === OTP_MAX_ATTEMPTS) await redis.del(key);
+  if (isValid) return "ok";
+  return tries === OTP_MAX_ATTEMPTS ? "gone" : "wrong";
 }
 
 export const verifyEmail = async (email: string, code: string) => {
-  const storedHash = await redis.get(`otp:${email}`);
-
-  if (!storedHash) {
-    await incrementOTPAttempts(email);
-    throw new Error("Verification code expired or invalid");
-  }
-
-  const isValid = await compareOTP(code, storedHash);
-
-  if (!isValid) {
-    await checkOTPAttempts(email);
-    await incrementOTPAttempts(email);
-    throw new Error("Invalid verification code");
-  }
-
-  await clearOTPAttempts(email);
+  const result = await checkCode(`otp:${email}`, code);
+  if (result === "gone") throw new Error("Verification code expired or invalid");
+  if (result === "wrong") throw new Error("Invalid verification code");
 
   const merchant = await prisma.merchant.findUnique({
     where: { email },
@@ -134,8 +121,6 @@ export const verifyEmail = async (email: string, code: string) => {
     where: { email },
     data: { isVerified: true },
   });
-
-  await redis.del(`otp:${email}`);
 
   const accessToken = generateToken({
     merchantId: updatedMerchant.id,
@@ -230,9 +215,7 @@ export const forgetPassword = async (email: string) => {
 
   const otp = generateOTP();
   if (config.isDev) console.log(`\n🔑 [DEV] Reset OTP for ${email}: ${otp}\n`);
-  const hashedOTP = await hashOTP(otp);
-
-  await redis.set(`reset-otp:${email}`, hashedOTP, { EX: 600 });
+  await saveCode(`reset-otp:${email}`, otp);
 
   const codeRef = await storeMailCode(otp);
   await emailQueue.add("send-reset-password", {
@@ -250,21 +233,9 @@ export const resetPassword = async (
   code: string,
   newPasswordPlain: string
 ) => {
-  const storedHash = await redis.get(`reset-otp:${email}`);
-
-  if (!storedHash) {
-    await incrementOTPAttempts(email);
-    throw new Error("Reset code expired or invalid");
-  }
-
-  const isValid = await compareOTP(code, storedHash);
-  if (!isValid) {
-    await checkOTPAttempts(email);
-    await incrementOTPAttempts(email);
-    throw new Error("Invalid reset code");
-  }
-
-  await clearOTPAttempts(email);
+  const result = await checkCode(`reset-otp:${email}`, code);
+  if (result === "gone") throw new Error("Reset code expired or invalid");
+  if (result === "wrong") throw new Error("Invalid reset code");
 
   const newPasswordHash = await hashPassword(newPasswordPlain);
 
@@ -272,8 +243,6 @@ export const resetPassword = async (
     where: { email },
     data: { passwordHash: newPasswordHash },
   });
-
-  await redis.del(`reset-otp:${email}`);
 
   const merchant = await prisma.merchant.findUnique({
     where: { email },
