@@ -31,7 +31,7 @@ from turn.core.transition import (
     CalculateShipping, CheckCommune, CommuneFound, Event, FollowUpDue, HandbackReceived, ModifyOrder, ModifyResult, OrderCreated, OrderLocked, OrderMade, OrderRead, ProductGone,
     MAX_SEARCHES, ReadOrder, Say, SearchDeferred, SearchProducts, SearchResult, ShippingFound, ToolCall, TurnFailed, transition,
 )
-from turn.core.understood import Language, Understood
+from turn.core.understood import Language, Understood, photo_only
 from turn.infra.back import BackTools, CommuneUnknown, LineRefused, OrderCancelled, OrderRefused, OrderStale, ToolFailed
 from turn.infra.session_store import SessionStore
 from turn_guard import TurnGuard, TurnResult
@@ -168,8 +168,7 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
             recent = _recent_messages(turn, unread, deps, budget)
             heard = understand(text, session, recent, budgeted(deps.understand_models or default_models(), budget))
             if all(m.text.startswith(PHOTO_MARK) for m in unread):
-                # Only photos: the customer wrote nothing, so a receipt can never confirm or cancel an order.
-                heard = heard.model_copy(update={"answer": None, "cancel": False, "angry": False, "wants_human": False})
+                return photo_only(heard, session.language), recent
             return fix_option_answer(ignore_street_numbers(heard, text), session, text), recent
         case Trigger.ORDER_CREATED:
             return OrderCreated(), []
