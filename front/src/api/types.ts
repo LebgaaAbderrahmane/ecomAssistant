@@ -83,6 +83,7 @@ export interface Escalation {
   id: string
   status: string
   escalatedAt: string
+  escalationReason: string | null
   takenOverByHuman: boolean
   customerPhone: string
   customer: { id: string; name: string | null; phone: string }

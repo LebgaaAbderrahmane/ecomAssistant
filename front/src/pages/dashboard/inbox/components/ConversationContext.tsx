@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import type { ConversationDetail } from '../../../../api/types.js'
+import { escalationReasonLabel } from '../../../../lib/escalationReason.js'
 import {
   formatCurrency,
   formatDateTime,
@@ -26,6 +27,7 @@ export function ConversationContext({
   loading: boolean
 }) {
   const { t, i18n } = useTranslation('inbox')
+  const { t: te } = useTranslation('escalations')
   const { t: to } = useTranslation('orders')
   const language = i18n.language
 
@@ -56,7 +58,7 @@ export function ConversationContext({
     <div className="space-y-5 p-4">
       {context.escalatedAt && (
         <Banner tone="warning" title={t('thread.escalatedBanner')}>
-          <p>{context.escalationReason || t('context.escalationFallback')}</p>
+          <p>{context.escalationReason ? escalationReasonLabel(te, context.escalationReason) : t('context.escalationFallback')}</p>
           <p className="mt-1 text-[11px] opacity-80">
             {formatDateTime(context.escalatedAt, language)}
           </p>

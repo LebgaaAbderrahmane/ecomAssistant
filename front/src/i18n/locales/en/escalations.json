@@ -8,6 +8,7 @@
   "columns": {
     "client": "Customer",
     "lastMessage": "Last message",
+    "reason": "Reason",
     "status": "Status",
     "since": "Since",
     "phone": "Phone"
@@ -15,6 +16,14 @@
   "status": {
     "takenOver": "Taken over",
     "pending": "Pending"
+  },
+  "reasons": {
+    "asked_human": "Asked for a person",
+    "angry": "Unhappy customer",
+    "refund": "Asks for a refund",
+    "stuck": "The agent failed to answer several times",
+    "not_understood": "The agent did not understand the customer",
+    "agent_error": "Technical problem with the agent"
   },
   "resolve": "Resolve",
   "empty": "No escalations",

@@ -14,6 +14,7 @@ const { TEST_DATABASE_URL, TEST_REDIS_URL } = process.env;
 describe('merchant settings, from the API to the customer', { skip: !TEST_DATABASE_URL || !TEST_REDIS_URL }, () => {
   const sent: string[] = [];
   const agentCalls: any[] = [];
+  let agentAnswer: object;
   let servers: Server[];
   let agent: grpc.Server;
   let shop: Awaited<ReturnType<typeof makeShop>>;
@@ -51,7 +52,7 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
       Health: (_call: unknown, done: Function) => done(null, {}),
       ProcessMessage: (call: any, done: Function) => {
         agentCalls.push(call.request);
-        done(null, { decision: 'DECISION_REPLY', text: 'agent reply' });
+        done(null, agentAnswer);
       },
     });
     const agentPort = await new Promise<number>((resolve, reject) => {
@@ -140,6 +141,7 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     shop = await makeShop();
     await call('PUT', '/agent-config', { isActive: true });
     sent.length = agentCalls.length = 0;
+    agentAnswer = { decision: 'DECISION_REPLY', text: 'agent reply' };
   });
 
   it('agent on: the customer gets the reply and the order messages', async () => {
@@ -158,6 +160,19 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
       assert.ok(sent.at(-1)!.includes(question), sent.join('\n'));
     });
   }
+
+  it('the merchant sees why the agent handed the chat over', async () => {
+    agentAnswer = { decision: 'DECISION_ESCALATE', text: 'Une personne arrive.', escalateReason: 'angry' };
+    await customerWrites();
+
+    assert.deepEqual(sent, ['Une personne arrive.']);
+    const where = { merchantId: shop.merchantId };
+    const { message } = await load.prisma.notification.findFirstOrThrow({ where: { ...where, type: 'escalation' } });
+    assert.match(message, /Client : le client est mécontent\.$/);
+    const { getEscalations } = await import('../modules/escalations/escalations.service');
+    const { data } = await getEscalations(where);
+    assert.deepEqual(data.map((c: any) => [c.id, c.escalationReason]), [[shop.conversation.id, 'angry']]);
+  });
 
   const switches: Array<[string, () => Promise<void>, () => Promise<void>]> = [
     [

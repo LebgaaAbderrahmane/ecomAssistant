@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, Bot, Mail, MessageSquare, PanelRight, User } from 'lucide-react'
 import type { ConversationDetail, ConversationSummary, InboxMessage } from '../../../../api/types.js'
+import { escalationReasonLabel } from '../../../../lib/escalationReason.js'
 import { formatDate, formatPhone } from '../../../../lib/format.js'
 import {
   Badge,
@@ -72,6 +73,7 @@ export function ConversationThread({
   onRetryMessage: (messageId: string) => Promise<void>
 }) {
   const { t, i18n } = useTranslation('inbox')
+  const { t: te } = useTranslation('escalations')
   const { t: tc } = useTranslation('common')
   const language = i18n.language
   const [retryingId, setRetryingId] = useState<string | null>(null)
@@ -181,7 +183,7 @@ export function ConversationThread({
       {isEscalated && (
         <div className="shrink-0 px-3 pt-3 sm:px-4">
           <Banner tone="warning" title={t('thread.escalatedBanner')}>
-            {conversation.escalationReason || t('thread.escalatedFallback')}
+            {conversation.escalationReason ? escalationReasonLabel(te, conversation.escalationReason) : t('thread.escalatedFallback')}
           </Banner>
         </div>
       )}

@@ -6,6 +6,7 @@ import {
   closeAgentClient,
   createAgentClient,
 } from '../../grpc/agent.client.js';
+import { reasonText } from './handover';
 import {
   runAgentBridge,
   runAgentEvent,
@@ -17,12 +18,13 @@ import {
 
 async function escalateConversation(
   conversation: { id: string; merchantId: string },
-  customer: { id: string; name: string | null; phone: string | null } | null
+  customer: { id: string; name: string | null; phone: string | null } | null,
+  reason: string,
 ): Promise<void> {
   await prisma.conversation.update({
     where: { id: conversation.id },
     // A chat resolved before must show on the Escalations page again.
-    data: { takenOverByHuman: true, escalatedAt: new Date(), status: 'ACTIVE' },
+    data: { takenOverByHuman: true, escalatedAt: new Date(), status: 'ACTIVE', escalationReason: reason },
   });
   try {
     await prisma.notification.create({
@@ -30,7 +32,7 @@ async function escalateConversation(
         merchantId: conversation.merchantId,
         type: 'escalation',
         title: 'Conversation escaladée',
-        message: `L'agent a escaladé la conversation avec le client ${customer?.name || customer?.phone || 'inconnu'}.`,
+        message: `L'agent a escaladé la conversation avec le client ${customer?.name || customer?.phone || 'inconnu'} : ${reasonText(reason)}.`,
         link: '/dashboard/escalations',
       },
     });
@@ -49,6 +51,7 @@ const defaultDeps: AgentBridgeDeps = {
     const { conversation } = message;
     return {
       id: message.id,
+      text: message.text,
       conversation: {
         id: conversation.id,
         merchantId: conversation.merchantId,
