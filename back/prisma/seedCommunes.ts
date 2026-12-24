@@ -48,7 +48,7 @@ const communes: CommuneData[] = [
   { name: 'Sidi Abderrahmane', wilaya: 'Chlef', wilayaCode: 2 },
   { name: 'Sidi Akkacha', wilaya: 'Chlef', wilayaCode: 2 },
   { name: 'Tenes', wilaya: 'Chlef', wilayaCode: 2 },
-  { name: 'Beni  Bouattab', wilaya: 'Chlef', wilayaCode: 2 },
+  { name: 'Beni Bouattab', wilaya: 'Chlef', wilayaCode: 2 },
   { name: 'El Karimia', wilaya: 'Chlef', wilayaCode: 2 },
   { name: 'Harchoun', wilaya: 'Chlef', wilayaCode: 2 },
   { name: 'Bouzeghaia', wilaya: 'Chlef', wilayaCode: 2 },
@@ -269,7 +269,7 @@ const communes: CommuneData[] = [
   { name: 'Lioua', wilaya: 'Biskra', wilayaCode: 7 },
   { name: 'Tolga', wilaya: 'Biskra', wilayaCode: 7 },
 
-  // 08 - Béchar (12 communes)
+  // 08 - Béchar (11 communes)
   { name: 'Bechar', wilaya: 'Béchar', wilayaCode: 8 },
   { name: 'Boukais', wilaya: 'Béchar', wilayaCode: 8 },
   { name: 'Lahmar', wilaya: 'Béchar', wilayaCode: 8 },
@@ -280,7 +280,6 @@ const communes: CommuneData[] = [
   { name: 'Erg-Ferradj', wilaya: 'Béchar', wilayaCode: 8 },
   { name: 'Machraa-Houari-Boumediene', wilaya: 'Béchar', wilayaCode: 8 },
   { name: 'Beni-Ounif', wilaya: 'Béchar', wilayaCode: 8 },
-  { name: 'Tabelbala', wilaya: 'Béchar', wilayaCode: 8 },
   { name: 'Kenadsa', wilaya: 'Béchar', wilayaCode: 8 },
 
   // 09 - Blida (25 communes)
@@ -297,7 +296,7 @@ const communes: CommuneData[] = [
   { name: 'Meftah', wilaya: 'Blida', wilayaCode: 9 },
   { name: 'Chiffa', wilaya: 'Blida', wilayaCode: 9 },
   { name: 'Ain Romana', wilaya: 'Blida', wilayaCode: 9 },
-  { name: 'Oued  Djer', wilaya: 'Blida', wilayaCode: 9 },
+  { name: 'Oued Djer', wilaya: 'Blida', wilayaCode: 9 },
   { name: 'El-Affroun', wilaya: 'Blida', wilayaCode: 9 },
   { name: 'Ouled Yaich', wilaya: 'Blida', wilayaCode: 9 },
   { name: 'Chrea', wilaya: 'Blida', wilayaCode: 9 },
@@ -847,7 +846,7 @@ const communes: CommuneData[] = [
   { name: 'Sehala Thaoura', wilaya: 'Sidi Bel Abbès', wilayaCode: 22 },
   { name: 'Tessala', wilaya: 'Sidi Bel Abbès', wilayaCode: 22 },
   { name: 'Belarbi', wilaya: 'Sidi Bel Abbès', wilayaCode: 22 },
-  { name: 'Mostefa  Ben Brahim', wilaya: 'Sidi Bel Abbès', wilayaCode: 22 },
+  { name: 'Mostefa Ben Brahim', wilaya: 'Sidi Bel Abbès', wilayaCode: 22 },
   { name: 'Tilmouni', wilaya: 'Sidi Bel Abbès', wilayaCode: 22 },
   { name: 'Zerouala', wilaya: 'Sidi Bel Abbès', wilayaCode: 22 },
   { name: 'Dhaya', wilaya: 'Sidi Bel Abbès', wilayaCode: 22 },
@@ -1614,7 +1613,7 @@ const communes: CommuneData[] = [
   { name: 'Chaiba', wilaya: 'Ouled Djellal', wilayaCode: 51 },
   { name: 'Ouled Djellal', wilaya: 'Ouled Djellal', wilayaCode: 51 },
 
-  // 52 - Béni Abbès (9 communes)
+  // 52 - Béni Abbès (10 communes)
   { name: 'Beni-Abbes', wilaya: 'Béni Abbès', wilayaCode: 52 },
   { name: 'Tamtert', wilaya: 'Béni Abbès', wilayaCode: 52 },
   { name: 'Igli', wilaya: 'Béni Abbès', wilayaCode: 52 },
@@ -1624,6 +1623,7 @@ const communes: CommuneData[] = [
   { name: 'Timoudi', wilaya: 'Béni Abbès', wilayaCode: 52 },
   { name: 'Ksabi', wilaya: 'Béni Abbès', wilayaCode: 52 },
   { name: 'Beni-Ikhlef', wilaya: 'Béni Abbès', wilayaCode: 52 },
+  { name: 'Tabelbala', wilaya: 'Béni Abbès', wilayaCode: 52 },
 
   // 53 - In Salah (3 communes)
   { name: 'Inghar', wilaya: 'In Salah', wilayaCode: 53 },
