@@ -12,21 +12,24 @@ LANGUAGE_NAMES: dict[Language, str] = {
 
 _WORD_RE = re.compile(r"[^\W_]+")
 _ARABIC_RE = re.compile(r"[\u0600-\u06ff]")
-# 3, 7 and 9 are letters in Latin Derdja: "ta3ek", "9bel". Not "3eme" or "7h".
-_DERDJA_DIGIT_RE = re.compile(r"[a-z]+[379][a-z]*|[379](?!(?:eme|ere|h|x|d|e|kg|cm|mm|ml|g)s?$)[a-z]{2,}")
+# 3, 7 and 9 are letters in Latin Derdja: "ta3ek", "9bel". Not "3eme", "7h" or "x3".
+_DERDJA_DIGIT_RE = re.compile(r"(?!x[379]$)[a-z]+[379][a-z]*|[379](?!(?:eme|ere|h|x|d|e|kg|cm|mm|ml|g)s?$)[a-z]{2,}")
 _DERDJA_LATIN = frozenset(
     "bezzaf chhal dorka hada hadi hadou kayen kaynin khouya kifach kifah mazal mlih nta nti nheb rah rahi raho rak "
     "raki saha sayi smahli thab wach wachno wela wesh win ndirou nbedlou nkhalliw".split()
 )
 _DERDJA_ARABIC = frozenset(
-    "بزاف تاع تاعك دركا دروك راك راكي راه راهي شحال صايي كاين كاينين كيفاش مازال نتا نتي هادو هادي واش وين".split()
+    "بزاف تاع تاعك دركا دروك راك راكي راه راهي شحال صايي كاين كاينين كيفاش نتا نتي هادو هادي واش وين".split()
 )
 _FRENCH = frozenset(
-    "avec avez avons confirmez dans desirez est etes nous notre nos pour pouvez quel quelle souhaitez sont sur une votre "
-    "vos voulez vous".split()
+    "avec avez avons confirmez dans desirez est etes habites habitez je nous notre nos pour pouvez quel quelle repondre "
+    "souhaitez sont sur ton tu une votre vos voulez vous".split()
 )
+_ENGLISH = frozenset("and are do for is of please the to want what which with would you your".split())
+_ARABIC = frozenset("ان الذي التي ترغب تريد سوف سيتم كما لدينا لديك لقد نحن هل يرجى يمكنك يمكنني".split())
 # Fewer can be a mix: Derdja borrows many French words.
 _FRENCH_WORDS = 3
+_OTHER_WORDS = 2
 
 
 def _words(text: str) -> list[str]:
@@ -44,12 +47,16 @@ def in_language(text: str, language: Language, facts: str) -> bool:
     words = [w for w in _words(text) if w not in known and not w.isdigit()]
     arabic = [w for w in words if _ARABIC_RE.search(w)]
     latin = [w for w in words if not _ARABIC_RE.search(w)]
+    english = len(_ENGLISH.intersection(latin)) >= _OTHER_WORDS
     match language:
         case "french":
-            return not arabic and not any(_is_derdja_latin(w) for w in latin)
+            return not arabic and not english and not any(_is_derdja_latin(w) for w in latin)
         case "derdja_latin":
-            return not arabic and (len(_FRENCH.intersection(latin)) < _FRENCH_WORDS or any(_is_derdja_latin(w) for w in latin))
+            if any(_is_derdja_latin(w) for w in latin):
+                return not arabic
+            return not arabic and not english and len(_FRENCH.intersection(latin)) < _FRENCH_WORDS
         case "derdja_arabic":
-            return len(latin) <= len(arabic)
+            formal = len(_ARABIC.intersection(arabic)) >= _OTHER_WORDS and not _DERDJA_ARABIC.intersection(arabic)
+            return len(latin) <= len(arabic) and not formal
         case "arabic":
             return len(latin) <= len(arabic) and not _DERDJA_ARABIC.intersection(arabic)

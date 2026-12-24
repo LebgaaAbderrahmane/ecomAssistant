@@ -14,7 +14,7 @@ from turn.infra.back import BackTools
 from turn.run import run_turn
 
 from .helpers import (
-    FakeLLM, FakeQuickCheck, never_called, customer_says, down, goes_unanswered, order_created, phrases, understands,
+    FakeLLM, FakeQuickCheck, never_called, customer_says, down, goes_unanswered, handback, order_created, phrases, understands,
 )
 from .test_chat_order import op, ordered, say
 
@@ -433,3 +433,24 @@ def test_greetings_and_thanks_never_call_a_human(make_deps, shop):
     thanks = [run_turn(customer_says("merci"), make_deps(understands(), phrases("ok"))) for _ in range(4)]
 
     assert {o.escalation for o in greetings + thanks} == {None}
+
+
+@pytest.mark.parametrize("before", ["human", "handback"])
+def test_a_handover_starts_the_not_understood_count_again(make_deps, before):
+    say(make_deps, "nheb Nike", cart_ops=[op("add", "Nike", 1)])
+    for _ in range(2):
+        say(make_deps, "blabla")
+    if before == "human":
+        run_turn(customer_says("nheb nahder m3a wa7ed"), make_deps(understands(wants_human=True), None))
+    else:
+        run_turn(handback(), make_deps(None, None))
+
+    assert run_turn(customer_says("blabla"), make_deps(understands(), phrases("ok"))).escalation is None
+
+
+def test_a_question_with_no_answer_after_the_order_goes_to_a_human_too(make_deps, shop):
+    ordered(make_deps, shop)
+
+    outs = [run_turn(customer_says("fih garantie?"), make_deps(understands(question="other"), phrases("ok"))) for _ in range(3)]
+
+    assert [o.escalation for o in outs] == [None, None, "not_understood"]

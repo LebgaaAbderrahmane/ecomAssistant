@@ -277,6 +277,11 @@ SAVED = OrderChanged(cart=[CartItem(product=NIKE, quantity=1)], total_amount=Dec
     "J'ai ajouté la Nike Air Max, total 12600 DA. Autre chose ?",
     "تم تعديل طلبك، المجموع 12600 دج. هل هذا مناسب؟",
     "Nike Air Max, total 12600 DA.",
+    "Votre commande a bien été modifiée, total 12600 DA. C'est bon pour vous ?",
+    "Nous avons bien modifié la commande, total 12600 DA. Ça va ?",
+    "Badelt la commande, total 12600 DA. Mlih?",
+    "تمت إضافة Nike Air Max، المجموع 12600 دج. هل هذا مناسب؟",
+    "لقد عدلنا طلبك، المجموع 12600 دج. هل هذا مناسب؟",
 ])
 def test_a_proposed_change_is_never_said_as_done(text):
     assert check_reply(text, [CHANGE])
@@ -286,6 +291,7 @@ def test_a_proposed_change_is_never_said_as_done(text):
     "Nike Air Max, total ywalli 12600 DA f blaset 5100 DA. Nbedlou?",
     "Avec la Nike Air Max, le total passe à 12600 DA. On valide ce changement ?",
     "المجموع الجديد 12600 دج. هل نعتمد هذا التعديل؟",
+    "Le total est modifié à 12600 DA avec la Nike Air Max, on fait le changement ?",
 ])
 def test_a_proposed_change_that_asks_is_right(text):
     assert check_reply(text, [CHANGE]) is None
@@ -293,6 +299,7 @@ def test_a_proposed_change_that_asks_is_right(text):
 
 def test_a_saved_change_asks_nothing():
     assert check_reply("Votre commande : Nike Air Max, 12600 DA. Vous confirmez ?", [SAVED])
+    assert check_reply("Votre commande : Nike Air Max, 12600 DA. Merci de confirmer la commande.", [SAVED])
     assert check_reply("Votre commande est à jour : Nike Air Max, 12600 DA.", [SAVED]) is None
     assert check_reply("Votre commande : Nike Air Max, 12600 DA. Vous confirmez ?", [SAVED, AskCodConfirm()]) is None
 

@@ -18,7 +18,8 @@ export const reasonText = (reason: string): string => REASONS[reason] ?? reason;
  * (_HUMAN_WILL_REPLY in ecom_agent/turn/ai/prompts/templates.py).
  */
 export const humanWillReply = (defaultLanguage: string, customerText: string): string => {
-  if (defaultLanguage === 'french') return 'Une personne de la boutique va vous répondre bientôt.';
+  const writesFrench = defaultLanguage === 'auto' && /\b(je|vous|votre|avez|voudrais)\b/i.test(customerText);
+  if (defaultLanguage === 'french' || writesFrench) return 'Une personne de la boutique va vous répondre bientôt.';
   if (defaultLanguage === 'arabic') return 'سيرد عليك أحد موظفي المتجر قريبًا.';
   return /[\u0600-\u06ff]/.test(customerText)
     ? 'واحد من البوتيك راه يجاوبك دركا.'

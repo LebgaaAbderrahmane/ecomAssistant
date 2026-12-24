@@ -25,6 +25,10 @@ BAG = Product(id="p7", name="ساعة Vintage", price=4500, currency="DZD", stoc
     ("derdja_arabic", "Men ay wilaya nta?"),
     ("arabic", "Dans quelle wilaya êtes-vous ?"),
     ("arabic", "واش من ولاية راك فيها؟"),
+    ("french", "Which wilaya do you want the delivery for?"),
+    ("derdja_latin", "Which wilaya do you want the delivery for?"),
+    ("derdja_latin", "Bonjour ! Dans quelle wilaya habites-tu ? Merci de répondre."),
+    ("derdja_arabic", "هل يمكنك أن تخبرنا في أي ولاية تقيم؟"),
 ])
 def test_a_reply_in_another_language_is_refused(language, text):
     assert "language" in (check_reply(text, [AskWilaya()], language=language) or "")
@@ -37,6 +41,8 @@ def test_a_reply_in_another_language_is_refused(language, text):
     ("derdja_latin", "La livraison l ay wilaya?"),
     ("derdja_arabic", "من أي ولاية نتا؟ الليفريزون (livraison) رخيصة"),
     ("arabic", "في أي ولاية تقيم؟"),
+    ("arabic", "مازال العنوان ناقصًا، في أي ولاية تقيم؟"),
+    ("french", "C'est noté, x3. Dans quelle wilaya êtes-vous ?"),
 ])
 def test_a_reply_in_the_right_language_passes(language, text):
     assert check_reply(text, [AskWilaya()], language=language) is None

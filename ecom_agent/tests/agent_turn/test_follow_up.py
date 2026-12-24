@@ -146,3 +146,16 @@ def test_wah_after_a_reminder_confirms_the_order(make_deps, shop, store):
     assert REMINDER in llm1.prompts[0]
     assert [c["name"] for c in shop.calls] == ["confirmOrder"]
     assert store.load("c1").state == State.ORDERED
+
+
+def test_a_reminder_with_the_summary_reads_the_delivery_price_and_takes_a_yes(make_deps, shop, store):
+    address = {"wilaya": "Oran", "commune": "Es Senia", "street": "cité 200"}
+    say(make_deps, "nheb Nike, Oran, Es Senia, cité 200", cart_ops=[op("add", "Nike", 1)], **address)
+    say(make_deps, "la", answer="no")
+    say(make_deps, "dir 50", cart_ops=[op("set_qty", quantity=50)])
+
+    _, llm2 = remind(make_deps)
+
+    assert '"kind":"still_there"' in llm2.prompts[0] and '"delivery_cost":"600"' in llm2.prompts[0]
+    say(make_deps, "wah", answer="yes")
+    assert store.load("c1").state == State.ORDERED

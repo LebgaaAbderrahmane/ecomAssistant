@@ -46,10 +46,13 @@ _CURRENCY_NUM_RE = re.compile(
 _TWO_WORDS_RE = re.compile(r"\b(?:zouj|zoj|deux|زوج|اثنان|اثنين|اثنتين)\b", re.IGNORECASE)
 # Read on _norm_text: no accents, no punctuation.
 _SAID_DONE_RE = re.compile(
-    r"\b(?:sayi|c est fait|a ete (?:modifie|ajoute|change|mise? a jour)\w*|est (?:modifie|changee?|mise a jour)\w*"
-    r"|(?:j ai|nous avons|on a) (?:modifie|ajoute|change|mis a jour)|bed+el(?:na|t)\w*|badalna\w*|z[ea]dna\w*|zedt\w*"
-    r"|تم (?:تعديل|تغيير|اضافة|تحديث|حفظ)|صايي|بدلنا\w*|زدنا\w*|زدت\w*)\b",
+    r"\b(?:sayi|c est fait|a (?:bien )?ete (?:bien )?(?:modifie|ajoute|change|mise? a jour)\w*"
+    r"|commande est (?:bien )?(?:modifie|changee?|mise a jour)\w*"
+    r"|(?:j ai|nous avons|on a) (?:bien )?(?:modifie|ajoute|change|mis a jour)"
+    r"|b[ae]d+[ae]l(?:na|t)\w*|z[ea]dna\w*|zedt\w*"
+    r"|(?:تم|تمت) (?:تعديل|تغيير|اضافة|تحديث|حفظ)|صايي|عدلنا\w*|عدلت\w*|غيرنا\w*|اضفنا\w*|بدلنا\w*|زدنا\w*|زدت\w*)\b",
 )
+_ASKS_CONFIRM_RE = re.compile(r"\b(?:confirme[rz]|t?confirmi|اكد|تاكد|تاكيد)\b")
 # Nothing in these replies needs an answer.
 _NO_QUESTION = (OrderChanged, OrderConfirmed, DeliveryCost, DeliveryUnknown, OrderStatusInfo)
 _NON_WORD_RE = re.compile(r"[^\w\s]+", re.UNICODE)
@@ -227,7 +230,8 @@ def check_reply(
     asks = "?" in text or "؟" in text
     if any(isinstance(r, ConfirmChange) for r in replies) and (not asks or _SAID_DONE_RE.search(norm)):
         return "the change is NOT made yet: only propose it, and end by asking if we should make it"
-    if asks and any(isinstance(r, OrderChanged) for r in replies) and all(isinstance(r, _NO_QUESTION) for r in replies):
+    asks_again = asks or bool(_ASKS_CONFIRM_RE.search(norm))
+    if asks_again and any(isinstance(r, OrderChanged) for r in replies) and all(isinstance(r, _NO_QUESTION) for r in replies):
         return "the change is saved already: ask nothing, and do not ask to confirm"
 
     found = _extract_numbers(text)

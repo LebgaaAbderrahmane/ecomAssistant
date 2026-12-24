@@ -41,7 +41,7 @@ How the system works is in [architecture.md](architecture.md).
 - [ ] **Speak the customer's language.** Detect Derdja, French or Arabic and answer in the same one.
 - [x] **Use the merchant's settings.** The shop name, the tone (formal or friendly), the default language, the on/off switch, blocked customers (#101) and the failed turn limit (#86).
 - [x] **Follow-up messages.** If the customer does not answer, the agent writes a reminder in the customer's language. The scheduler that sends them (2h, 24h, 48h) is in the Software list.
-- [ ] **Tell the customer about the human.** When the agent hands over, it says "a person will reply soon".
+- [x] **Tell the customer about the human.** When the agent hands over, it says "a person will reply soon".
 - [ ] **Remember customers for a long time.** Keep name, address and language, even after a restart. Partly done: `back` gives the name, language, wilaya and commune at each message. The agent's own notes (for example the address) now survive a restart. It still does not use the saved wilaya and commune (see "Don't ask what we already know").
 - [ ] **Don't ask what we already know.** Use the wilaya and commune that `back` has for the customer, and skip those questions when the customer orders.
 - [ ] **Lookup tools for older data.** `getOrderHistory` for past orders ("same as last time") and `searchChatHistory` for messages older than the last 10. Add them when a test or a real chat shows the need.

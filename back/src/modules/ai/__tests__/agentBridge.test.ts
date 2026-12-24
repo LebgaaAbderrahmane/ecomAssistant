@@ -154,6 +154,7 @@ describe('runAgentBridge error paths', () => {
   for (const [defaultLanguage, text, told] of [
     ['auto', 'win rahi la commande?', 'Wahed men l\'boutique rah yjawbek dorka.'],
     ['auto', 'وين الكوموند؟', 'واحد من البوتيك راه يجاوبك دركا.'],
+    ['auto', 'Bonjour, je voudrais savoir où est ma commande', 'Une personne de la boutique va vous répondre bientôt.'],
     ['derdja', 'وين الكوموند؟', 'واحد من البوتيك راه يجاوبك دركا.'],
     ['arabic', 'win rahi la commande?', 'سيرد عليك أحد موظفي المتجر قريبًا.'],
   ]) {
