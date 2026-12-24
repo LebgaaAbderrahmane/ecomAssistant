@@ -23,7 +23,8 @@ const connectedDriver = async (merchantId: string) => {
   if (!config || !config.isConnected) {
     throw new Error('No delivery provider connected')
   }
-  const driver = ProviderFactory.create(config.provider, merchantId, decryptToken(config.apiId!), decryptToken(config.apiToken!))
+  const [apiId, apiToken] = [config.apiId, config.apiToken].map((saved) => (saved ? decryptToken(saved) : ''))
+  const driver = ProviderFactory.create(config.provider, merchantId, apiId, apiToken)
   return { provider: config.provider, driver }
 }
 
@@ -146,7 +147,7 @@ export const deliveryService = {
     return driver.getTracking(trackingNumber)
   },
 
-  /** Returns false when the webhook is refused. Throws when the delivery company does not answer. */
+  /** Returns false when the webhook is refused. Throws when an order could not be checked. */
   async handleWebhook(provider: string, body: unknown): Promise<boolean> {
     const webhook = WEBHOOKS.get(provider)
     if (!webhook) return false
@@ -163,38 +164,46 @@ export const deliveryService = {
       include: { customer: true, items: { orderBy: { position: 'asc' } } },
     })
 
+    let failed = false
     for (const order of orders) {
-      if (!order.trackingNumber) continue
+      try {
+        if (!order.trackingNumber) continue
 
-      const { driver } = await connectedDriver(order.merchantId)
-      const status = webhook.statusOf((await driver.getTracking(order.trackingNumber)).status)
-      if (!status) continue
+        const { driver } = await connectedDriver(order.merchantId)
+        const status = webhook.statusOf((await driver.getTracking(order.trackingNumber)).status)
+        if (!status) continue
 
-      // A webhook that comes twice changes nothing the second time, so the customer gets one message.
-      const newStatus = ORDER_STATUS[status]
-      const { count } = await prisma.order.updateMany({
-        where: { id: order.id, status: { not: newStatus } },
-        data: { status: newStatus },
-      })
-      if (count === 0) continue
-
-      if (status === 'shipped' || status === 'delivered') {
-        await sendDeliveryStatusNotification({
-          orderId: order.id,
-          merchantId: order.merchantId,
-          customerId: order.customerId,
-          customerName: order.customer?.name ?? '',
-          customerPhone: order.customer?.phone ?? '',
-          items: order.items,
-          platformOrderId: order.platformOrderId,
-          totalAmount: order.totalAmount,
-          wilaya: order.wilaya,
-          trackingNumber: order.trackingNumber,
-          status,
-          provider,
+        // A webhook that comes twice changes nothing the second time, so the customer gets one message.
+        const newStatus = ORDER_STATUS[status]
+        const { count } = await prisma.order.updateMany({
+          where: { id: order.id, status: { not: newStatus } },
+          data: { status: newStatus },
         })
+        if (count === 0) continue
+
+        if (status === 'shipped' || status === 'delivered') {
+          await sendDeliveryStatusNotification({
+            orderId: order.id,
+            merchantId: order.merchantId,
+            customerId: order.customerId,
+            customerName: order.customer?.name ?? '',
+            customerPhone: order.customer?.phone ?? '',
+            items: order.items,
+            platformOrderId: order.platformOrderId,
+            totalAmount: order.totalAmount,
+            wilaya: order.wilaya,
+            trackingNumber: order.trackingNumber,
+            status,
+            provider,
+          })
+        }
+      } catch (err: any) {
+        // The other orders can belong to other merchants, so they still go on.
+        failed = true
+        console.error(`[Delivery] ${provider} webhook: order ${order.id} of merchant ${order.merchantId} failed:`, err?.message)
       }
     }
+    if (failed) throw new Error('some orders could not be checked')
 
     return true
   },

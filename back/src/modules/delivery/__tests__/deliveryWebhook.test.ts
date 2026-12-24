@@ -17,6 +17,11 @@ describe('delivery webhooks', () => {
   let realStatus: number | Error;
   let asked: { path: string; authorization: string }[];
   let notified: number;
+  // Orders of other merchants with the same number.
+  let others: (typeof order)[];
+  // The saved keys of each merchant. m1 is the normal one.
+  let keys: Record<string, { apiId: string | null; apiToken: string }>;
+  let encrypt: (secret: string) => string;
 
   before(async () => {
     const unused = [
@@ -29,20 +34,21 @@ describe('delivery webhooks', () => {
       REDIS_AUTO_CONNECT: 'false',
       ENCRYPTION_KEY: 'ab'.repeat(32),
     });
-    let saved: { apiId: string; apiToken: string };
     Object.assign(globalThis, {
       prisma: {
         order: {
           findMany: async ({ where }: any) =>
-            where.deliveryProvider === order.deliveryProvider && where.OR.some((or: any) => or.trackingNumber === order.trackingNumber)
-              ? [{ ...order }] : [],
+            [...others, order]
+              .filter((o) => where.deliveryProvider === o.deliveryProvider && where.OR.some((or: any) => or.trackingNumber === o.trackingNumber))
+              .map((o) => ({ ...o })),
           updateMany: async ({ where, data }: any) => {
-            if (order.status === where.status.not) return { count: 0 };
-            Object.assign(order, data);
+            const found = [...others, order].find((o) => o.id === where.id)!;
+            if (found.status === where.status.not) return { count: 0 };
+            Object.assign(found, data);
             return { count: 1 };
           },
         },
-        deliveryProviderConfig: { findUnique: async () => ({ provider: 'maystro', isConnected: true, ...saved }) },
+        deliveryProviderConfig: { findUnique: async ({ where }: any) => ({ provider: 'maystro', isConnected: true, ...keys[where.merchantId] }) },
         // The first thing the WhatsApp message needs. No session: nothing is sent.
         whatsAppSession: { findUnique: async () => (notified++, null) },
       },
@@ -54,8 +60,7 @@ describe('delivery webhooks', () => {
         return { data: { status: realStatus } };
       },
     }));
-    const { encryptToken } = await import('../../../lib/crypto');
-    saved = { apiId: encryptToken(''), apiToken: encryptToken('merchant-token') };
+    encrypt = (await import('../../../lib/crypto')).encryptToken;
     server = createServer((await import('../../../app')).app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/delivery/webhook`;
@@ -66,6 +71,8 @@ describe('delivery webhooks', () => {
       id: 'o1', merchantId: 'm1', customerId: 'c1', status: 'CONFIRMED', trackingNumber: 'MAY-1', deliveryProvider: 'maystro',
       platformOrderId: 'p1', totalAmount: 1000, wilaya: 'Oran', items: [], customer: { name: 'Client', phone: '+213600000000' },
     };
+    others = [];
+    keys = { m1: { apiId: encrypt(''), apiToken: encrypt('merchant-token') } };
     realStatus = 41;
     asked = [];
     notified = 0;
@@ -122,6 +129,28 @@ describe('delivery webhooks', () => {
 
     assert.equal((await post('maystro', maystro(41))).status, 502);
     assert.equal(order.status, 'CONFIRMED');
+  });
+
+  it('a merchant with a key we cannot read does not stop the others', async (t) => {
+    const logs = t.mock.method(console, 'error', () => {});
+    others = [{ ...order, id: 'o2', merchantId: 'm2' }];
+    keys.m2 = { apiId: 'old-id', apiToken: 'old-plain-token' };
+
+    assert.equal((await post('maystro', maystro(41))).status, 502);
+
+    assert.equal(others[0].status, 'CONFIRMED');
+    assert.equal(order.status, 'DELIVERED');
+    const logged = logs.mock.calls.map((call) => call.arguments.join(' ')).join('\n');
+    assert.match(logged, /merchant m2/);
+    assert.doesNotMatch(logged, /old-plain-token|old-id/);
+  });
+
+  it('a connected merchant without an API id works', async () => {
+    keys.m1.apiId = null;
+
+    await post('maystro', maystro(41));
+
+    assert.equal(order.status, 'DELIVERED');
   });
 
   it('an order sent with another company is left alone', async () => {
