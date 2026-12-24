@@ -169,6 +169,12 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   }, [isAuthenticated]);
 
   useEffect(() => {
+    // A new session starts empty, and nothing stays after the end of one.
+    setNotifications([]);
+    setUnreadCount(0);
+    setWhatsappStatus("unknown");
+    setWhatsappPhoneNumber(null);
+    setShowDisconnectModal(false);
     if (isAuthenticated) {
       connectSSE();
       fetchNotifications();
