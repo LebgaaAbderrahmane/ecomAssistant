@@ -39,6 +39,7 @@ Never guess. Only fill what the message says.
   When the customer wants to order the product, put it in cart_ops instead and leave search null.
   A price, stock or details question that names no product is about the last product in the customer's order, or the
   only product we showed: put that product's name in search. If there is none, leave search null.
+  A delivery question that names no product leaves search null.
 - question: what the customer asks about, when the message asks something: price ("bch7al"), delivery (cost or
   time of the delivery), stock (is it available), order_status (where is my order, did it ship), products
   (what the store has / the catalog: "wach kayen les produits", "what do you have", "qu'est-ce que vous avez"),
