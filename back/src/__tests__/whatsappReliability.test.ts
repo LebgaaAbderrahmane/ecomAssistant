@@ -199,6 +199,73 @@ describe('WhatsApp reliability', { skip: !TEST_DATABASE_URL || !TEST_REDIS_URL }
     assert.deepEqual(openwa.started, [shop.sessionId]);
   });
 
+  describe('alerts to the merchant', () => {
+    const alerts = async () =>
+      (await load.prisma.notification.findMany({ where: { merchantId: shop.merchantId }, orderBy: { createdAt: 'asc' } }))
+        .map((n) => n.type);
+
+    it('none while the merchant waits for the QR scan', async () => {
+      for (const status of ['qr_ready', 'disconnected', 'initializing', 'qr_ready', 'failed']) await statusEvent(status);
+      await load.checkSessions();
+
+      assert.deepEqual(await alerts(), []);
+    });
+
+    it('one when a device is removed on the phone, and one when it is linked again', async () => {
+      for (const status of ['ready', 'disconnected', 'initializing', 'qr_ready', 'disconnected', 'qr_ready']) await statusEvent(status);
+      assert.deepEqual(await alerts(), ['whatsapp_disconnected']);
+
+      await statusEvent('ready');
+      assert.deepEqual(await alerts(), ['whatsapp_disconnected', 'whatsapp_reconnected']);
+    });
+
+    it('one when the connection is lost for good, not one for each new try', async () => {
+      for (const status of ['ready', 'initializing', 'failed', 'initializing', 'failed']) await statusEvent(status);
+
+      assert.deepEqual(await alerts(), ['whatsapp_disconnected']);
+    });
+
+    it('none when a restart is repaired by the first check, one when the session is still off at the next', async () => {
+      await statusEvent('ready');
+      openwa.sessions.set(shop.sessionId, 'disconnected');
+      await load.checkSessions();
+      assert.deepEqual(await alerts(), []);
+
+      openwa.sessions.set(shop.sessionId, 'disconnected');
+      await load.checkSessions();
+      assert.deepEqual(await alerts(), ['whatsapp_disconnected']);
+    });
+
+    it('none when the merchant disconnects', async () => {
+      await statusEvent('ready');
+      await call('POST', '/session/disconnect');
+      await statusEvent('disconnected');
+      await load.checkSessions();
+
+      assert.deepEqual(await alerts(), []);
+    });
+  });
+
+  describe('when OpenWA gives an error', () => {
+    it('a connected session stays connected', async () => {
+      await statusEvent('ready');
+      openwa.down = true;
+
+      assert.equal(await dashboardStatus(), 'connected');
+      assert.equal((await call('GET', '/session/qr')).status, 202);
+      assert.equal(await savedStatus(), 'connected');
+    });
+
+    it('a session it does not know any more is disconnected, and needs a new QR code', async () => {
+      await statusEvent('ready');
+      openwa.sessions.set(shop.sessionId, 'gone');
+
+      assert.equal(await dashboardStatus(), 'disconnected');
+      assert.equal((await call('GET', '/session/qr')).status, 409);
+      assert.equal(await savedStatus(), 'disconnected');
+    });
+  });
+
   describe('the message of a website order', () => {
     const makeOrder = async () => {
       const { merchantId } = shop;

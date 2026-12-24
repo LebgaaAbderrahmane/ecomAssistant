@@ -15,14 +15,7 @@ const toastMock = vi.hoisted(() => ({
   error: vi.fn(),
 }))
 
-const notificationsMock = vi.hoisted(() => ({
-  suppressDisconnectModal: vi.fn(),
-}))
-
 vi.mock('../src/lib/api.js', () => ({ api: apiMock }))
-vi.mock('../src/lib/notifications.js', () => ({
-  useNotifications: () => notificationsMock,
-}))
 vi.mock('sonner', () => ({ toast: toastMock }))
 
 type Status = { status: string; phoneNumber: string | null; hasSession: boolean }
@@ -51,7 +44,6 @@ beforeEach(async () => {
   apiMock.delete.mockReset().mockResolvedValue({})
   toastMock.success.mockReset()
   toastMock.error.mockReset()
-  notificationsMock.suppressDisconnectModal.mockReset()
 })
 
 describe('WhatsAppSettings', () => {
@@ -79,7 +71,6 @@ describe('WhatsAppSettings', () => {
     await waitFor(() =>
       expect(apiMock.post).toHaveBeenCalledWith('/whatsapp/session/disconnect', {}),
     )
-    expect(notificationsMock.suppressDisconnectModal).toHaveBeenCalled()
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Scan a new QR code' })).toBeInTheDocument(),
     )

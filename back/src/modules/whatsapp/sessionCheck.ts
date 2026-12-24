@@ -1,6 +1,6 @@
 import type { WhatsAppSession } from "@prisma/client";
 import prisma from "../../config/db.config";
-import { readRemoteStatus, saveSessionStatus } from "./session.service";
+import { alertLost, readRemoteStatus, saveSessionStatus } from "./session.service";
 import { sendMissedOrderNotifications } from "./whatsapp.controller";
 import { isWhatsAppConnected } from "./whatsapp.helpers";
 import { openwaService } from "./whatsapp.service";
@@ -34,6 +34,8 @@ async function checkSession(session: WhatsAppSession): Promise<void> {
   // Read again: the merchant may have disconnected in the meantime.
   const wanted = await prisma.whatsAppSession.findFirst({ where: { id: session.id, autoReconnect: true } });
   if (!wanted) return;
+  // Still off since the check before: starting it did not help.
+  if (session.status === "disconnected") await alertLost(session.merchantId);
 
   console.log(`[session-check] merchant ${session.merchantId}: session is ${remote.status}, starting it again`);
   // A failed session keeps its engine, and OpenWA refuses to start it before a stop.

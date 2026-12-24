@@ -27,7 +27,6 @@ interface NotificationContextType {
   whatsappPhoneNumber: string | null;
   showDisconnectModal: boolean;
   dismissDisconnectModal: () => void;
-  suppressDisconnectModal: () => void;
   notifications: Notification[];
   unreadCount: number;
   fetchNotifications: (unreadOnly?: boolean) => Promise<void>;
@@ -47,7 +46,6 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectDelay = useRef(1000);
-  const suppressDisconnectRef = useRef(false);
 
   const fetchNotifications = useCallback(async (unreadOnly = true) => {
     if (!isAuthenticated) return;
@@ -104,16 +102,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           const newStatus = data.status === "ready" ? "connected" : data.status;
           void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
           void queryClient.invalidateQueries({ queryKey: ["whatsapp", "status"] });
-          setWhatsappStatus((prev) => {
-            if (prev !== "unknown" && prev !== newStatus) {
-              if (newStatus === "disconnected" || newStatus === "logout") {
-                if (!suppressDisconnectRef.current) {
-                  setShowDisconnectModal(true);
-                }
-              }
-            }
-            return newStatus;
-          });
+          setWhatsappStatus(newStatus);
           if (data.phoneNumber) {
             setWhatsappPhoneNumber(data.phoneNumber);
           }
@@ -126,6 +115,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           };
           setNotifications((prev) => [notif, ...prev]);
           setUnreadCount((prev) => prev + 1);
+          // back decides when a connection is really lost. A plain status change is not enough.
+          if (notif.type === "whatsapp_disconnected") setShowDisconnectModal(true);
         }
 
         if (data.type === "order.created") {
@@ -199,13 +190,6 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     setShowDisconnectModal(false);
   }, []);
 
-  const suppressDisconnectModal = useCallback(() => {
-    suppressDisconnectRef.current = true;
-    setTimeout(() => {
-      suppressDisconnectRef.current = false;
-    }, 2000);
-  }, []);
-
   return (
     <NotificationContext.Provider
       value={{
@@ -214,7 +198,6 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         whatsappPhoneNumber,
         showDisconnectModal,
         dismissDisconnectModal,
-        suppressDisconnectModal,
         notifications,
         unreadCount,
         fetchNotifications,

@@ -391,6 +391,8 @@ Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOST
 - All merchants use one OpenWA admin key (`OPENWA_API_KEY`).
 - **Reconnect.** After a restart, `openwa` keeps every session off and sends no event. `workers/sessionCheck.worker.ts` runs `sessionCheck.ts::checkSessions` when `back` starts and then every minute. It asks OpenWA for the real status, saves it, and starts the sessions that are `disconnected` or `failed`.
 - `WhatsAppSession.autoReconnect` says which sessions to start. It turns on when WhatsApp connects. It turns off when the merchant disconnects, when OpenWA asks for a new QR code (a device removed on the phone) and when OpenWA does not know the session. So these are never started again by the check.
+- **Alerts.** The merchant gets one "WhatsApp disconnected" notification when a linked session fails, needs a new QR code, or is still off at the next check. It gets none while the QR code waits for its first scan, or for a restart that the first check repairs. The dashboard opens its "disconnected" window on this notification, not on a status change.
+- An error from OpenWA does not change the saved status. Only a clear answer does (a 404 means the session is gone). `GET /whatsapp/session/qr` answers `202` in that case.
 - Keep `AUTO_START_SESSIONS` off: it also starts the sessions that a merchant disconnected on purpose.
 
 ### 5.3 Inbound

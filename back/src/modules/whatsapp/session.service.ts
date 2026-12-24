@@ -48,7 +48,39 @@ export async function saveSessionStatus(session: WhatsAppSession, remote: Remote
       phoneNumber: next.phoneNumber ?? undefined,
     });
   }
+  if (wasLinked && (status === "failed" || NEEDS_QR.includes(remote.status))) await alertLost(session.merchantId);
+  if (isWhatsAppConnected(status) && !isWhatsAppConnected(session.status)) await alertBack(session.merchantId);
   return { ...session, ...next };
+}
+
+/** The last alert says if the merchant already knows, so a session that keeps failing gives one alert. */
+async function lastAlertIsLost(merchantId: string): Promise<boolean> {
+  const last = await prisma.notification.findFirst({
+    where: { merchantId, type: { in: ["whatsapp_disconnected", "whatsapp_reconnected"] } },
+    orderBy: { createdAt: "desc" },
+  });
+  return last?.type === "whatsapp_disconnected";
+}
+
+export async function alertLost(merchantId: string): Promise<void> {
+  if (await lastAlertIsLost(merchantId)) return;
+  await notificationService.createNotification(
+    merchantId,
+    "whatsapp_disconnected",
+    "WhatsApp Déconnecté",
+    "Votre session WhatsApp a été déconnectée. Reconnectez-la pour continuer à recevoir des messages.",
+    "/dashboard/settings?tab=whatsapp",
+  );
+}
+
+async function alertBack(merchantId: string): Promise<void> {
+  if (!(await lastAlertIsLost(merchantId))) return;
+  await notificationService.createNotification(
+    merchantId,
+    "whatsapp_reconnected",
+    "WhatsApp Reconnecté",
+    "Votre session WhatsApp est de nouveau connectée.",
+  );
 }
 
 /** The merchant turns the session off. Call it before OpenWA is told, so nothing starts the session again. */

@@ -32,7 +32,6 @@ const notificationsMock = vi.hoisted(() => ({
   whatsappPhoneNumber: '+213555000000',
   showDisconnectModal: false,
   dismissDisconnectModal: vi.fn(),
-  suppressDisconnectModal: vi.fn(),
   notifications: [],
   unreadCount: 0,
   fetchNotifications: vi.fn(async () => {}),
