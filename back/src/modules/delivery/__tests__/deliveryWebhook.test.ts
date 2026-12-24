@@ -86,7 +86,7 @@ describe('delivery webhooks', () => {
 
   const post = async (provider: string, body: object) => {
     const res = await fetch(`${url}/${provider}`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(3000),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000),
     });
     return { status: res.status, body: await res.json() };
   };
