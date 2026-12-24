@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Literal
@@ -172,6 +173,8 @@ class OrderEdit(BaseModel):
 class UnreadMessage(BaseModel):
     id: str
     text: str
+    # When back saved it. None on rows saved before this field.
+    sent_at: datetime | None = None
 
 
 class Session(BaseModel):

@@ -1,5 +1,5 @@
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -124,14 +124,24 @@ class BackTools:
             raise ToolFailed(f"conversation context: {exc}") from exc
         return _back_order(order) if order else None
 
-    def recent_messages(self, sent_at: datetime, *, timeout: float) -> list[ChatLine]:
-        """The last RECENT_MESSAGES sent before sent_at (the message being read), oldest first."""
+    def recent_messages(
+        self, sent_at: datetime, *, reading: Sequence[datetime] = (), timeout: float,
+    ) -> list[ChatLine]:
+        """The last RECENT_MESSAGES sent before sent_at (the message being read), oldest first.
+
+        reading: the times of the customer messages this Turn reads as new, so they are not old chat too.
+        """
         try:
             # Newer messages of a burst can follow the one being read: they are for the next Turns.
             messages = self._get_context(timeout=timeout, limit=RECENT_MESSAGES * 3).messages
         except tool_grpc.ToolCallError as exc:
             raise ToolFailed(f"conversation context: {exc}") from exc
-        before = [m for m in messages if m.created_at and _utc(m.created_at) < _utc(sent_at)]
+        new = {_utc(moment) for moment in reading}
+        before = [
+            m for m in messages
+            if m.created_at and _utc(m.created_at) < _utc(sent_at)
+            and not (m.sender == "customer" and _utc(m.created_at) in new)
+        ]
         return [ChatLine(sender=m.sender, text=m.text) for m in before[-RECENT_MESSAGES:]]
 
     def create_order(self, draft_id: str, items: list[CartItem], address: DeliveryAddress, *, timeout: float) -> OrderWriteResult:

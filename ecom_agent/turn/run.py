@@ -165,7 +165,7 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
             quick = _quick_understood(turn, session, deps, budget) if len(unread) == 1 else None
             if quick:
                 return quick, []
-            recent = _recent_messages(turn, deps, budget)
+            recent = _recent_messages(turn, unread, deps, budget)
             heard = understand(text, session, recent, budgeted(deps.understand_models or default_models(), budget))
             if all(m.text.startswith(PHOTO_MARK) for m in unread):
                 # Only photos: the customer wrote nothing, so a receipt can never confirm or cancel an order.
@@ -181,12 +181,17 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
             assert_never(turn.trigger)
 
 
-def _recent_messages(turn: TurnInput, deps: TurnDeps, budget: TurnBudget) -> list[ChatLine]:
+def _recent_messages(
+    turn: TurnInput, unread: list[UnreadMessage], deps: TurnDeps, budget: TurnBudget,
+) -> list[ChatLine]:
     """They only help LLM 1, so the Turn goes on without them."""
     if turn.sent_at is None:
         return []
     try:
-        return deps.tools.recent_messages(turn.sent_at, timeout=min(RECENT_CHAT_SECONDS, budget.seconds_left()))
+        return deps.tools.recent_messages(
+            turn.sent_at, reading=[m.sent_at for m in unread if m.sent_at],
+            timeout=min(RECENT_CHAT_SECONDS, budget.seconds_left()),
+        )
     except (ToolFailed, BudgetSpent):
         logger.warning("no recent chat for conversation=%s", turn.conversation_id, exc_info=True)
         return []
@@ -237,7 +242,7 @@ def _unread(turn: TurnInput, session: Session) -> list[UnreadMessage]:
     """What this Turn must read, oldest first. A message sent again is in the list already."""
     if any(m.id == turn.message_id for m in session.unread):
         return session.unread
-    return [*session.unread, UnreadMessage(id=turn.message_id, text=turn.text)]
+    return [*session.unread, UnreadMessage(id=turn.message_id, text=turn.text, sent_at=turn.sent_at)]
 
 
 def _close(turn: TurnInput, session: Session, deps: TurnDeps) -> None:
