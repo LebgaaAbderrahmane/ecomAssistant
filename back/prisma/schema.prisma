@@ -21,6 +21,8 @@ model Merchant {
   isVerified                 Boolean   @default(false)
   verificationTokenHash      String?
   verificationTokenExpiresAt DateTime?
+  // The last number given to a chat order (C-1, C-2...).
+  chatOrderCount             Int       @default(0)
 
   storeConnections StoreConnection[]
   agentConfig      AgentConfig?
@@ -203,7 +205,10 @@ model Order {
   id               String      @id @default(cuid())
   merchantId       String
   customerId       String
+  // Internal: stops duplicates and names the parcel at the carrier.
   platformOrderId  String
+  // The number people see. Null: a Shopify order saved before this field, until the next order sync.
+  orderNumber      String?
   wilaya           String
   commune          String
   address          String?

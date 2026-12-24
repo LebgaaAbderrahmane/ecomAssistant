@@ -229,4 +229,20 @@ describe('ShopifyConnection', { skip: !TEST_DATABASE_URL }, () => {
       assert.equal(await press(t), 500);
     });
   });
+
+  it('an order keeps the Shopify number, an old one gets it at the next sync, and no order is saved twice', async () => {
+    const order = {
+      id: 700, name: '#1001', created_at: new Date().toISOString(), financial_status: 'pending', total_price: '100',
+      line_items: [{ product_id: null, title: 'Nike', quantity: 1, price: '100' }],
+    };
+    const { prisma } = load;
+    await connection.upsertOrders([order]);
+    const saved = await prisma.order.findFirstOrThrow({ where: { merchantId } });
+    assert.deepEqual([saved.platformOrderId, saved.orderNumber], ['700', '1001']);
+
+    await prisma.order.update({ where: { id: saved.id }, data: { orderNumber: null } });
+    await connection.upsertOrders([order]);
+    const orders = await prisma.order.findMany({ where: { merchantId } });
+    assert.deepEqual(orders.map((o) => [o.orderNumber, o.status]), [['1001', 'PENDING']]);
+  });
 });

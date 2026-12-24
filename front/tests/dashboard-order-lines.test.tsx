@@ -45,7 +45,7 @@ function makeOrder(overrides: Partial<Order> = {}): Order {
   const id = overrides.id ?? 'order-1'
   return {
     id,
-    platformOrderId: 'ORD-101',
+    orderNumber: 'ORD-101',
     customerName: 'Amina Benali',
     customerPhone: '+213555000001',
     customer: { id: 'cus-1', name: 'Amina Benali', phone: '+213555000001' },
@@ -70,7 +70,7 @@ function makeOrder(overrides: Partial<Order> = {}): Order {
 const sampleOrders: Order[] = [
   makeOrder({
     id: 'ord-multi',
-    platformOrderId: 'ORD-MULTI',
+    orderNumber: 'ORD-MULTI',
     customerName: 'Amina Benali',
     items: [
       makeLine({
@@ -96,7 +96,7 @@ const sampleOrders: Order[] = [
   }),
   makeOrder({
     id: 'ord-qty',
-    platformOrderId: 'ORD-QTY',
+    orderNumber: 'ORD-QTY',
     customerName: 'Karim Saadi',
     items: [
       makeLine({
@@ -113,7 +113,7 @@ const sampleOrders: Order[] = [
   }),
   makeOrder({
     id: 'ord-single',
-    platformOrderId: 'ORD-SINGLE',
+    orderNumber: 'ORD-SINGLE',
     customerName: 'Nadia Ali',
     items: [
       makeLine({

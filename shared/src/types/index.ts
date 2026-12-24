@@ -87,6 +87,7 @@ export interface Order {
   id: string
   merchantId: string
   platformOrderId: string
+  orderNumber: string
   customerName: string
   customerPhone: string
   wilaya: string

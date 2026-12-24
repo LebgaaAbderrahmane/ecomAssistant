@@ -17,6 +17,7 @@ import {
   saveInboxImage,
 } from './inbox.media'
 import { formatOrderLineName } from '../orders/orderItems'
+import { shownOrderNumber } from '../orders/orderNumber'
 import {
   buildConversationWhere,
   buildCursorWhere,
@@ -73,7 +74,7 @@ export async function listConversations(params: {
       include: {
         customer: true,
         messages: { orderBy: { createdAt: 'desc' }, take: 1 },
-        currentOrder: { select: { id: true, platformOrderId: true, status: true } },
+        currentOrder: { select: { id: true, platformOrderId: true, orderNumber: true, status: true } },
       },
       orderBy: [{ lastMessageAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
       take: limit + 1,
@@ -93,7 +94,11 @@ export async function listConversations(params: {
       return {
         ...serializeConversationSummary(conversation),
         customer: serializeCustomer(conversation.customer),
-        currentOrder: conversation.currentOrder,
+        currentOrder: conversation.currentOrder && {
+          id: conversation.currentOrder.id,
+          orderNumber: shownOrderNumber(conversation.currentOrder),
+          status: conversation.currentOrder.status,
+        },
         lastMessage,
         unreadCount,
       }

@@ -220,4 +220,40 @@ describe('order-items.sql migration on real Postgres', { skip: !TEST_DATABASE_UR
       await client.$disconnect();
     }
   });
+
+  it('order-numbers.sql gives old chat orders a number once, and new orders go on from there', async () => {
+    const schema = `t205_${randomUUID().slice(0, 8)}`;
+    createdSchemas.push(schema);
+    await admin!.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
+    const url = schemaUrl(TEST_DATABASE_URL!, schema);
+    const client = new PrismaClient({ datasources: { db: { url } } });
+    const run = (file: string) => runPrisma(['db', 'execute', `--file=prisma/${file}`, '--schema=prisma/schema.prisma'], url);
+    try {
+      run('order-numbers.sql'); // an empty database
+      for (const stmt of PRE_184_DDL) await client.$executeRawUnsafe(stmt);
+      await client.$executeRawUnsafe(`INSERT INTO "Merchant" ("id", "email", "name", "shopName", "updatedAt")
+        VALUES ('m1', 'm1@example.com', 'S', 'S', NOW()), ('m2', 'm2@example.com', 'S', 'S', NOW())`);
+      await client.$executeRawUnsafe(`INSERT INTO "Customer" ("id", "merchantId", "updatedAt") VALUES ('c1', 'm1', NOW()), ('c2', 'm2', NOW())`);
+      await client.$executeRawUnsafe(`INSERT INTO "Product" ("id", "merchantId", "platformProductId", "name", "price", "images", "variants")
+        VALUES ('p1', 'm1', 'sp1', 'Nike', 1, '[]', '[]')`);
+      await client.$executeRawUnsafe(`INSERT INTO "Order" ("id", "merchantId", "customerId", "platformOrderId", "wilaya", "commune", "productId", "productName", "totalAmount", "createdAt", "updatedAt")
+        VALUES
+          ('second', 'm1', 'c1', 'FAKE-2', 'Oran', 'x', 'p1', 'Nike', 1, '2026-02-02', NOW()),
+          ('first', 'm1', 'c1', 'AGENT-1', 'Oran', 'x', 'p1', 'Nike', 1, '2026-01-01', NOW()),
+          ('shopify', 'm1', 'c1', '6001', 'Oran', 'x', 'p1', 'Nike', 1, '2026-01-02', NOW()),
+          ('other', 'm2', 'c2', 'AGENT-1', 'Oran', 'x', 'p1', 'Nike', 1, '2026-01-01', NOW())`);
+
+      run('order-items.sql');
+      run('order-numbers.sql');
+      run('order-numbers.sql');
+      runPrisma(['db', 'push', '--schema=prisma/schema.prisma', '--skip-generate'], url);
+
+      const orders = await client.order.findMany({ orderBy: { id: 'asc' } });
+      assert.deepEqual(orders.map((o) => [o.id, o.orderNumber]), [['first', 'C-1'], ['other', 'C-1'], ['second', 'C-2'], ['shopify', null]]);
+      const merchants = await client.merchant.findMany({ orderBy: { id: 'asc' } });
+      assert.deepEqual(merchants.map((m) => m.chatOrderCount), [2, 1]);
+    } finally {
+      await client.$disconnect();
+    }
+  });
 });

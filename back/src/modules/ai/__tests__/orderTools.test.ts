@@ -290,6 +290,7 @@ describe('createOrder', () => {
           };
         },
       },
+      merchant: { update: async () => ({ chatOrderCount: 1 }) },
       customer: { update: async () => ({}) },
       conversation: { update: async () => ({}) },
     };

@@ -36,7 +36,7 @@ function makeOrder(overrides: Partial<Order> = {}): Order {
   const id = overrides.id ?? 'order-1'
   return {
     id,
-    platformOrderId: 'ORD-101',
+    orderNumber: 'ORD-101',
     customerName: 'Amina Benali',
     customerPhone: '+213555000001',
     customer: { id: 'cus-1', name: 'Amina Benali', phone: '+213555000001' },
@@ -79,7 +79,7 @@ describe('Orders page and OrderDrawer order lines', () => {
     const orders: Order[] = [
       makeOrder({
         id: 'ord-multi',
-        platformOrderId: 'ORD-MULTI',
+        orderNumber: 'ORD-MULTI',
         createdAt: '2026-12-18T11:00:00.000Z',
         items: [
           makeLine({
@@ -105,7 +105,7 @@ describe('Orders page and OrderDrawer order lines', () => {
       }),
       makeOrder({
         id: 'ord-qty',
-        platformOrderId: 'ORD-QTY',
+        orderNumber: 'ORD-QTY',
         createdAt: '2026-12-18T10:00:00.000Z',
         items: [
           makeLine({
@@ -122,7 +122,7 @@ describe('Orders page and OrderDrawer order lines', () => {
       }),
       makeOrder({
         id: 'ord-single',
-        platformOrderId: 'ORD-SINGLE',
+        orderNumber: 'ORD-SINGLE',
         createdAt: '2026-12-18T09:00:00.000Z',
         items: [
           makeLine({
@@ -176,12 +176,12 @@ describe('Orders page and OrderDrawer order lines', () => {
     const orders: Order[] = [
       makeOrder({
         id: 'ord-z',
-        platformOrderId: 'ORD-Z',
+        orderNumber: 'ORD-Z',
         items: [makeLine({ id: 'lz', orderId: 'ord-z', productName: 'Zebra Bag' })],
       }),
       makeOrder({
         id: 'ord-a',
-        platformOrderId: 'ORD-A',
+        orderNumber: 'ORD-A',
         items: [makeLine({ id: 'la', orderId: 'ord-a', productName: 'Alpha Shoes' })],
       }),
     ]
@@ -241,7 +241,7 @@ describe('Orders page and OrderDrawer order lines', () => {
   it('shows every order line in the drawer with name, optional option, quantity and unit price in the order currency', async () => {
     const order = makeOrder({
       id: 'ord-eur',
-      platformOrderId: 'EUR-55',
+      orderNumber: 'EUR-55',
       currency: 'EUR',
       deliveryCost: 10,
       totalAmount: 130,

@@ -127,7 +127,7 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     const details = {
       merchantId, customerId: customer.id, customerName: 'Client', customerPhone: customer.phone!,
       items: [{ productName: 'Nike', optionLabel: '', quantity: 1 }],
-      platformOrderId: order.platformOrderId, totalAmount: 12000, wilaya: 'Oran',
+      orderNumber: 'C-1', platformOrderId: order.platformOrderId, totalAmount: 12000, wilaya: 'Oran',
     };
     await load.sendOrderConfirmation(order.id);
     await load.sendOrderNotification({ id: order.id });
@@ -148,7 +148,7 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
 
     await allOrderMessages();
     assert.ok(sent.some((text) => text.includes('Confirmez-vous')));
-    assert.ok(sent.some((text) => text.includes('TRK1')));
+    assert.ok(sent.some((text) => text.includes('TRK1') && text.includes('#C-1 ')));
   });
 
   const switches: Array<[string, () => Promise<void>, () => Promise<void>]> = [
@@ -230,6 +230,13 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     assert.equal(order.customer.phone, '+213550112233');
     await until(() => sent.length === 1);
     assert.match(sent[0], /Confirmez-vous/);
+  });
+
+  it('the customer sees the Shopify order number, not the internal id', async () => {
+    const order = await websiteOrder({ name: '#1001', phone: '0550112233' });
+    await until(() => sent.length === 1);
+    assert.match(sent[0], /#1001 /);
+    assert.ok(!sent[0].includes(order.platformOrderId));
   });
 
   it('website orders with no phone and no address are kept, and the merchant is told', async () => {

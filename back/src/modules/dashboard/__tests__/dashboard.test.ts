@@ -44,7 +44,8 @@ const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelati
   id: 'ord-recent',
   merchantId: 'mer-1',
   customerId: 'cus-1',
-  platformOrderId: '#0100',
+  platformOrderId: '6100',
+  orderNumber: '0100',
   wilaya: 'Alger',
   commune: 'Bab Ezzouar',
   address: '12 rue des Tests',
@@ -82,7 +83,7 @@ const makeEscalation = (
   id: 'conv-esc-1',
   escalatedAt: secondsAgo(600),
   customer: { id: 'cus-2', name: 'Yassine', phone: '+213555000333' },
-  currentOrder: { id: 'ord-esc', platformOrderId: '#0099' },
+  currentOrder: { id: 'ord-esc', platformOrderId: '6099', orderNumber: '0099' },
   ...overrides,
 });
 
@@ -90,7 +91,8 @@ const makePendingOrder = (
   overrides: Partial<PendingOrderAttentionRow> = {},
 ): PendingOrderAttentionRow => ({
   id: 'ord-pending-1',
-  platformOrderId: '#0098',
+  platformOrderId: '6098',
+  orderNumber: '0098',
   items: [{ productName: 'Chargeur rapide', optionLabel: '', quantity: 1 }],
   noAnswerAt: null,
   createdAt: secondsAgo(48 * 3600),
@@ -104,7 +106,8 @@ const makeData = (overrides: Partial<DashboardSummaryData> = {}): DashboardSumma
   pendingOrders: [
     makePendingOrder({
       id: 'ord-no-answer',
-      platformOrderId: '#0097',
+      platformOrderId: '6097',
+      orderNumber: '0097',
       noAnswerAt: secondsAgo(3600),
     }),
     makePendingOrder(),

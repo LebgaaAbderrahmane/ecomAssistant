@@ -83,6 +83,7 @@ describe('inbox helpers', () => {
       merchantId: 'mer-1',
       customerId: 'cus-1',
       platformOrderId: 'SHOP-42',
+      orderNumber: '1001',
       wilaya: 'Alger',
       commune: 'Hydra',
       address: '5 rue Didouche',

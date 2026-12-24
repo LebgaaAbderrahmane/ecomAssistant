@@ -4,7 +4,7 @@ import { redis } from "../config";
 import { decryptToken, encryptToken } from "../lib/crypto";
 import { mapShopifyOrderStatus, nextShopifyStatus, isRecentOrder, syncMayAsk } from "./shopifyOrderStatus";
 import { shopifyHttp, ShopifyError } from "./shopifyHttp";
-import { contactFromOrder, orderLinesFromShopify, orderTotalFromShopify, type ShopifyVariant } from "./shopifyMapping";
+import { contactFromOrder, orderLinesFromShopify, orderNumberFromShopify, orderTotalFromShopify, type ShopifyVariant } from "./shopifyMapping";
 import { createUnknownProduct, upsertSingleProduct } from "../modules/products/products.service";
 import { wilayaOfCity } from "../modules/ai/tools/places";
 import { notificationService } from "../modules/whatsapp/notification.service";
@@ -521,6 +521,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
             merchantId: this.merchantId,
             customerId: customer.id,
             platformOrderId: String(o.id),
+            orderNumber: orderNumberFromShopify(o),
             // Shopify has no province list for Algeria, so the city tells the wilaya.
             wilaya: contact.wilaya || (await wilayaOfCity(contact.commune)),
             commune: contact.commune,
@@ -548,8 +549,8 @@ export class ShopifyConnection extends AbstractStoreConnection {
       if (unknownTitles.length > 0 && isRecentOrder(o)) {
         const message =
           unknownTitles.length === 1
-            ? `La commande #${o.id} contient "${unknownTitles[0]}", un produit absent de votre catalogue. La commande est enregistrée.`
-            : `La commande #${o.id} contient des produits absents de votre catalogue (${unknownTitles.join(", ")}). La commande est enregistrée.`;
+            ? `La commande #${orderNumberFromShopify(o) ?? o.id} contient "${unknownTitles[0]}", un produit absent de votre catalogue. La commande est enregistrée.`
+            : `La commande #${orderNumberFromShopify(o) ?? o.id} contient des produits absents de votre catalogue (${unknownTitles.join(", ")}). La commande est enregistrée.`;
         await notificationService.createNotification(
           this.merchantId,
           "order_unknown_product",
@@ -573,7 +574,10 @@ export class ShopifyConnection extends AbstractStoreConnection {
     if (!existing) return false;
 
     const status = nextShopifyStatus(existing.status, o.financial_status, o.cancelled_at);
-    if (status) await prisma.order.update({ where: { id: existing.id }, data: { status } });
+    const orderNumber = existing.orderNumber ?? orderNumberFromShopify(o);
+    if (status || orderNumber !== existing.orderNumber) {
+      await prisma.order.update({ where: { id: existing.id }, data: { status: status ?? undefined, orderNumber } });
+    }
     if (status === "CANCELLED") {
       // A planned reminder would still ask the customer to confirm.
       await prisma.conversation.updateMany({ where: { currentOrderId: existing.id }, data: { followUpPlannedAt: null } });

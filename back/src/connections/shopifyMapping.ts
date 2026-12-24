@@ -36,6 +36,10 @@ export interface MappedShopifyOrderLine {
   position: number;
 }
 
+/** The number the merchant sees in Shopify. Every screen and message adds its own "#". */
+export const orderNumberFromShopify = (o: any): string | null =>
+  String(o?.name ?? o?.order_number ?? '').replace(/^#/, '') || null;
+
 export const orderTotalFromShopify = (o: any): number =>
   parseFloat(String(o?.current_total_price ?? o?.total_price ?? '0'));
 
