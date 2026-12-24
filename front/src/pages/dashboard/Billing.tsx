@@ -349,12 +349,17 @@ export function Billing() {
                         <Button
                           className="w-full"
                           variant={isCurrent ? 'secondary' : plan.recommended ? 'primary' : 'secondary'}
-                          disabled={isCurrent || busyPlan !== null}
+                          disabled={busyPlan !== null}
                           loading={busyPlan === plan.key}
                           onClick={() => void handleChoosePlan(plan.key)}
                         >
-                          {isCurrent ? t('plans.current') : t('plans.choose')}
+                          {isCurrent ? t('plans.renew') : t('plans.choose')}
                         </Button>
+                        {isCurrent && subscription.currentPeriodEnd && (
+                          <p className="mt-2 text-center text-xs text-ink-muted">
+                            {t('plans.renewNote', { date: formatDate(subscription.currentPeriodEnd, language) })}
+                          </p>
+                        )}
                       </div>
                     </Card>
                   )

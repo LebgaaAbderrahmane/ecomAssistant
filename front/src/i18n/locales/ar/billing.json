@@ -38,6 +38,8 @@
     "description": "غيّر خطتك في أي وقت. الدفع مؤمّن عبر Chargily.",
     "current": "الخطة الحالية",
     "choose": "اختر هذه الخطة",
+    "renew": "تجديد لمدة شهر",
+    "renewNote": "يضيف شهراً بعد {{date}}",
     "perMonth": "/ شهر",
     "checkoutError": "تعذّر بدء عملية الدفع.",
     "recommended": "موصى به",
