@@ -20,7 +20,7 @@ import { mayMessageCustomer } from "../ai/agent.bridge";
 import { transcribeAudio } from "../ai/media/transcription.service";
 import { captionImage } from "../ai/media/imageCaption.service";
 import { ensureMediaDir, publicMediaUrl, resolveMediaPath } from "../../lib/uploads";
-import { markDisconnectedByMerchant, saveSessionStatus } from "./session.service";
+import { markDisconnectedByMerchant, readRemoteStatus, saveSessionStatus } from "./session.service";
 import { extractQrBase64, isWhatsAppConnected, normalizeWhatsAppStatus } from "./whatsapp.helpers";
 
 function mimeToExt(mime: string): string {
@@ -817,6 +817,31 @@ export async function requestPairingCode(
 
 // Once only: WhatsApp may have sent the message and still answered with an error.
 const SEND_AGAIN_MS = 20_000;
+const MAX_ORDER_MESSAGE_FAILURES = 3;
+
+/** The order waits for the next connection, until the limit. A send that fails because WhatsApp is off does not count. */
+async function orderMessageFailed(id: string, merchantId: string, platformOrderId: string, sessionId: string) {
+  const remote = await readRemoteStatus(sessionId).catch(() => null);
+  if (!isWhatsAppConnected(remote?.status)) {
+    await prisma.order.update({ where: { id }, data: { notifyPending: true } });
+    return;
+  }
+  const { notifyFailures } = await prisma.order.update({
+    where: { id },
+    data: { notifyFailures: { increment: 1 } },
+  });
+  if (notifyFailures < MAX_ORDER_MESSAGE_FAILURES) {
+    await prisma.order.update({ where: { id }, data: { notifyPending: true } });
+    return;
+  }
+  await notificationService.createNotification(
+    merchantId,
+    "order_message_failed",
+    "Message de commande non envoyé",
+    `Le message de la commande #${platformOrderId} n'a pas pu être envoyé après plusieurs essais. Contactez le client.`,
+    "/dashboard/orders",
+  );
+}
 
 /** The first message of a website order. When it can't go out, it waits for WhatsApp to be connected again. */
 export async function sendOrderNotification({ id }: { id: string }): Promise<void> {
@@ -873,17 +898,24 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
   });
 
   const send = () => openwaService.sendText(waSession.sessionId, phone, text);
+  let messageId: string;
   try {
-    const { messageId } = await send().catch(async (err) => {
+    ({ messageId } = await send().catch(async (err) => {
       console.warn(`[WhatsApp] Order ${platformOrderId} not sent, trying once more:`, err);
       await new Promise((resolve) => setTimeout(resolve, SEND_AGAIN_MS));
       return send();
-    });
-    await conversationService.addMessage(conversation.id, "agent", text, { whatsappMessageId: messageId });
-    console.log(`[WhatsApp] Order confirmation sent for order ${platformOrderId}`);
+    }));
   } catch (err) {
     console.error(`[WhatsApp] Failed to send order confirmation for ${platformOrderId}:`, err);
-    await prisma.order.update({ where: { id }, data: { notifyPending: true } });
+    await orderMessageFailed(id, merchantId, platformOrderId, waSession.sessionId);
+    return;
+  }
+  console.log(`[WhatsApp] Order confirmation sent for order ${platformOrderId}`);
+  try {
+    await conversationService.addMessage(conversation.id, "agent", text, { whatsappMessageId: messageId });
+  } catch (err) {
+    // Not thrown: the customer has the message, and a retry would send it again.
+    console.error(`[WhatsApp] Order ${platformOrderId}: message sent but not saved:`, err);
   }
 }
 

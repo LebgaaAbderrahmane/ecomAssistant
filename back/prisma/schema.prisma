@@ -218,6 +218,8 @@ model Order {
   noAnswerAt       DateTime?
   // The website order message did not go out. It is sent when WhatsApp is connected again.
   notifyPending    Boolean     @default(false)
+  // Failed sends of that message while WhatsApp was connected. At the limit it is not sent any more.
+  notifyFailures   Int         @default(0)
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
   merchant     Merchant      @relation(fields: [merchantId], references: [id], onDelete: Cascade)

@@ -1,6 +1,6 @@
 // WhatsApp problems (restart, lost session, failed send), seen from the webhook, the API and the regular check.
 // Needs a throwaway database (`prisma db push`) and Redis: TEST_DATABASE_URL and TEST_REDIS_URL.
-import { after, before, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
@@ -10,7 +10,7 @@ const { TEST_DATABASE_URL, TEST_REDIS_URL } = process.env;
 
 describe('WhatsApp reliability', { skip: !TEST_DATABASE_URL || !TEST_REDIS_URL }, () => {
   // The fake OpenWA. Other test files share the database, so a session it does not know gets an error, not 404.
-  const openwa = { sessions: new Map<string, string>(), started: [] as string[], down: false };
+  const openwa = { sessions: new Map<string, string>(), started: [] as string[], sends: 0, sendFails: false, down: false };
   let servers: Server[] = [];
   let api: string;
   let load: Awaited<ReturnType<typeof loadBack>>;
@@ -21,7 +21,9 @@ describe('WhatsApp reliability', { skip: !TEST_DATABASE_URL || !TEST_REDIS_URL }
     prisma: (await import('../config/db.config')).default,
     app: (await import('../app')).app,
     generateToken: (await import('../lib/jwt')).generateToken,
+    conversations: (await import('../modules/whatsapp/conversation.service')).conversationService,
     ...(await import('../modules/whatsapp/sessionCheck')),
+    ...(await import('../modules/whatsapp/whatsapp.controller')),
   });
 
   const listen = (server: Server) =>
@@ -39,6 +41,10 @@ describe('WhatsApp reliability', { skip: !TEST_DATABASE_URL || !TEST_REDIS_URL }
       if (status !== 'disconnected') return [400, { message: 'Session is already started' }];
       openwa.sessions.set(id, 'initializing');
       openwa.started.push(id);
+    }
+    if (action === 'messages/send-text') {
+      openwa.sends++;
+      return openwa.sendFails ? [400, { message: 'bad number' }] : [201, { messageId: `wa-${randomUUID()}` }];
     }
     if (action === 'stop') openwa.sessions.set(id, 'disconnected');
     return [200, { id, status: openwa.sessions.get(id), phone: null }];
@@ -74,7 +80,7 @@ describe('WhatsApp reliability', { skip: !TEST_DATABASE_URL || !TEST_REDIS_URL }
   });
 
   beforeEach(async () => {
-    Object.assign(openwa, { sessions: new Map(), started: [], down: false });
+    Object.assign(openwa, { sessions: new Map(), started: [], sends: 0, sendFails: false, down: false });
     const email = `${randomUUID()}@example.test`;
     const { id: merchantId } = await load.prisma.merchant.create({ data: { email, name: 'Test', shopName: 'Shop' } });
     const sessionId = randomUUID();
@@ -191,5 +197,66 @@ describe('WhatsApp reliability', { skip: !TEST_DATABASE_URL || !TEST_REDIS_URL }
     await load.checkSessions();
 
     assert.deepEqual(openwa.started, [shop.sessionId]);
+  });
+
+  describe('the message of a website order', () => {
+    const makeOrder = async () => {
+      const { merchantId } = shop;
+      await load.prisma.agentConfig.create({ data: { merchantId, isActive: true, followUpDelays: [] } });
+      const customer = await load.prisma.customer.create({ data: { merchantId, phone: '+213600000000', name: 'Client' } });
+      return load.prisma.order.create({
+        data: { merchantId, customerId: customer.id, platformOrderId: randomUUID(), totalAmount: 100, wilaya: 'Oran', commune: 'Oran' },
+      });
+    };
+    const waits = async (id: string) => (await load.prisma.order.findUniqueOrThrow({ where: { id } })).notifyPending;
+    /** Skips the wait before the second try and the pause between orders. */
+    const noWait = (t: TestContext) => {
+      const real = globalThis.setTimeout;
+      t.mock.method(globalThis, 'setTimeout', ((fn: () => void, ms?: number, ...args: []) =>
+        real(fn, ms === 20_000 || ms === 3000 ? 0 : ms, ...args)) as never);
+    };
+
+    it('is not sent again when it went out but could not be saved', async (t) => {
+      await statusEvent('ready');
+      const order = await makeOrder();
+      t.mock.method(load.conversations, 'addMessage', async () => { throw new Error('db down'); });
+
+      await load.sendOrderNotification({ id: order.id });
+      await load.sendMissedOrderNotifications(shop.merchantId);
+
+      assert.equal(openwa.sends, 1);
+      assert.equal(await waits(order.id), false);
+    });
+
+    it('stops after 3 failed sends, and the merchant is told once', async (t) => {
+      noWait(t);
+      await statusEvent('ready');
+      const order = await makeOrder();
+      openwa.sendFails = true;
+
+      await load.sendOrderNotification({ id: order.id });
+      for (let i = 0; i < 4; i++) await load.sendMissedOrderNotifications(shop.merchantId);
+
+      // Each send is tried twice.
+      assert.equal(openwa.sends, 6);
+      assert.equal(await waits(order.id), false);
+      const told = { merchantId: shop.merchantId, type: 'order_message_failed' };
+      assert.equal(await load.prisma.notification.count({ where: told }), 1);
+    });
+
+    it('a send that fails because OpenWA is off does not count', async (t) => {
+      noWait(t);
+      await statusEvent('ready');
+      const order = await makeOrder();
+      openwa.down = true;
+      await load.sendOrderNotification({ id: order.id });
+      for (let i = 0; i < 4; i++) await load.sendMissedOrderNotifications(shop.merchantId);
+      openwa.down = false;
+
+      await load.sendMissedOrderNotifications(shop.merchantId);
+
+      assert.equal(openwa.sends, 1);
+      assert.equal(await waits(order.id), false);
+    });
   });
 });
