@@ -1,5 +1,5 @@
 // The store connection with a fake Shopify. Needs a throwaway database (`prisma db push`): TEST_DATABASE_URL.
-import { after, before, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
@@ -197,6 +197,36 @@ describe('ShopifyConnection', { skip: !TEST_DATABASE_URL }, () => {
         const row = await load.prisma.order.findFirstOrThrow({ where: { merchantId, platformOrderId: String(id) } });
         assert.equal(row.status, 'CANCELLED');
       }
+    });
+  });
+
+  describe('POST /sync-products', () => {
+    const press = async (t: TestContext) => {
+      const { syncProducts } = await import('../../modules/storeConnections/shopify/shopify.controller');
+      const { StoreConnectionFactory } = await import('../StoreConnectionFactory');
+      t.mock.method(StoreConnectionFactory, 'createForMerchant', async () => connection);
+      let status = 200;
+      const res: any = { status: (code: number) => ((status = code), res), json: () => res };
+      await syncProducts({ merchant: { merchantId } } as any, res);
+      return status;
+    };
+
+    it('an old product gets its option names, and orders are not touched', async (t) => {
+      await load.prisma.product.create({ data: { merchantId, platformProductId: '1', name: 'Shoes', price: 1, images: [], variants: [] } });
+      const shoes = {
+        id: 1, title: 'Shoes', status: 'active', published_at: '2026-01-01', images: [], options: [{ name: 'Size', position: 1 }],
+        variants: [{ id: 1, title: '42', option1: '42', price: '100.00', inventory_management: null }],
+      };
+      answer = ({ path }) => (path.includes('shop.json') ? { shop: { currency: 'DZD' } } : { products: [shoes] });
+
+      assert.equal(await press(t), 200);
+      assert.deepEqual((await load.prisma.product.findFirstOrThrow({ where: { merchantId } })).optionNames, ['Size']);
+      assert.equal(calls.some(({ path }) => path.includes('orders')), false);
+    });
+
+    it('Shopify fails: the merchant is told', async (t) => {
+      answer = () => { throw new Error('down'); };
+      assert.equal(await press(t), 500);
     });
   });
 });

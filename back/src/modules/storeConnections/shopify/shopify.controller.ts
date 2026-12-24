@@ -337,6 +337,18 @@ export async function syncStore(req: AuthenticatedRequest, res: Response): Promi
   }
 }
 
+/** Products only: an order sync can send WhatsApp messages to customers. */
+export async function syncProducts(req: AuthenticatedRequest, res: Response): Promise<void> {
+  try {
+    const connection = await StoreConnectionFactory.createForMerchant(req.merchant!.merchantId);
+    await connection.syncProducts();
+    res.json({ success: true });
+  } catch (err) {
+    console.error("Manual product sync error:", err);
+    res.status(500).json({ error: "Failed to sync products" });
+  }
+}
+
 export const syncOrders = async (
   req: AuthenticatedRequest,
   res: Response,

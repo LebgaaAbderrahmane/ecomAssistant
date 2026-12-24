@@ -133,4 +133,22 @@ describe('StoreSettings', () => {
     expect(screen.getAllByText('Registered')).toHaveLength(4)
     expect(screen.getByText(/Some webhooks are not registered/)).toBeInTheDocument()
   })
+
+  it('syncs the products again, and says when it failed', async () => {
+    renderStore()
+    const button = await screen.findByRole('button', { name: 'Sync products' })
+    fireEvent.click(button)
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith('Products synced'))
+    expect(apiMock.post).toHaveBeenCalledWith('/store-connection/shopify/sync-products', {})
+
+    apiMock.post.mockRejectedValueOnce(new Error('down'))
+    fireEvent.click(button)
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith('Could not sync the products. Try again.'))
+  })
+
+  it('writes the French webhook button correctly', async () => {
+    await i18n.changeLanguage('fr')
+    renderStore()
+    expect(await screen.findByRole('button', { name: 'Réenregistrer les webhooks' })).toBeInTheDocument()
+  })
 })
