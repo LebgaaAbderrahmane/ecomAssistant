@@ -299,6 +299,8 @@ model Message {
 
 
   whatsappMessageId String? @unique
+  // The message could not enter the queue. It is queued when OpenWA sends it again.
+  queueFailedAt DateTime?
 
   direction MessageDirection
 

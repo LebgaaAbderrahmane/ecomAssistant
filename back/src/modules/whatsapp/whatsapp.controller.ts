@@ -147,8 +147,13 @@ export async function handleWebhook(
         if (waMessageId) {
           const known = await prisma.message.findUnique({
             where: { whatsappMessageId: waMessageId },
-            select: { id: true },
+            select: { id: true, queueFailedAt: true },
           });
+          if (known?.queueFailedAt) {
+            await enqueueMessageJob(known.id);
+            await prisma.message.update({ where: { id: known.id }, data: { queueFailedAt: null } });
+            return res.status(200).json({ status: "received" });
+          }
           if (known) {
             console.log(`[WhatsApp] Duplicate webhook for message id=${waMessageId}, ignoring`);
             return res.status(200).json({ status: "duplicate" });
@@ -310,9 +315,13 @@ export async function handleWebhook(
           messageId: savedMessage.id,
         });
 
-        enqueueMessageJob(savedMessage.id).catch((err) => {
-          console.error(`[WhatsApp] Failed to enqueue message ${savedMessage.id} for agent:`, err);
-        });
+        try {
+          await enqueueMessageJob(savedMessage.id);
+        } catch (err) {
+          // Not a 200: OpenWA sends the webhook again, and the mark says this message still has no job.
+          await prisma.message.update({ where: { id: savedMessage.id }, data: { queueFailedAt: new Date() } });
+          throw err;
+        }
 
         return res.status(200).json({ status: "received" });
       }

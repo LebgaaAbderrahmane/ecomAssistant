@@ -245,7 +245,7 @@ erDiagram
 | `Order` | A COD order. Totals, the store's currency on that day, delivery cost, wilaya, commune, street address, status, tracking number, `noAnswerAt` (the "No answer" mark, see section 8.6), `notifyPending` (the website order message did not go out yet, see 8.2), `notifyFailures` (its failed sends). Its products live in `OrderItem`. |
 | `OrderItem` | One order line (`orderId` cascade, `productId`, `productName`, `variantId`, `optionLabel`, `quantity`, `unitPrice`, `position`). Snapshot of name, option and unit price on the day of the order. On container start, `back/prisma/order-items.sql` runs idempotently before `prisma db push` to migrate legacy single-product `Order` rows without data loss. |
 | `Conversation` | One per `(merchantId, customerId)`. Holds `state`, `currentOrderId`, `currentProductId`, `takenOverByHuman`, `escalatedAt`, `escalationReason`, `lastReadMessageAt`, `memory`. |
-| `Message` | One WhatsApp message. Direction `IN` or `OUT`, sender `CUSTOMER`, `AI` or `MERCHANT`, text, media fields, `whatsappMessageId`, `deliveryStatus` (`queued`, `sent`, `failed`) and `deliveryError`. A reply of the agent that did not go out is `failed` too. |
+| `Message` | One WhatsApp message. Direction `IN` or `OUT`, sender `CUSTOMER`, `AI` or `MERCHANT`, text, media fields, `whatsappMessageId`, `queueFailedAt` (it has no job yet, see 5.3), `deliveryStatus` (`queued`, `sent`, `failed`) and `deliveryError`. A reply of the agent that did not go out is `failed` too. |
 | `WilayaDeliveryCost` | Delivery price per wilaya per merchant. |
 | `WhatsAppSession` | One OpenWA session per merchant: session id, status, phone number, `autoReconnect` (see 5.2). |
 | `DeliveryProviderConfig` | The merchant's carrier and credentials. One per merchant. |
@@ -408,7 +408,7 @@ Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOST
 5. Save media to disk. Map the WhatsApp type to `text`, `voice` or `image`.
 6. Create the `Message` row (`IN`, `CUSTOMER`) with the WhatsApp id in `whatsappMessageId`, and update `lastMessageAt`. A redelivered webhook (id already stored) is skipped.
 7. For voice, the text becomes the transcript. For images, it becomes the customer's own text, then `[Photo: <description>]` on a new line. When the file is missing or cannot be read, `Message.text` is empty, also when the customer wrote something with the photo, and `content` keeps their words or a placeholder for the Inbox. Skipped when the customer is blocked or the agent is off.
-8. Enqueue a `message` job.
+8. Enqueue a `message` job. Its job id is the message id. If Redis fails or does not answer in 5 s, `Message.queueFailedAt` is set and the webhook answers 500. OpenWA sends it again (3 tries, about 15 s in total), and step 6 then queues the saved message instead of skipping it. After the last try the message stays in the Inbox with no answer from the agent.
 
 Not handled: groups and messages from the merchant's own number are not filtered out. Video, documents, locations and reactions become a placeholder or empty text.
 

@@ -22,6 +22,7 @@ describe('WhatsApp reliability', { skip: !TEST_DATABASE_URL || !TEST_REDIS_URL }
     app: (await import('../app')).app,
     generateToken: (await import('../lib/jwt')).generateToken,
     conversations: (await import('../modules/whatsapp/conversation.service')).conversationService,
+    messageQueue: (await import('../queues/message.queue')).messageQueue,
     ...(await import('../modules/whatsapp/sessionCheck')),
     ...(await import('../modules/whatsapp/whatsapp.controller')),
   });
@@ -263,6 +264,38 @@ describe('WhatsApp reliability', { skip: !TEST_DATABASE_URL || !TEST_REDIS_URL }
       assert.equal(await dashboardStatus(), 'disconnected');
       assert.equal((await call('GET', '/session/qr')).status, 409);
       assert.equal(await savedStatus(), 'disconnected');
+    });
+  });
+
+  describe('a customer message that cannot enter the queue', () => {
+    const customerMessage = () => ({ id: randomUUID(), from: '213600000000@c.us', senderPhone: '213600000000', body: 'salam' });
+    const savedMessage = (id: string) => load.prisma.message.findUniqueOrThrow({ where: { whatsappMessageId: id } });
+
+    const problems: [string, () => Promise<never>][] = [
+      ['Redis gives an error', async () => { throw new Error('redis down'); }],
+      ['Redis does not answer', () => new Promise(() => {})],
+    ];
+    for (const [name, add] of problems) {
+      it(`${name}: OpenWA is told to send it again, and then it is queued`, async (t) => {
+        const data = customerMessage();
+        const broken = t.mock.method(load.messageQueue, 'add', add);
+        assert.equal((await webhook('message.received', data)).status, 500);
+        broken.mock.restore();
+
+        assert.equal((await webhook('message.received', data)).status, 200);
+
+        const { id } = await savedMessage(data.id);
+        assert.deepEqual((await load.messageQueue.getJob(id))?.data, { messageId: id });
+      });
+    }
+
+    it('a message that is already in the queue is not added again', async (t) => {
+      const data = customerMessage();
+      const add = t.mock.method(load.messageQueue, 'add');
+      await webhook('message.received', data);
+      await webhook('message.received', data);
+
+      assert.equal(add.mock.callCount(), 1);
     });
   });
 
