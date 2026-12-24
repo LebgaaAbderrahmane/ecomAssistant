@@ -5,6 +5,7 @@ import pytest
 from tools.grpc import ToolCallError, get_identity
 from turn import run
 from turn.ai import budget
+from turn.ai.prompts.templates import human_will_reply
 from turn.core.reply import AskProduct, NoMatch
 from turn.core.session import Session, State, UnreadMessage
 from turn.core.transition import ConfirmOrder, ConfirmResult, Say, SearchProducts, TurnFailed
@@ -12,7 +13,10 @@ from turn.core.understood import Understood
 from turn.infra.back import BackTools
 from turn.run import run_turn
 
-from .helpers import FakeLLM, FakeQuickCheck, never_called, customer_says, down, goes_unanswered, phrases, understands
+from .helpers import (
+    FakeLLM, FakeQuickCheck, never_called, customer_says, down, goes_unanswered, order_created, phrases, understands,
+)
+from .test_chat_order import op, ordered, say
 
 
 def test_product_question_gets_a_reply_from_the_search(make_deps, shop, store):
@@ -389,3 +393,43 @@ def test_llm2_receives_last_4_shop_messages_and_reads_chat_only_once(make_deps, 
     assert "shop 1" not in prompt
     assert all(f"shop {n}" in prompt for n in range(2, 6))
     assert "3andkom Nike?" in prompt
+
+
+def test_a_chat_not_understood_three_times_in_a_row_goes_to_a_human(make_deps, store):
+    say(make_deps, "nheb Nike", cart_ops=[op("add", "Nike", 1)])
+
+    outs = [run_turn(customer_says("blabla"), make_deps(understands(), phrases("ok"))) for _ in range(3)]
+
+    assert [o.escalation for o in outs] == [None, None, "not_understood"]
+    assert outs[-1].reply == human_will_reply("derdja_latin")
+    assert store.load("c1").draft.cart[0].quantity == 1
+    # The count starts again when the merchant gives the chat back.
+    assert run_turn(customer_says("blabla"), make_deps(understands(), phrases("ok"))).escalation is None
+
+
+def test_an_understood_message_starts_the_count_again(make_deps):
+    say(make_deps, "nheb Nike", cart_ops=[op("add", "Nike", 1)])
+    for _ in range(2):
+        say(make_deps, "blabla")
+    say(make_deps, "Oran", wilaya="Oran")
+
+    outs = [run_turn(customer_says("blabla"), make_deps(understands(), phrases("ok"))) for _ in range(2)]
+
+    assert [o.escalation for o in outs] == [None, None]
+
+
+def test_a_website_order_question_is_not_repeated_for_ever(make_deps, shop):
+    run_turn(order_created(), make_deps(None, None))
+
+    outs = [run_turn(customer_says("blabla"), make_deps(understands(), phrases("ok"))) for _ in range(3)]
+
+    assert [o.escalation for o in outs] == [None, None, "not_understood"]
+    assert shop.calls == []
+
+
+def test_greetings_and_thanks_never_call_a_human(make_deps, shop):
+    greetings = [run_turn(customer_says("salam"), make_deps(understands(), phrases("ok"))) for _ in range(4)]
+    ordered(make_deps, shop)
+    thanks = [run_turn(customer_says("merci"), make_deps(understands(), phrases("ok"))) for _ in range(4)]
+
+    assert {o.escalation for o in greetings + thanks} == {None}

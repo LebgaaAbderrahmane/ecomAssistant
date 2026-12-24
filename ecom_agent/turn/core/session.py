@@ -193,6 +193,8 @@ class Session(BaseModel):
     # Cart changes of earlier messages that are still to handle, in the order they were said.
     waiting_ops: list[CartOp] = []
     failed_turns: int = 0
+    # Messages in a row that LLM 1 read but found nothing in.
+    not_understood: int = 0
     # Customer messages of Failed Turns. The next Turn reads them first, so "la, wa7da bark" is never skipped.
     unread: list[UnreadMessage] = []
     draft: Draft | None = None

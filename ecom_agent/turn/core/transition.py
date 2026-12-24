@@ -23,6 +23,8 @@ LEFT_OUT = (ProductUnavailable, NoMatch, CartFull, OnlyKept)
 
 # Each search costs Turn time. The products over this wait for the next message.
 MAX_SEARCHES = 6
+# Messages in a row the agent did not understand. Then a human answers, or the same question comes for ever.
+MAX_NOT_UNDERSTOOD = 3
 
 @dataclass(frozen=True)
 class SearchProducts:
@@ -82,7 +84,7 @@ class ModifyOrder:
     silent: bool = False
 
 
-EscalationReason = Literal["refund", "angry", "asked_human", "stuck"]
+EscalationReason = Literal["refund", "angry", "asked_human", "stuck", "not_understood"]
 
 
 @dataclass(frozen=True)
@@ -284,6 +286,11 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
             if reason:
                 session.language = event.language
                 return session, [Escalate(reason=reason)]
+            session.not_understood = session.not_understood + 1 if _not_understood(session, event) else 0
+            if session.not_understood >= MAX_NOT_UNDERSTOOD:
+                session.not_understood = 0
+                session.language = event.language
+                return session, [Escalate(reason="not_understood")]
     match session.state:
         case State.BROWSING | State.COLLECTING | State.SUMMARY_SENT:
             return session, _shopping(session, event)
@@ -649,6 +656,14 @@ def _heard_nothing(msg: Understood) -> bool:
         and msg.delivery_question_place is None and not msg.cart_ops
         and not (msg.wilaya or msg.commune or msg.street or msg.name)
     )
+
+
+def _not_understood(session: Session, msg: Understood) -> bool:
+    """A greeting, or a thank you after the order, is not one: nothing waits for an answer."""
+    if session.state == State.ORDERED and session.edit is None:
+        return False
+    waits = bool(session.draft or session.open_question or session.edit)
+    return _heard_nothing(msg) and (waits or msg.question == "other")
 
 
 def _run_cart_ops(
