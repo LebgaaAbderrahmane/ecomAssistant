@@ -120,7 +120,8 @@ export class ShopifyConnection extends AbstractStoreConnection {
 
     const { access_token, refresh_token, expires_in } = response.data;
 
-    const tokenExpiresAt = new Date(Date.now() + expires_in * 1000);
+    // Shopify already took the old refresh token: a bad date here would lose the new ones.
+    const tokenExpiresAt = expires_in ? new Date(Date.now() + expires_in * 1000) : null;
 
     await prisma.shopifyConnection.update({
       where: { storeConnectionId: this.storeConnectionId },
@@ -134,7 +135,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
     return {
       accessToken: access_token,
       refreshToken: refresh_token,
-      tokenExpiresAt,
+      tokenExpiresAt: tokenExpiresAt ?? undefined,
     };
   }
 

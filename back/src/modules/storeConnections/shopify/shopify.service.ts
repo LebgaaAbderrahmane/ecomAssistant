@@ -165,7 +165,8 @@ export const saveStoreConnection = async (
         accessToken: encryptedToken,
         scopes: scope,
         ...(encryptedRefreshToken && { refreshToken: encryptedRefreshToken }),
-        ...(tokenExpiresAt && { tokenExpiresAt }),
+        // Null too: the end date of the old token must not stay on the new one.
+        tokenExpiresAt,
         ...(refreshTokenExpiresAt && { refreshTokenExpiresAt }),
       },
     });

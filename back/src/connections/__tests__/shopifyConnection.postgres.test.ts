@@ -94,4 +94,33 @@ describe('ShopifyConnection', { skip: !TEST_DATABASE_URL }, () => {
       assert.deepEqual([(await saved()).stockStatus, calls.length], ['in_stock', 0]);
     });
   });
+
+  describe('login', () => {
+    const login = () => load.prisma.shopifyConnection.findFirstOrThrow({ where: { storeConnection: { merchantId } } });
+    const expire = () => load.prisma.shopifyConnection.updateMany({ where: { storeConnection: { merchantId } }, data: { tokenExpiresAt: new Date(0) } });
+
+    it('a refresh with no expires_in keeps the new tokens, and they do not expire', async () => {
+      const { decryptToken } = await import('../../lib/crypto');
+      await expire();
+      answer = () => ({ access_token: 'new-token', refresh_token: 'new-refresh' });
+      await connection.refreshAccessToken();
+      const { accessToken, refreshToken, tokenExpiresAt } = await login();
+      assert.deepEqual([decryptToken(accessToken), decryptToken(refreshToken!), tokenExpiresAt], ['new-token', 'new-refresh', null]);
+    });
+
+    it('a new login with no expires_in drops the old end date', async () => {
+      const { saveStoreConnection } = await import('../../modules/storeConnections/shopify/shopify.service');
+      await expire();
+      await saveStoreConnection(merchantId, 's', 'new-token', 'read_products');
+      assert.equal((await login()).tokenExpiresAt, null);
+    });
+
+    it('a refresh that failed does not block the next one', async () => {
+      await expire();
+      answer = () => { throw new Error('no answer in time'); };
+      await assert.rejects(connection.refreshAccessToken());
+      answer = () => ({ access_token: 'new-token', expires_in: 3600 });
+      assert.equal((await connection.refreshAccessToken()).accessToken, 'new-token');
+    });
+  });
 });
