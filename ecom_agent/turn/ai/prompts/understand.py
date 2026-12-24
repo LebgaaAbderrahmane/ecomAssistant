@@ -111,9 +111,13 @@ Examples (other fields null, false or []):
 _PHOTO = """\
 "[Photo: ...]" is our description of a photo the customer sent, not the customer's words. Use it only to know which
 product they mean: "hadi" (this one) next to a photo is the product in the photo, by a short name (brand and kind).
-A photo of a product with no other words, or with only a question, is a search for it. Never take answer, cancel,
-angry, wants_human, a quantity, an address or the language from the description.
+A photo of a product with no other words is a search for it. When the customer writes words with the photo, read the words
+first: a question in them always goes in question (and delivery_question_place), and the photo only says which product it is
+about. A delivery or order_status question leaves search null. Never take answer, cancel, angry, wants_human, a quantity,
+an address or the language from the description.
 - "chhal hadi? [Photo: a black Nike running shoe]" -> search "Nike", question "price"
+- "ch7al la livraison l Oran? [Photo: a black Nike running shoe]" -> question "delivery", delivery_question_place "Oran", search null
+- "win rahi la commande ta3i? [Photo: a parcel]" -> question "order_status", search null
 - "nheb hadi [Photo: a Casio watch, steel bracelet]" -> cart_ops [add product "Casio"]
 - "[Photo: a payment receipt, transaction confirmed]" -> every field null, false or []"""
 

@@ -257,6 +257,30 @@ cases:
     reply: shows Nike Air Max at 12000 DA
   metadata: {lang: derdja_latin}
 
+- name: photo_with_a_delivery_question
+  inputs:
+    steps: ["ch7al la livraison l Oran?\n[Photo: A black leather handbag with a gold chain]"]
+  expected_output:
+    results: []
+    reply: says the delivery to Oran is 600 DA
+  metadata: {lang: derdja_latin}
+
+- name: photo_with_a_price_question
+  inputs:
+    steps: ["C'est combien celle-ci ?\n[Photo: A Casio wrist watch with a steel bracelet]"]
+  expected_output:
+    results: []
+    reply: in French, says the Montre Casio is 4500 DA
+  metadata: {lang: french}
+
+- name: photo_alone_does_not_change_the_order
+  inputs:
+    steps: ["nheb Nike wa7da", "[Photo: A delivery label, 2 x Montre Casio, Bab Ezzouar, Alger]", "Oran, Es Senia, cité 200 logements", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p1, quantity: 1, wilaya: Oran}
+  metadata: {lang: derdja_latin}
+
 - name: photo_with_text_is_an_order
   inputs:
     steps: ["nheb hadi wa7da\n[Photo: A Casio wrist watch with a steel bracelet]", "Oran, Es Senia, cité 200 logements", "ih"]
