@@ -303,8 +303,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
     ];
 
     // Shopify lists only the webhooks of our own app.
-    const { data } = await this.http.get(`${base}/webhooks.json?limit=250`, { headers });
-    const registered: { id: number; topic: string; address: string }[] = data.webhooks ?? [];
+    const registered = await this.listWebhooks();
 
     for (const { topic, address } of topics) {
       const already = registered.some(
@@ -547,10 +546,11 @@ export class ShopifyConnection extends AbstractStoreConnection {
 
       // Not for the old orders of a first sync: their products may be deleted since long ago.
       if (unknownTitles.length > 0 && isRecentOrder(o)) {
+        const number = orderNumberFromShopify(o) ?? o.id;
         const message =
           unknownTitles.length === 1
-            ? `La commande #${orderNumberFromShopify(o) ?? o.id} contient "${unknownTitles[0]}", un produit absent de votre catalogue. La commande est enregistrée.`
-            : `La commande #${orderNumberFromShopify(o) ?? o.id} contient des produits absents de votre catalogue (${unknownTitles.join(", ")}). La commande est enregistrée.`;
+            ? `La commande #${number} contient "${unknownTitles[0]}", un produit absent de votre catalogue. La commande est enregistrée.`
+            : `La commande #${number} contient des produits absents de votre catalogue (${unknownTitles.join(", ")}). La commande est enregistrée.`;
         await notificationService.createNotification(
           this.merchantId,
           "order_unknown_product",
@@ -575,14 +575,17 @@ export class ShopifyConnection extends AbstractStoreConnection {
 
     const status = nextShopifyStatus(existing.status, o.financial_status, o.cancelled_at);
     const orderNumber = existing.orderNumber ?? orderNumberFromShopify(o);
-    if (status || orderNumber !== existing.orderNumber) {
-      await prisma.order.update({ where: { id: existing.id }, data: { status: status ?? undefined, orderNumber } });
-    }
+    if (!status && orderNumber === existing.orderNumber) return true;
     if (status === "CANCELLED") {
       // A planned reminder would still ask the customer to confirm.
       await prisma.conversation.updateMany({ where: { currentOrderId: existing.id }, data: { followUpPlannedAt: null } });
     }
-    return true;
+    const { count } = await prisma.order.updateMany({
+      where: { id: existing.id, status: existing.status },
+      data: { status: status ?? undefined, orderNumber },
+    });
+    // The status changed since it was read: decide again.
+    return count > 0 || this.updateKnownOrder(o);
   }
 
   private extractNextPageUrl(linkHeader: string | undefined): string | null {

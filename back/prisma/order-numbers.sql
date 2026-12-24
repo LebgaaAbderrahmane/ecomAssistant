@@ -11,10 +11,8 @@ BEGIN
     RETURN;
   END IF;
 
-  -- AlterTable
   ALTER TABLE "Merchant" ADD COLUMN "chatOrderCount" INTEGER NOT NULL DEFAULT 0;
 
-  -- AlterTable
   ALTER TABLE "Order" ADD COLUMN "orderNumber" TEXT;
 
   -- Number the old chat orders. Old Shopify orders get theirs at the next order sync.

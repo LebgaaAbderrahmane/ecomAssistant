@@ -189,6 +189,25 @@ describe('ShopifyConnection', { skip: !TEST_DATABASE_URL }, () => {
       assert.equal((await load.prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } })).followUpPlannedAt, null);
     });
 
+    it('the cancel comes before the create, with its lines already removed: the order is saved as cancelled', async () => {
+      const [line] = order().line_items;
+      await connection.upsertOrders([{ ...cancelled, line_items: [{ ...line, current_quantity: 0 }] }]);
+      await connection.upsertOrders([order()]);
+      assert.equal((await saved()).status, 'CANCELLED');
+    });
+
+    it('an old "paid" page and a cancel at the same moment: the order ends cancelled', async () => {
+      for (let id = 800; id < 815; id++) {
+        await connection.upsertOrders([order({ id })]);
+        await Promise.all([
+          connection.upsertOrders([order({ id, financial_status: 'paid' })]),
+          connection.upsertOrders([{ ...cancelled, id }]),
+        ]);
+        const row = await load.prisma.order.findFirstOrThrow({ where: { merchantId, platformOrderId: String(id) } });
+        assert.equal(row.status, 'CANCELLED');
+      }
+    });
+
     it('the create and cancel webhooks come at the same moment: the order ends cancelled', async () => {
       await connection.upsertOrders([order({ id: 499 })]); // the customer is known, so only the order can clash
       for (let i = 0; i < 10; i++) {

@@ -898,6 +898,8 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
     const { messageId } = await send().catch(async (err) => {
       console.warn(`[WhatsApp] Order ${platformOrderId} not sent, trying once more:`, err);
       await new Promise((resolve) => setTimeout(resolve, SEND_AGAIN_MS));
+      const cancelled = await prisma.order.count({ where: { id, status: "CANCELLED" } });
+      if (cancelled) throw err;
       return send();
     });
     await conversationService.addMessage(conversation.id, "agent", text, { whatsappMessageId: messageId });

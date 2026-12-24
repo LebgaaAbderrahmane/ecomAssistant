@@ -268,6 +268,20 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     assert.deepEqual(sent, []);
   });
 
+  it('the first send fails and the order is cancelled before the second one: nothing is sent', async (t) => {
+    const { openwaService } = await import('../modules/whatsapp/whatsapp.service');
+    let tries = 0;
+    t.mock.method(openwaService, 'sendText', async () => {
+      tries++;
+      await load.prisma.order.update({ where: { id: shop.order.id }, data: { status: 'CANCELLED' } });
+      throw new Error('down');
+    });
+    const wait = globalThis.setTimeout;
+    t.mock.method(globalThis, 'setTimeout', (fn: () => void, ms?: number) => wait(fn, ms === 20_000 ? 0 : ms));
+    await load.sendOrderNotification({ id: shop.order.id });
+    assert.equal(tries, 1);
+  });
+
   it('WhatsApp off: the question goes out once, when it is connected again', async () => {
     const { prisma } = load;
     const { merchantId } = shop;

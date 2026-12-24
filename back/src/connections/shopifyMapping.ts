@@ -48,7 +48,8 @@ export const orderLinesFromShopify = (o: any): MappedShopifyOrderLine[] => {
   const mapped: MappedShopifyOrderLine[] = [];
   for (const item of rawItems) {
     const originalQuantity = Number(item.quantity ?? 0);
-    const quantity = Number(item.current_quantity ?? item.quantity ?? 0);
+    // A cancel can empty every line. The order is still kept, so a late "create" webhook finds it cancelled.
+    const quantity = Number((o.cancelled_at ? null : item.current_quantity) ?? item.quantity ?? 0);
     if (!Number.isFinite(quantity) || quantity <= 0) continue;
     const rawPriceStr = String(item.price ?? '0');
     const basePrice = parseFloat(rawPriceStr) || 0;
