@@ -79,7 +79,7 @@ describe('list search on real Postgres', { skip: !TEST_DATABASE_URL }, () => {
     for (const [day, name] of [[1, 'Karim'], [2, 'Amina 1'], [3, 'Amina 2']] as const) {
       const row = { merchantId: other.id, name, createdAt: new Date(`2026-01-0${day}T10:00:00Z`) };
       await prisma.customer.create({ data: row });
-      await prisma.product.create({ data: { ...row, platformProductId: name, price: 1, images: [] } });
+      await prisma.product.create({ data: { ...row, platformProductId: name, price: 1, images: [], variants: [] } });
     }
     for (const list of [getCustomers, getProducts]) {
       const search = { merchantId: other.id, search: 'amina', limit: 1 };
