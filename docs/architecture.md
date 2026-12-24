@@ -195,7 +195,7 @@ Metric definitions are in `docs/metrics/README.md`.
 |---|---|---|---|---|
 | `message` | WhatsApp webhook, fake messages; website orders, `bulk-hold` resume and escalation resolve (agent events) | `relay.worker.ts` (concurrency 5) | Calls the agent for one message (see section 8.1), or tells it about `order_created` / `handback` (8.2, 8.4). When the last try of a customer message fails, the chat goes to a human | 5, backoff 20 s exponential (the AI limits count per minute) |
 | `order-confirmation` | `orders.service.ts::ingestOrder` | `order.worker.ts` (concurrency 5) | Sends the confirmation text for an order. It skips an order that is not `PENDING` | 3, backoff 2 s exponential |
-| `follow-up` | `followUps.plan.ts::planFollowUpsFor`, after every agent reply and after the COD confirmation text | `followUp.worker.ts` (concurrency 5) | A delayed job per wait time. Sends one Follow-up (see section 8.6) | 3, backoff 5 s exponential |
+| `follow-up` | `followUps.plan.ts::planFollowUpsFor`, after every delivered agent reply or COD confirmation text | `followUp.worker.ts` (concurrency 5) | A delayed job per wait time. Sends one Follow-up (see section 8.6) | 3, backoff 5 s exponential |
 | `email` | auth service | `email.worker.ts` | Sends localized verification/reset emails through the configured mail transport (SMTP, SendGrid or dev log). Job payloads carry a short-lived Redis `codeRef`, never the plaintext code | with backoff |
 
 Queue names and options are in `back/src/queues/`.
@@ -698,8 +698,9 @@ Three of the four drivers do not verify the webhook signature.
 
 `modules/followUps/followUps.ts` holds the rules. `followUps.plan.ts` and `followUps.service.ts` give it Prisma, the queue and the agent.
 
-1. After the agent reply is delivered, and after the COD confirmation text, `back` plans. It does not know if a question waits. The agent knows (section 6).
+1. After the agent reply or the COD confirmation text is delivered, `back` plans. If the send failed, it plans nothing. It does not know if a question waits. The agent knows (section 6).
 2. The plan saves the question time in `Conversation.followUpPlannedAt` and sets `followUpsSent` to 0. It adds one delayed `follow-up` job per wait time, each counted from the question time. The wait times are `AgentConfig.followUpDelays` in hours (default 2, 24, 48). They are read at plan time, so a change applies to new questions only. Rules (shared schema `followUpSettingsSchema`, checked by the front and by `PUT /agent-config`): 1 to 5 wait times, each a whole number from 1 to 168. If `AgentConfig.followUpsEnabled` is false (default true), nothing is planned. The job id has the question time, so a new question makes new jobs and the old ones are stale.
+   **Night.** Nothing goes out from 21:00 to 09:00, Algeria time (`followUps.ts::afterNight`). A Follow-up due at night runs between 09:00 and 09:30. When several are due in the same night, only the last one is planned. The worker checks the hour again, so a late job waits for the morning too.
 3. When a job is due, it does nothing if the plan was replaced, the chat is taken over or escalated, the customer is blocked, the agent is off, Follow-ups are off (this stops the jobs already planned), or the customer wrote after the question. Removing jobs is not needed.
 4. Otherwise it calls the agent with `trigger = follow_up`. An empty answer, or any decision but a reply, sends nothing. An agent or gRPC error fails the job (it retries) and the customer gets no message.
 5. A reply goes out through `deliverAssistantReply`. It returns true only when WhatsApp took the messages. Then `followUpsSent` is set to `step + 1` (only if the plan is still current). A job whose step is already counted does nothing, so a retry cannot send the same Follow-up twice. If delivery returns false, nothing is counted and the job does not retry. A Follow-up reply does not plan again, because it does not pass through the agent bridge.

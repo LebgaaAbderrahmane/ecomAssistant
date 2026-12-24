@@ -299,6 +299,23 @@ describe('WhatsApp reliability', { skip: !TEST_DATABASE_URL || !TEST_REDIS_URL }
     });
   });
 
+  it('a Follow-up job that runs late at night waits for the morning', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2030-01-01T23:00:00Z') });
+    const { followUpWorker } = await import('../workers/followUp.worker');
+    const { enqueueFollowUp, followUpQueue } = await import('../queues/followUp.queue');
+    const conversationId = randomUUID();
+    await enqueueFollowUp({ conversationId, plannedAt: 1, step: 0, steps: 1 }, 0);
+    const job = () => followUpQueue.getJob(`${conversationId}-1-0`);
+
+    for (let i = 0; i < 50 && !(await (await job())?.isDelayed()); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    await followUpWorker.close();
+
+    const waiting = await job();
+    assert.equal(await waiting?.isDelayed(), true);
+    assert.ok(waiting!.delay >= 9 * 3_600_000 && waiting!.delay <= 9.5 * 3_600_000, `${waiting!.delay} ms`);
+    assert.equal(waiting!.attemptsMade, 0);
+  });
+
   describe('the message of a website order', () => {
     const makeOrder = async () => {
       const { merchantId } = shop;

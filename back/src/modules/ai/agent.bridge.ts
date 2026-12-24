@@ -71,7 +71,8 @@ const defaultDeps: AgentBridgeDeps = {
     }
   },
   deliverReply: async (conversationId, text, imageUrl) => {
-    await deliverAssistantReply(conversationId, text, undefined, imageUrl);
+    // No reminder about a message the customer never got.
+    if (!(await deliverAssistantReply(conversationId, text, undefined, imageUrl))) return;
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
       select: { id: true, merchantId: true },

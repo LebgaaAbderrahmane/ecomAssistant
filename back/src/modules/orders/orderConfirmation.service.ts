@@ -60,6 +60,7 @@ export const sendOrderConfirmation = async (orderId: string) => {
   });
 
   // Send sequentially via WhatsApp with typing indicators
+  let sent = false;
   let problem: string | null = null;
   try {
     const waSession = await prisma.whatsAppSession.findUnique({
@@ -72,6 +73,7 @@ export const sendOrderConfirmation = async (orderId: string) => {
           order.customer.phone,
           messages,
         );
+        sent = true;
         // Record the WhatsApp ids so the `message.sent` webhook recognizes these
         // rows as our own sends instead of storing them again as merchant messages.
         for (let i = 0; i < messageIds.length && i < sentIds.length; i++) {
@@ -91,13 +93,16 @@ export const sendOrderConfirmation = async (orderId: string) => {
     }
   } catch (err) {
     console.error(`[orders] Failed to send confirmation via WhatsApp for order ${orderId}:`, err);
-    problem = (err as Error).message.slice(0, 500);
+    // After the send, only saving the ids can fail: the customer has the messages.
+    if (!sent) problem = (err as Error).message.slice(0, 500);
   }
-  if (problem) {
+  if (problem !== null) {
     await prisma.message.updateMany({
       where: { id: { in: messageIds } },
       data: { deliveryStatus: 'failed', deliveryError: problem },
     });
+    // No reminder about a message the customer never got.
+    return;
   }
 
   await planFollowUpsFor(conversation);

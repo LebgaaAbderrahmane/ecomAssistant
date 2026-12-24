@@ -151,6 +151,26 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     assert.ok(sent.some((text) => text.includes('TRK1')));
   });
 
+  it('Follow-ups are planned only when the customer got the message', async () => {
+    const { prisma } = load;
+    const session = (status: string) => prisma.whatsAppSession.update({ where: { merchantId: shop.merchantId }, data: { status } });
+    const planned = async () =>
+      (await prisma.conversation.findUniqueOrThrow({ where: { id: shop.conversation.id } })).followUpPlannedAt !== null;
+
+    await session('disconnected');
+    await customerWrites();
+    assert.equal(await planned(), false, 'agent reply not delivered');
+    await load.sendOrderConfirmation(shop.order.id);
+    assert.equal(await planned(), false, 'order confirmation not delivered');
+
+    await session('connected');
+    await load.sendOrderConfirmation(shop.order.id);
+    assert.equal(await planned(), true, 'order confirmation delivered');
+    await prisma.conversation.update({ where: { id: shop.conversation.id }, data: { followUpPlannedAt: null } });
+    await customerWrites();
+    assert.equal(await planned(), true, 'agent reply delivered');
+  });
+
   const switches: Array<[string, () => Promise<void>, () => Promise<void>]> = [
     [
       'agent off',
