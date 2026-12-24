@@ -39,7 +39,7 @@ communicate over an **internal gRPC boundary** authenticated with a shared
 
 | Service | Language | Host port(s) | Compose DNS | Role |
 |---|---|---|---|---|
-| `back` | TypeScript (Express) | 3000, 5555 | `back` | API + message router + ToolService gRPC server |
+| `back` | TypeScript (Express) | 3000 | `back` | API + message router + ToolService gRPC server |
 | `front` | React + Vite | 5173 | — | Merchant dashboard |
 | `ecom_agent` | Python (Pydantic AI) | — | `agent` | AI conversation agent + AgentService gRPC server |
 | `postgres` | PostgreSQL 16 | 5432 | `postgres` | Primary data store |
@@ -47,8 +47,8 @@ communicate over an **internal gRPC boundary** authenticated with a shared
 | `openwa` | Node.js (NestJS) | 2785 | `openwa` | WhatsApp bridge (Baileys engine) |
 
 **Ports note**: the gRPC ports (back `:50051`, agent `:50052`) are **internal only** and never
-published to the host. Compose publishes 3000, 5555, 5173, 5432, 6379 and 2785 for local
-work. Do not publish them on a server.
+published to the host. Compose opens 3000, 5173, 5432, 6379 and 2785 on `127.0.0.1` only,
+for local work.
 
 ### Ownership
 
@@ -92,7 +92,7 @@ The agent design: [docs/adr/0007-code-owned-agent-turn.md](docs/adr/0007-code-ow
 #### Full stack (Docker)
 
 ```bash
-cp .env.example .env   # set INTERNAL_API_KEY + LLM keys (GROQ_API_KEY / GOOGLE_API_KEY)
+cp .env.example .env   # set ENCRYPTION_KEY, INTERNAL_API_KEY, OPENWA_* + LLM keys (GROQ_API_KEY / GOOGLE_API_KEY)
 docker compose up -d
 # back:   http://localhost:3000
 # front:  http://localhost:5173
@@ -315,6 +315,7 @@ tables (`sessions`, `turn_results`) in the Postgres schema `agent`.
 | `API_PORT` | No | `3000` | API server port |
 | `NODE_ENV` | No | `development` | Environment |
 | `JWT_SECRET` | Yes | — | Secret key for auth tokens |
+| `ENCRYPTION_KEY` | Yes | — | Encrypts Shopify tokens and delivery API keys. 64 hex characters |
 | `INTERNAL_API_KEY` | Yes | — | Shared secret for gRPC (back ↔ agent) |
 | `LOG_LEVEL` | No | `info` | pino log verbosity (binary/observability) |
 
