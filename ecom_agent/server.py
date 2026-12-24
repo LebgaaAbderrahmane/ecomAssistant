@@ -8,7 +8,7 @@ from typing import get_args
 import grpc
 import psycopg
 
-import config  # noqa: F401  loads ecom_agent/.env and the log format
+import config
 from db import get_message
 from grpc_gen.agent.v1 import agent_pb2, agent_pb2_grpc
 from turn.ai.models import default_models
@@ -22,7 +22,6 @@ from turn_guard import PostgresTurnResults, TurnBusy, TurnGuard
 log = logging.getLogger("ecom_agent.server")
 
 AGENT_GRPC_ADDR = os.environ.get("AGENT_GRPC_ADDR", "0.0.0.0:50052")
-INTERNAL_API_KEY = os.environ.get("INTERNAL_API_KEY", "dev-internal-key")
 # The answer to a message that is not from a customer, or has no text.
 GREETINGS: dict[LanguageSetting, str] = {
     "auto": "Bonjour, comment puis-je vous aider ?",
@@ -39,7 +38,7 @@ _MESSAGE_TRIGGERS = (
 
 
 def _authorized(metadata) -> bool:
-    expected = f"Bearer {INTERNAL_API_KEY}"
+    expected = f"Bearer {config.INTERNAL_API_KEY}"
     for key, value in metadata or []:
         # compare_digest takes the same time for a right or a wrong key.
         if key.lower() == "authorization" and hmac.compare_digest(value.encode(), expected.encode()):
@@ -134,7 +133,7 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
             log.warning("message %s not found in Postgres", request.message_id)
 
         role = message["role"] if message else "unknown"
-        text = (message["text"] or "").strip() if message else ""
+        text = (message["text"] or "").strip()[: config.MAX_MESSAGE_CHARS] if message else ""
 
         if role == "customer" and not text:
             # back leaves the text empty when it could not read a voice note or a photo.
@@ -228,6 +227,7 @@ def _lock_timeout() -> float:
 
 def _build_agent_service() -> AgentService:
     os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
+    config.check_internal_key()
     # Raises without an API key. Stop at start, so the container restarts.
     default_models()
     database_url = os.environ.get("DATABASE_URL")

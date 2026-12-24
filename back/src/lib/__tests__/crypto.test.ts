@@ -5,6 +5,9 @@ process.env.REDIS_AUTO_CONNECT = 'false';
 for (const key of [
   'DATABASE_URL', 'JWT_SECRET', 'JWT_EXPIRES_IN', 'CHARGILY_BASE_URL', 'CHARGILY_PUBLIC_KEY', 'CHARGILY_PRIVATE_KEY',
   'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
+  'INTERNAL_API_KEY',
+  'OPENWA_API_KEY',
+  'OPENWA_WEBHOOK_SECRET',
 ]) {
   process.env[key] ||= 'test';
 }

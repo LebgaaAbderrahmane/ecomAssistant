@@ -12,6 +12,9 @@ const good = {
   REDIS_AUTO_CONNECT: 'false',
   NODE_ENV: 'development',
   ENCRYPTION_KEY: 'ab'.repeat(32),
+  INTERNAL_API_KEY: 'internal',
+  OPENWA_API_KEY: 'openwa',
+  OPENWA_WEBHOOK_SECRET: 'webhook',
 };
 
 describe('back at start', () => {
@@ -35,5 +38,23 @@ describe('back at start', () => {
 
   it('refuses a missing or short ENCRYPTION_KEY', () => {
     for (const key of ['', 'short']) assert.match(start({ ENCRYPTION_KEY: key }), /ENCRYPTION_KEY/);
+  });
+
+  it('refuses a missing secret', () => {
+    for (const key of ['INTERNAL_API_KEY', 'OPENWA_API_KEY', 'OPENWA_WEBHOOK_SECRET']) {
+      assert.match(start({ [key]: '' }), new RegExp(key));
+    }
+  });
+
+  it('refuses the public INTERNAL_API_KEY', () => {
+    assert.match(start({ INTERNAL_API_KEY: 'dev-internal-key' }), /INTERNAL_API_KEY/);
+  });
+
+  // The WhatsApp pairing is tied to these two, so a dev machine may keep them.
+  it('refuses the public OpenWA secrets outside dev only', () => {
+    for (const [key, value] of [['OPENWA_API_KEY', 'dev-admin-key'], ['OPENWA_WEBHOOK_SECRET', 'whsec_dev']]) {
+      assert.match(start({ [key]: value, NODE_ENV: 'production' }), new RegExp(key));
+      assert.equal(start({ [key]: value }), '');
+    }
   });
 });

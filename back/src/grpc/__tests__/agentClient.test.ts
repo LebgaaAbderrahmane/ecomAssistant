@@ -16,6 +16,9 @@ for (const key of [
   'CHARGILY_PRIVATE_KEY',
   'GOOGLE_CLIENT_ID',
   'GOOGLE_CLIENT_SECRET',
+  'INTERNAL_API_KEY',
+  'OPENWA_API_KEY',
+  'OPENWA_WEBHOOK_SECRET',
 ]) {
   process.env[key] ||= 'test';
 }
