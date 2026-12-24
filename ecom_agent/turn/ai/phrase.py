@@ -7,8 +7,9 @@ import unicodedata
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
-from turn.ai.prompts.phrase import PHRASE, phrase_prompt
+from turn.ai.prompts.phrase import FACTS, PHRASE, phrase_prompt
 from turn.ai.prompts.templates import template_text
+from turn.ai.reply_language import LANGUAGE_NAMES, in_language
 from turn.core.reply import (
     AskWhich,
     CartChanged,
@@ -209,14 +210,20 @@ def _required_and_allowed(replies: list[Reply]) -> tuple[list[Decimal], set[Deci
     return required_prices, allowed_prices, required_qtys
 
 
-def check_reply(text: str, replies: list[Reply], shop_messages: Sequence[str] = ()) -> str | None:
-    """Returns a short reason when text misses a required fact, states a wrong price, or repeats a shop message."""
+def check_reply(
+    text: str, replies: list[Reply], shop_messages: Sequence[str] = (), *,
+    language: Language | None = None, shop_name: str = "",
+) -> str | None:
+    """A short reason when text misses a required fact, states a wrong price, repeats a shop message or is in another language."""
     if not text.strip():
         return "reply is empty"
     norm = _norm_text(text)
     if norm and any(norm == _norm_text(prev) for prev in shop_messages[-4:] if prev.strip()):
         return "it matches one of the shop's recent messages word for word; rephrase it differently"
 
+    facts = FACTS.dump_json(replies).decode().replace("\\n", " ")
+    if language and not in_language(text, language, f"{shop_name} {facts}"):
+        return f"wrong language: write the whole reply in {LANGUAGE_NAMES[language]}"
     asks = "?" in text or "؟" in text
     if any(isinstance(r, ConfirmChange) for r in replies) and (not asks or _SAID_DONE_RE.search(norm)):
         return "the change is NOT made yet: only propose it, and end by asking if we should make it"
@@ -274,7 +281,7 @@ def phrase(
         except Exception:
             logger.warning("phrase LLM failed; sending the template reply", exc_info=True)
             return template_text(replies, language)
-        problem = check_reply(text, replies, shop_messages)
+        problem = check_reply(text, replies, shop_messages, language=language, shop_name=shop.name)
         if problem is None:
             return text
         logger.warning("phrase check failed (attempt %s): %s", attempt + 1, problem)
