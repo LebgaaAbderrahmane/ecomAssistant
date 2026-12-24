@@ -844,6 +844,7 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
     include: { customer: true, items: { orderBy: { position: "asc" } } },
   });
   const { merchantId, customerId, platformOrderId } = order;
+  if (order.status === "CANCELLED") return;
   const phone = order.customer.phone;
 
   if (!phone) {

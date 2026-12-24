@@ -16,6 +16,7 @@ import {
   OrderDetails,
   ProductDetails,
   SavedOrder,
+  StoreWebhook,
   TokenResult,
 } from "./AbstractStoreConnection";
 
@@ -295,13 +296,15 @@ export class ShopifyConnection extends AbstractStoreConnection {
 
     const topics: { topic: string; address: string }[] = [
       { topic: "orders/create", address: `${APP_URL}/store-connection/shopify/webhooks/orders` },
+      { topic: "orders/cancelled", address: `${APP_URL}/store-connection/shopify/webhooks/orders` },
       { topic: "products/create", address: `${APP_URL}/store-connection/shopify/webhooks/products` },
       { topic: "products/update", address: `${APP_URL}/store-connection/shopify/webhooks/products` },
       { topic: "products/delete", address: `${APP_URL}/store-connection/shopify/webhooks/products` },
     ];
 
-    const { data } = await this.http.get(`${base}/webhooks.json`, { headers });
-    const registered: { topic: string; address: string }[] = data.webhooks ?? [];
+    // Shopify lists only the webhooks of our own app.
+    const { data } = await this.http.get(`${base}/webhooks.json?limit=250`, { headers });
+    const registered: { id: number; topic: string; address: string }[] = data.webhooks ?? [];
 
     for (const { topic, address } of topics) {
       const already = registered.some(
@@ -317,6 +320,15 @@ export class ShopifyConnection extends AbstractStoreConnection {
         { headers },
       );
       console.log(`[Shopify] Registered webhook: ${topic}`);
+    }
+
+    // Last, so a failed registration leaves the old ones in place.
+    const old = registered.filter((w) => topics.some(({ topic, address }) => w.topic === topic && w.address !== address));
+    for (const { id, topic } of old) {
+      await this.http.delete(`${base}/webhooks/${id}.json`, { headers }).catch((err: ShopifyError) => {
+        if (err.status !== 404) throw err;
+      });
+      console.log(`[Shopify] Removed old webhook: ${topic}`);
     }
   }
 
@@ -396,13 +408,14 @@ export class ShopifyConnection extends AbstractStoreConnection {
     return data.shop;
   }
 
-  async listWebhooks(): Promise<unknown[]> {
+  async listWebhooks(): Promise<StoreWebhook[]> {
     const accessToken = await this.getValidAccessToken();
     const { data } = await this.http.get(
-      `https://${this.shopDomain}/admin/api/${API_VERSION}/webhooks.json`,
+      `https://${this.shopDomain}/admin/api/${API_VERSION}/webhooks.json?limit=250`,
       { headers: { "X-Shopify-Access-Token": accessToken } },
     );
-    return data.webhooks ?? [];
+    const webhooks: { id: number; topic: string; address: string }[] = data.webhooks ?? [];
+    return webhooks.map((w) => ({ ...w, current: w.address.startsWith(`${APP_URL}/`) }));
   }
 
   async updateSettings(settings: { currency?: string }): Promise<void> {
@@ -425,15 +438,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
     const saved: SavedOrder[] = [];
 
     for (const o of orders) {
-      const existing = await prisma.order.findFirst({
-        where: { merchantId: this.merchantId, platformOrderId: String(o.id) },
-      });
-
-      if (existing) {
-        const status = nextShopifyStatus(existing.status, o.financial_status);
-        if (status) await prisma.order.update({ where: { id: existing.id }, data: { status } });
-        continue;
-      }
+      if (await this.updateKnownOrder(o)) continue;
 
       try {
         await assertUsageLimit(this.merchantId, "orders");
@@ -508,7 +513,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
           })
         : await prisma.customer.create({ data: { merchantId: this.merchantId, name } });
 
-      const status = mapShopifyOrderStatus(o.financial_status);
+      const status = mapShopifyOrderStatus(o.financial_status, o.cancelled_at);
       let created;
       try {
         created = await prisma.order.create({
@@ -532,6 +537,8 @@ export class ShopifyConnection extends AbstractStoreConnection {
       } catch (err: any) {
         if (err?.code === 'P2002') {
           console.warn(`[Shopify] Order #${o.id} already exists for merchant ${this.merchantId} — skipping duplicate`);
+          // Another webhook saved it a moment ago. This one can hold news, like a cancel.
+          await this.updateKnownOrder(o);
           continue;
         }
         throw err;
@@ -556,6 +563,22 @@ export class ShopifyConnection extends AbstractStoreConnection {
     }
 
     return saved;
+  }
+
+  /** False when the app does not have this order yet. */
+  private async updateKnownOrder(o: any): Promise<boolean> {
+    const existing = await prisma.order.findFirst({
+      where: { merchantId: this.merchantId, platformOrderId: String(o.id) },
+    });
+    if (!existing) return false;
+
+    const status = nextShopifyStatus(existing.status, o.financial_status, o.cancelled_at);
+    if (status) await prisma.order.update({ where: { id: existing.id }, data: { status } });
+    if (status === "CANCELLED") {
+      // A planned reminder would still ask the customer to confirm.
+      await prisma.conversation.updateMany({ where: { currentOrderId: existing.id }, data: { followUpPlannedAt: null } });
+    }
+    return true;
   }
 
   private extractNextPageUrl(linkHeader: string | undefined): string | null {

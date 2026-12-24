@@ -253,6 +253,14 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     assert.doesNotMatch(sent[0], /Confirmez-vous/);
   });
 
+  it('order cancelled or refunded in Shopify before the app knows it: nothing is sent', async () => {
+    const cancelled = await websiteOrder({ phone: '0550112233', cancelled_at: new Date().toISOString() });
+    const refunded = await websiteOrder({ phone: '0550112233', financial_status: 'refunded' });
+    assert.deepEqual([cancelled.status, refunded.status], ['CANCELLED', 'CANCELLED']);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual(sent, []);
+  });
+
   it('WhatsApp off: the question goes out once, when it is connected again', async () => {
     const { prisma } = load;
     const { merchantId } = shop;

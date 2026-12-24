@@ -38,6 +38,14 @@ export interface TokenResult {
   scopes?: string;
 }
 
+export interface StoreWebhook {
+  id: number;
+  topic: string;
+  address: string;
+  /** False: it points to an old address of the app. */
+  current: boolean;
+}
+
 export abstract class AbstractStoreConnection {
   protected merchantId: string;
   protected storeConnectionId: string;
@@ -107,7 +115,7 @@ export abstract class AbstractStoreConnection {
   abstract getShopInfo(): Promise<Record<string, unknown>>;
 
   /** List registered webhooks on the platform */
-  abstract listWebhooks(): Promise<unknown[]>;
+  abstract listWebhooks(): Promise<StoreWebhook[]>;
 
   /** Update connection-level settings (currency, …) */
   abstract updateSettings(settings: {

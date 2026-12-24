@@ -19,7 +19,7 @@ vi.mock('sonner', () => ({ toast: toastMock }))
 
 let connected = true
 let webhooks = [
-  { id: 1, topic: 'orders/create', address: 'https://app.test/orders' },
+  { id: 1, topic: 'orders/create', address: 'https://app.test/orders', current: true },
 ]
 
 function renderStore() {
@@ -36,7 +36,7 @@ function renderStore() {
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   connected = true
-  webhooks = [{ id: 1, topic: 'orders/create', address: 'https://app.test/orders' }]
+  webhooks = [{ id: 1, topic: 'orders/create', address: 'https://app.test/orders', current: true }]
   apiMock.get.mockReset().mockImplementation(async (path: string) => {
     if (path === '/store-connection/status') {
       return connected
@@ -61,10 +61,11 @@ beforeEach(async () => {
     if (path === '/store-connection/shopify/disconnect') connected = false
     if (path === '/store-connection/shopify/re-register-webhooks') {
       webhooks = [
-        { id: 1, topic: 'orders/create', address: 'https://app.test/orders' },
-        { id: 2, topic: 'products/create', address: 'https://app.test/products' },
-        { id: 3, topic: 'products/update', address: 'https://app.test/products' },
-        { id: 4, topic: 'products/delete', address: 'https://app.test/products' },
+        { id: 1, topic: 'orders/create', address: 'https://app.test/orders', current: true },
+        { id: 5, topic: 'orders/cancelled', address: 'https://app.test/orders', current: true },
+        { id: 2, topic: 'products/create', address: 'https://app.test/products', current: true },
+        { id: 3, topic: 'products/update', address: 'https://app.test/products', current: true },
+        { id: 4, topic: 'products/delete', address: 'https://app.test/products', current: true },
       ]
     }
     return { success: true }
@@ -80,7 +81,7 @@ describe('StoreSettings', () => {
     expect((await screen.findAllByText('Demo Shop')).length).toBeGreaterThan(0)
     expect(await screen.findByText('shop@example.test')).toBeInTheDocument()
     expect(screen.queryByText('Default order status')).not.toBeInTheDocument()
-    expect(screen.getByText(/Product webhooks are not registered/)).toBeInTheDocument()
+    expect(screen.getByText(/Some webhooks are not registered/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Re-register webhooks' }))
     await waitFor(() =>
@@ -121,5 +122,15 @@ describe('StoreSettings', () => {
     fireEvent.change(input, { target: { value: 'demo-shop' } })
     expect(screen.queryByText(/Enter a valid Shopify domain/)).not.toBeInTheDocument()
     expect(connect).toBeEnabled()
+  })
+
+  it('shows a webhook that points to an old address as missing', async () => {
+    const topics = ['orders/create', 'orders/cancelled', 'products/create', 'products/update', 'products/delete']
+    webhooks = topics.map((topic, id) => ({ id, topic, address: 'https://app.test/x', current: topic !== 'orders/create' }))
+    renderStore()
+    const row = (await screen.findByText('orders/create')).parentElement!
+    expect(within(row).getByText('Missing')).toBeInTheDocument()
+    expect(screen.getAllByText('Registered')).toHaveLength(4)
+    expect(screen.getByText(/Some webhooks are not registered/)).toBeInTheDocument()
   })
 })

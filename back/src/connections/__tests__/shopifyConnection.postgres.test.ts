@@ -123,4 +123,80 @@ describe('ShopifyConnection', { skip: !TEST_DATABASE_URL }, () => {
       assert.equal((await connection.refreshAccessToken()).accessToken, 'new-token');
     });
   });
+
+  describe('webhooks', () => {
+    const orders = 'https://new.test/store-connection/shopify/webhooks/orders';
+    const products = 'https://new.test/store-connection/shopify/webhooks/products';
+    const registered = [
+      { id: 1, topic: 'orders/create', address: 'https://old.test/store-connection/shopify/webhooks/orders' },
+      { id: 2, topic: 'products/create', address: 'https://old.test/store-connection/shopify/webhooks/products' },
+      { id: 3, topic: 'products/create', address: products },
+      { id: 4, topic: 'app/uninstalled', address: 'https://old.test/uninstalled' },
+    ];
+    const deleted = () => calls.filter((c) => c.method === 'delete').map((c) => c.path.split('/').pop());
+
+    it('adds the missing ones first, then removes the old addresses of the same topics only', async () => {
+      answer = () => ({ webhooks: registered });
+      await connection.registerWebhooks();
+
+      assert.deepEqual(
+        calls.filter((c) => c.method === 'post').map((c) => [c.body.webhook.topic, c.body.webhook.address]),
+        [['orders/create', orders], ['orders/cancelled', orders], ['products/update', products], ['products/delete', products]],
+      );
+      assert.deepEqual(deleted(), ['1.json', '2.json']);
+      assert.deepEqual(calls.map((c) => c.method).join().replace(/(post,?)+/, 'post,'), 'get,post,delete,delete');
+    });
+
+    it('a new one is refused: the old ones stay', async () => {
+      answer = ({ method }) => { if (method === 'post') throw new Error('refused'); return { webhooks: registered }; };
+      await assert.rejects(connection.registerWebhooks());
+      assert.deepEqual(deleted(), []);
+    });
+
+    it('an old one that is already gone does not stop the rest', async () => {
+      const { ShopifyError } = await import('../shopifyHttp');
+      answer = ({ method, path }) => {
+        if (method === 'delete' && path.endsWith('/1.json')) throw new ShopifyError('gone', 404);
+        return { webhooks: registered };
+      };
+      await connection.registerWebhooks();
+      assert.deepEqual(deleted(), ['1.json', '2.json']);
+    });
+
+    it('the list tells which ones point to the current address', async () => {
+      answer = () => ({ webhooks: registered });
+      const list = await connection.listWebhooks();
+      assert.deepEqual(list.map((w: any) => [w.id, w.current]), [[1, false], [2, false], [3, true], [4, false]]);
+    });
+  });
+
+  describe('order cancelled in Shopify', () => {
+    const order = (change: object = {}) => ({
+      id: 500, created_at: new Date().toISOString(), financial_status: 'pending', total_price: '100',
+      customer: { first_name: 'Ali', phone: '0550112233' }, line_items: [{ product_id: null, title: 'Nike', quantity: 1, price: '100' }], ...change,
+    });
+    const cancelled = order({ cancelled_at: new Date().toISOString() });
+    const saved = () => load.prisma.order.findFirstOrThrow({ where: { merchantId } });
+
+    it('a pending order becomes cancelled, and its reminders stop', async () => {
+      await connection.upsertOrders([order()]);
+      const { id, customerId } = await saved();
+      const { id: conversationId } = await load.prisma.conversation.create({
+        data: { merchantId, customerId, currentOrderId: id, followUpPlannedAt: new Date() },
+      });
+      await connection.upsertOrders([cancelled]);
+      assert.equal((await saved()).status, 'CANCELLED');
+      assert.equal((await load.prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } })).followUpPlannedAt, null);
+    });
+
+    it('the create and cancel webhooks come at the same moment: the order ends cancelled', async () => {
+      await connection.upsertOrders([order({ id: 499 })]); // the customer is known, so only the order can clash
+      for (let i = 0; i < 10; i++) {
+        const id = 600 + i;
+        await Promise.all([connection.upsertOrders([order({ id })]), connection.upsertOrders([{ ...cancelled, id }])]);
+        const row = await load.prisma.order.findFirstOrThrow({ where: { merchantId, platformOrderId: String(id) } });
+        assert.equal(row.status, 'CANCELLED');
+      }
+    });
+  });
 });

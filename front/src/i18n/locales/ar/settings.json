@@ -115,7 +115,7 @@
     "plan": "الخطة",
     "noShopInfo": "تعذر استرجاع معلومات المتجر",
     "webhookHealth": "حالة Webhooks",
-    "webhookMissingWarning": "لم يتم تسجيل webhooks المنتجات. انقر « إعادة التسجيل » للإصلاح.",
+    "webhookMissingWarning": "بعض webhooks غير مسجلة. انقر « إعادة التسجيل » للإصلاح.",
     "webhooksRegistered": "مسجل",
     "webhooksMissing": "غير مسجل",
     "reRegisterWebhooks": "إعادة تسجيل webhooks",

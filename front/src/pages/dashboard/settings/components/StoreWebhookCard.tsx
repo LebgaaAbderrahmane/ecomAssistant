@@ -10,15 +10,17 @@ interface WebhookInfo {
   id: number
   topic: string
   address: string
+  /** False: it points to an old address of the app. */
+  current: boolean
 }
 
 const EXPECTED_TOPICS = [
   'orders/create',
+  'orders/cancelled',
   'products/create',
   'products/update',
   'products/delete',
 ]
-const EXPECTED_PRODUCT_TOPICS = ['products/create', 'products/update', 'products/delete']
 
 export function StoreWebhookCard() {
   const { t } = useTranslation('settings')
@@ -29,10 +31,8 @@ export function StoreWebhookCard() {
     queryFn: () => api.get<WebhookInfo[]>('/store-connection/shopify/webhooks'),
   })
 
-  const registeredTopics = (query.data ?? []).map((webhook) => webhook.topic)
-  const missingProductWebhooks = EXPECTED_PRODUCT_TOPICS.filter(
-    (topic) => !registeredTopics.includes(topic),
-  )
+  const registeredTopics = (query.data ?? []).filter((webhook) => webhook.current).map((webhook) => webhook.topic)
+  const someMissing = EXPECTED_TOPICS.some((topic) => !registeredTopics.includes(topic))
 
   const handleReRegister = async () => {
     setReRegistering(true)
@@ -69,7 +69,7 @@ export function StoreWebhookCard() {
         />
       ) : (
         <>
-          {missingProductWebhooks.length > 0 && (
+          {someMissing && (
             <Banner tone="warning">{t('store.webhookMissingWarning')}</Banner>
           )}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

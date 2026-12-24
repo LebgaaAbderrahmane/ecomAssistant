@@ -115,7 +115,7 @@
     "plan": "Plan",
     "noShopInfo": "Impossible de récupérer les informations de la boutique",
     "webhookHealth": "État des webhooks",
-    "webhookMissingWarning": "Les webhooks produits ne sont pas enregistrés. Cliquez sur « Re-registrer » pour corriger.",
+    "webhookMissingWarning": "Certains webhooks ne sont pas enregistrés. Cliquez sur « Réenregistrer » pour corriger.",
     "webhooksRegistered": "Enregistré",
     "webhooksMissing": "Manquant",
     "reRegisterWebhooks": "Re-registrer les webhooks",

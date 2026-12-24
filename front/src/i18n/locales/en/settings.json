@@ -115,7 +115,7 @@
     "plan": "Plan",
     "noShopInfo": "Unable to fetch store info",
     "webhookHealth": "Webhook health",
-    "webhookMissingWarning": "Product webhooks are not registered. Click « Re-register » to fix.",
+    "webhookMissingWarning": "Some webhooks are not registered. Click « Re-register » to fix.",
     "webhooksRegistered": "Registered",
     "webhooksMissing": "Missing",
     "reRegisterWebhooks": "Re-register webhooks",
