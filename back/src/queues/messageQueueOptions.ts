@@ -3,3 +3,12 @@ export const MESSAGE_JOB_ATTEMPTS = 5;
 export const MESSAGE_JOB_BACKOFF = { type: 'exponential' as const, delay: 20_000 };
 export const MESSAGE_JOB_REMOVE_ON_COMPLETE = 1000;
 export const MESSAGE_JOB_REMOVE_ON_FAIL = 5000;
+
+/** A message that waits for a busy conversation must still have a try left when the lock is free. */
+export const assertRetriesOutlastTurnLock = (lockSeconds: number): void => {
+  const retriesMs = MESSAGE_JOB_BACKOFF.delay * (2 ** (MESSAGE_JOB_ATTEMPTS - 1) - 1);
+  // Written this way so a value that is not a number fails too.
+  if (!(lockSeconds * 1000 < retriesMs)) {
+    throw new Error(`TURN_LOCK_TIMEOUT_SECONDS (${lockSeconds}) must be under ${retriesMs / 1000}, the time the message retries last`);
+  }
+};

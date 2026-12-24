@@ -470,7 +470,7 @@ How `run_turn()` is called:
 `back` sends the same message again when the call fails (BullMQ, up to 5 tries). The Turn must be safe to repeat.
 
 - **One Turn at a time per Conversation.** The guard takes a Postgres advisory lock on the `conversation_id` (`pg_advisory_lock(hashtextextended(...))`). It uses its own connection. Postgres frees the lock when the connection closes, so a crash cannot leave it stuck. Without `DATABASE_URL` (tests, evals) it uses a lock in the process instead.
-- **Wait limit.** A Turn waits up to `TURN_LOCK_TIMEOUT_SECONDS` (60). Then `ProcessMessage` answers the gRPC status `UNAVAILABLE`, and `back` retries later.
+- **Wait limit.** A Turn waits up to `TURN_LOCK_TIMEOUT_SECONDS` (10). Then `ProcessMessage` answers the gRPC status `UNAVAILABLE`, and `back` retries later.
 - **One result per message.** After the lock is taken, the guard looks for a saved result for `message_id`. If there is one, it returns it and the Turn does not run. If not, it runs the Turn and saves the result (escalate, text, reason). `PostgresTurnResults` keeps it in `agent.turn_results` (primary key `conversation_id, message_id`); tests and evals use `InMemoryTurnResults`. Nothing deletes the rows yet. Each row is small. A call with an empty `message_id` (an event from `back`) takes the lock but saves and reuses nothing.
 - **Old tables.** `PostgresTurnResults` also drops the tables of the old LangGraph store (`agent.store`, `agent.store_migrations`) at start, with `DROP TABLE IF EXISTS`.
 - **One order per Draft.** A Turn can still die after `createOrder` and before the result is saved. So `createOrder` sends the Draft id as `idempotency_key`. `back` builds the order's `platformOrderId` from it, and the unique index `(merchantId, platformOrderId)` makes a repeated call return the first order. See [grpc-contract.md](grpc-contract.md).
@@ -572,7 +572,7 @@ Two services, defined in `contracts/proto/`.
 - **Regenerate.** After a `.proto` change run `ecom_agent/scripts/gen_stubs.sh`. Commit the `.proto` and `grpc_gen/` together.
 - **Payloads.** `ProcessMessageRequest` has four ids, a `trigger` and the merchant's `settings`. The agent reads the message text from Postgres itself. `ExecuteTool` sends and returns JSON strings, plus an `idempotency_key` that only `createOrder` uses (the agent sends the Draft id). `GetConversationContext` returns typed fields: the customer, the current order, the current product and the last messages. The agent calls it for the recent chat before LLM 1 (see 6.5), and when it needs `back`'s current order (`BackTools.current_order()`, 1 message: a handback, an order status question, a change to an order it does not know yet).
 - **Decisions.** `DECISION_REPLY` and `DECISION_ESCALATE` are used. `DECISION_UNAVAILABLE` exists, and `back` treats it like escalate, but the agent never sends it.
-- **Deadlines.** `ExecuteTool` 15 s (or the time left in the Turn) and `GetConversationContext` 5 s from the agent. From `back` (`back/src/grpc/agentDeadline.ts`): a customer message 90 s (the 60 s turn lock wait plus the run; it could go down to about 12 s, the 8 s Turn plus a margin), an agent event 10 s. On a deadline the job fails and BullMQ retries it.
+- **Deadlines.** `ExecuteTool` 15 s (or the time left in the Turn) and `GetConversationContext` 5 s from the agent. From `back` (`back/src/grpc/agentDeadline.ts`): a customer message 20 s (the 10 s turn lock wait, the 8 s Turn and a 2 s margin), an agent event 10 s. The lock wait comes from `TURN_LOCK_TIMEOUT_SECONDS`, the same variable the agent reads. On a deadline the job fails and BullMQ retries it.
 - **Tool list.** `contracts/src/generated/tools.json` is generated from the backend registry by `back/scripts/export-contract.ts`. `back` has a test that fails if it drifts. The Python tool definitions are a hand copy and no test covers them.
 
 Full rules: [grpc-contract.md](grpc-contract.md), [contracts/README.md](../contracts/README.md).
@@ -789,7 +789,7 @@ Variables by owner:
 | gRPC addresses | `AGENT_GRPC_ADDR` (back to agent), `TOOLS_GRPC_ADDR` (back bind), `BACK_TOOLS_GRPC_ADDR` (agent to back), `TOOLS_GRPC_ENABLED` | back and agent |
 | WhatsApp | `OPENWA_URL`, `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET`, `INTERNAL_URL` | back |
 | LLM (agent) | `GROQ_API_KEY`, `GOOGLE_API_KEY`, `TURN_GEMINI_MODEL` | agent |
-| Turn lock (agent) | `TURN_LOCK_TIMEOUT_SECONDS` | agent |
+| Turn lock | `TURN_LOCK_TIMEOUT_SECONDS` (default 10) | agent (how long a Turn waits) and back (its deadline). `back` does not start if it is not under 300, the time the message retries last |
 | LLM (back) | `GEMINI_API_KEY_1..6` | back media and catalog tools |
 | Shopify | `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `SHOPIFY_SCOPES` | back |
 | Billing | `CHARGILY_*` | back |
@@ -828,8 +828,8 @@ Weak (details in the report):
 ### 12.3 Reliability
 
 - Queue jobs retry with backoff. The agent side is safe to repeat: one Turn at a time per Conversation, one saved result per message, and one order per message (see 6.2.1). `back` still has no queue-level order per conversation.
-- `back` gives the customer message call a 90 s deadline: it can wait 60 s for the turn lock and then run. The Turn itself has 8 s, so it could go down to about 12 s. A longer call fails and BullMQ retries; the retry waits for the turn lock and gets the saved result. The agent does not stop a Turn when `back` cuts the call.
-- A Turn that waits for the conversation lock holds one of the 5 worker slots of `back` for up to 60 s. A customer who sends many quick messages can slow other merchants. If all 5 tries answer busy, `relay.worker` only logs it and the message is lost. The real fix is an order per conversation in `back`'s queue.
+- `back` gives the customer message call a 20 s deadline: 10 s for the turn lock, 8 s for the Turn and a margin. A longer call fails and BullMQ retries; the retry waits for the turn lock and gets the saved result. The agent does not stop a Turn when `back` cuts the call.
+- A Turn that waits for the conversation lock holds one of the 5 worker slots of `back` for up to 10 s. A customer who sends many quick messages can slow other merchants. If all 5 tries answer busy, the chat goes to a human. The real fix is an order per conversation in `back`'s queue.
 - No graceful shutdown on the agent, and `Health` only says the process is alive.
 - The Sessions and the per-message results are saved in Postgres. Nothing deletes old `agent.turn_results` rows yet.
 - The webhook does slow work (transcription) before it answers OpenWA.
@@ -877,7 +877,7 @@ Grouped by what they block.
 |---|---|---|
 | Unsafe to expose to a network | no-login routes, webhook bypass, open ports, hardcoded key | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | Confirmed orders are not shipped | `confirmOrder` only changes status | [roadmap.md](roadmap.md) |
-| The agent does not stop when `back` cuts the call | the customer message call has a 90 s deadline, but the agent never checks `context.is_active()` and has no graceful shutdown (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
+| The agent does not stop when `back` cuts the call | the customer message call has a 20 s deadline, but the agent never checks `context.is_active()` and has no graceful shutdown (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | Not deployable | dev-mode images, `db push`, CI has no lint, Docker build or migration check | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | The agent cannot match a product photo to the catalog | back only writes a text caption | [roadmap.md](roadmap.md) |
 | WooCommerce, official WhatsApp API, stored payment methods | plan limits and cancel/reactivate are enforced; payments stay hosted-only through Chargily; WooCommerce and Cloud API are later items | [roadmap.md](roadmap.md) |

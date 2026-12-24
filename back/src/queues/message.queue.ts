@@ -1,12 +1,16 @@
 import { Queue } from 'bullmq';
 import { redisConnection } from '../config';
+import { TURN_LOCK_SECONDS } from '../grpc/agentDeadline';
 import {
+  assertRetriesOutlastTurnLock,
   MESSAGE_JOB_ATTEMPTS,
   MESSAGE_JOB_BACKOFF,
   MESSAGE_JOB_REMOVE_ON_COMPLETE,
   MESSAGE_JOB_REMOVE_ON_FAIL,
 } from './messageQueueOptions';
 import type { AgentEvent } from '../modules/ai/agentBridgeCore';
+
+assertRetriesOutlastTurnLock(TURN_LOCK_SECONDS);
 
 export const messageQueue = new Queue("message", {
   connection: redisConnection,
