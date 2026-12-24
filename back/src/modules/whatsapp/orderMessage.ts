@@ -13,7 +13,7 @@ const DEFAULT_TEMPLATE = [
   'Votre commande #{orderId} pour "{productName}" a bien été reçue.',
   '',
   'Montant: {totalAmount} {currency}',
-  'Wilaya: {wilaya}',
+  'Adresse: {address}',
   '',
   'Merci pour votre confiance !',
   '',
@@ -27,7 +27,7 @@ const CONFIRMED_TEMPLATE = [
   'Votre commande #{orderId} pour "{productName}" est confirmée.',
   '',
   'Montant: {totalAmount} {currency}',
-  'Wilaya: {wilaya}',
+  'Adresse: {address}',
   '',
   'Nous la préparons. Merci pour votre confiance !',
 ].join('\n');
@@ -39,6 +39,9 @@ export interface OrderMessageInput {
   totalAmount: number;
   currency: string;
   wilaya: string;
+  commune: string;
+  /** Street, building or neighbourhood. */
+  address: string | null;
   /** The customer must still say yes or no. */
   waitsForAnswer: boolean;
 }
@@ -57,6 +60,7 @@ export const applyOrderLinePlaceholders = (text: string, items: readonly OrderLi
 
 /** The merchant's own template wins over the default one. It asks for a confirmation, so it is only for that. */
 export const buildOrderMessage = (template: string | undefined, order: OrderMessageInput): string => {
+  const fullAddress = [order.address?.trim(), order.commune, order.wilaya].filter(Boolean).join(', ') || '-';
   const base = (order.waitsForAnswer ? template || DEFAULT_TEMPLATE : CONFIRMED_TEMPLATE)
     // The dashboard's default template has "DA" in its text.
     .replace(/\{totalAmount\} (DA|DZD|دج)/g, '{totalAmount} {currency}')
@@ -64,6 +68,7 @@ export const buildOrderMessage = (template: string | undefined, order: OrderMess
     .replace(/\{orderId\}/g, order.orderId)
     .replace(/\{totalAmount\}/g, order.totalAmount.toLocaleString('fr-FR'))
     .replace(/\{currency\}/g, order.currency === 'DZD' ? 'DA' : order.currency)
-    .replace(/\{wilaya\}/g, order.wilaya || '-');
+    .replace(/\{wilaya\}/g, order.wilaya || '-')
+    .replace(/\{address\}/g, () => fullAddress);
   return applyOrderLinePlaceholders(base, order.items);
 };

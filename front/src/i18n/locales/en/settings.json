@@ -67,6 +67,7 @@
     "placeholderProductName": "Products",
     "placeholderProductNameHint": "\"{{label}}\" inserts the full list of products in the order.",
     "placeholderTotalAmount": "Total amount",
+    "placeholderAddress": "Full address",
     "placeholderWilaya": "Wilaya",
     "placeholderOrderId": "Order ID",
     "preview": "Preview",
@@ -87,7 +88,7 @@
     "unsaved": "Unsaved changes",
     "unsavedWarning": "You have unsaved changes. Leave this page?",
     "defaultTemplates": {
-      "orderConfirmation": "Hello {clientName},\n\nYour order #{orderId} for \"{productName}\" has been received.\n\nAmount: {totalAmount} DA\nWilaya: {wilaya}\n\nThank you for your trust!\n\nDo you confirm this order with cash on delivery?",
+      "orderConfirmation": "Hello {clientName},\n\nYour order #{orderId} for \"{productName}\" has been received.\n\nAmount: {totalAmount} DA\nAddress: {address}\n\nThank you for your trust!\n\nDo you confirm this order with cash on delivery?",
       "cartFollowUp": "Hello {clientName},\n\nI noticed you were interested in \"{productName}\". Do you have any questions?"
     }
   },
