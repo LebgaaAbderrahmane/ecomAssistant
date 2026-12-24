@@ -27,6 +27,11 @@ describe('productFromShopify', () => {
     assert.equal(stock({ inventory_quantity: 0 }), 'out_of_stock');
   });
 
+  it('a missing inventory_management is not read as "stock is not tracked"', () => {
+    assert.equal(stock({ inventory_management: undefined, inventory_quantity: 0 }), 'out_of_stock');
+    assert.equal(stock({ inventory_management: undefined, inventory_quantity: 2 }), 'in_stock');
+  });
+
   it('draft, archived and unpublished products are not for sale', () => {
     const available = (change: object) => productFromShopify({ ...snowboard, ...change }, 'DZD').available;
     assert.equal(available({}), true);

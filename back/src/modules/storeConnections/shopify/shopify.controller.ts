@@ -107,7 +107,7 @@ export async function handleProductWebhook(
     if (req.headers["x-shopify-topic"] === "products/delete") {
       await productsService.removeProduct(storeConn.merchantId, String(product.id));
     } else {
-      await productsService.upsertSingleProduct(storeConn.merchantId, product);
+      await connection.upsertProduct(product);
     }
     console.log("[Shopify] Product webhook processed:", product.id);
 

@@ -16,8 +16,8 @@ export interface ShopifyVariant {
 }
 
 export const variantCanBuy = (v: ShopifyVariant): boolean =>
-  // No inventory_management: the merchant does not count the stock, so it is always for sale.
-  !v.inventory_management || v.inventory_policy === 'continue' || (v.inventory_quantity ?? 0) > 0;
+  // Null: the merchant does not count the stock, so it is always for sale. A missing field says nothing.
+  v.inventory_management === null || v.inventory_policy === 'continue' || (v.inventory_quantity ?? 0) > 0;
 
 /** Shopify names the single default variant "Default Title"; treat that as no option. */
 export const cleanOptionLabel = (raw: string | null | undefined): string => {

@@ -67,6 +67,9 @@ export abstract class AbstractStoreConnection {
   /** Pull all products from the platform and upsert into DB */
   abstract syncProducts(): Promise<void>;
 
+  /** Save one product, as the platform's webhook sends it */
+  abstract upsertProduct(product: any): Promise<void>;
+
   /** Pull all orders from the platform and upsert into DB */
   abstract syncOrders(): Promise<void>;
 

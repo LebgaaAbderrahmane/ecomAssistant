@@ -313,7 +313,7 @@ describe('createOrder', () => {
         id: 'p2',
         name: 'Shirt',
         price: 3000,
-        variants: [{ id: 'v1', title: 'Default Title', price: '3000' }],
+        variants: [{ id: 'v1', title: 'Default Title', price: '3000', inventory_management: null }],
       }),
     ]);
     fakeModel('wilayaDeliveryCost', { findUnique: async () => ({ cost: 600 }) });

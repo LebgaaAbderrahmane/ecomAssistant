@@ -4,7 +4,7 @@ import { redis } from "../config";
 import { decryptToken, encryptToken } from "../lib/crypto";
 import { mapShopifyOrderStatus, nextShopifyStatus, isRecentOrder, syncMayAsk } from "./shopifyOrderStatus";
 import { shopifyHttp, ShopifyError } from "./shopifyHttp";
-import { contactFromOrder, orderLinesFromShopify, orderTotalFromShopify } from "./shopifyMapping";
+import { contactFromOrder, orderLinesFromShopify, orderTotalFromShopify, type ShopifyVariant } from "./shopifyMapping";
 import { createUnknownProduct, upsertSingleProduct } from "../modules/products/products.service";
 import { wilayaOfCity } from "../modules/ai/tools/places";
 import { notificationService } from "../modules/whatsapp/notification.service";
@@ -24,6 +24,12 @@ const { SHOPIFY_API_KEY, SHOPIFY_API_SECRET, SHOPIFY_SCOPES, APP_URL } =
 
 const NONCE_TTL = 600;
 const API_VERSION = "2025-07";
+
+// The most ids Shopify takes in one query.
+const TRACKING_BATCH = 250;
+const TRACKING_QUERY = `query ($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on ProductVariant { legacyResourceId inventoryItem { tracked } } }
+}`;
 
 // A sync can run for minutes on one token.
 const REFRESH_BEFORE_MS = 5 * 60 * 1000;
@@ -186,6 +192,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
 
     while (url) {
       const { data, headers: resHeaders } = await this.http.get(url, { headers });
+      await this.fillStockTracking(data.products);
       for (const product of data.products) {
         await upsertSingleProduct(this.merchantId, product, currency);
         seen.push(String(product.id));
@@ -197,6 +204,36 @@ export class ShopifyConnection extends AbstractStoreConnection {
       where: { merchantId: this.merchantId, platformProductId: { notIn: seen }, createdAt: { lt: startedAt } },
       data: { available: false },
     });
+  }
+
+  async upsertProduct(product: any): Promise<void> {
+    await this.fillStockTracking([product]);
+    await upsertSingleProduct(this.merchantId, product);
+  }
+
+  /** Product webhooks come without inventory_management since API 2024-07, so Shopify is asked for it. */
+  private async fillStockTracking(products: { variants?: ShopifyVariant[] }[]): Promise<void> {
+    const unknown = products.flatMap((p) => p.variants ?? []).filter((v) => v.inventory_management === undefined);
+    if (unknown.length === 0) return;
+    const accessToken = await this.getValidAccessToken();
+
+    for (let i = 0; i < unknown.length; i += TRACKING_BATCH) {
+      const batch = unknown.slice(i, i + TRACKING_BATCH);
+      const { data } = await this.http.post(
+        `https://${this.shopDomain}/admin/api/${API_VERSION}/graphql.json`,
+        { query: TRACKING_QUERY, variables: { ids: batch.map((v) => `gid://shopify/ProductVariant/${v.id}`) } },
+        { headers: { "X-Shopify-Access-Token": accessToken } },
+      );
+      // GraphQL answers 200 also when it fails.
+      if (data.errors) throw new ShopifyError(`Shopify stock tracking failed: ${JSON.stringify(data.errors)}`);
+      const tracked = new Map<string, boolean>(
+        data.data.nodes.filter(Boolean).map((n: any) => [String(n.legacyResourceId), n.inventoryItem.tracked]),
+      );
+      for (const v of batch) {
+        const isTracked = tracked.get(String(v.id));
+        if (isTracked !== undefined) v.inventory_management = isTracked ? "shopify" : null;
+      }
+    }
   }
 
   /** The prices are in the store's own currency. Delivery costs are always in DZD, so the merchant must know. */
