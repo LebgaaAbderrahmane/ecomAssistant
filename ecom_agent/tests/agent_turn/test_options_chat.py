@@ -152,7 +152,7 @@ def test_address_given_before_option_runs_no_check_commune_and_no_summary_until_
 
     _, _, sent2 = say(make_deps, "43", cart_ops=[op("add", options=["43"])])
 
-    assert [c["name"] for c in shop.calls] == ["checkCommune"]
+    assert [c["name"] for c in shop.calls] == ["checkCommune", "calculateShipping"]
     assert '"kind":"summary"' in sent2
     assert "43 / Black" in sent2
     assert store.load("c1").state == State.SUMMARY_SENT

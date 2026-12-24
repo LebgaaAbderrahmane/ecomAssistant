@@ -38,9 +38,9 @@ from turn_guard import TurnGuard, TurnResult
 
 logger = logging.getLogger(__name__)
 
-# The most reads: the old order, the product searches, a commune check and a delivery cost.
+# The most reads: the old order, the product searches, a commune check, a delivery question and the Summary's delivery cost.
 # A yes to the Summary can need 3 writes when a lost createOrder is caught up with modifyOrder before confirmOrder.
-MAX_READS = MAX_SEARCHES + 3
+MAX_READS = MAX_SEARCHES + 4
 MAX_WRITES = 3
 # A read from back's own database: it must leave the Turn time for LLM 1 and LLM 2.
 RECENT_CHAT_SECONDS = 2.0

@@ -75,6 +75,13 @@ class DeliveryAddress(BaseModel):
     street: str | None = None
 
 
+class DeliveryQuote(BaseModel):
+    """What the Summary says about the delivery. cost None: the shop has no price for this wilaya."""
+
+    wilaya: str
+    cost: Decimal | None
+
+
 class ConfirmCodOrder(BaseModel):
     kind: Literal["confirm_cod_order"] = "confirm_cod_order"
 
@@ -199,6 +206,8 @@ class Session(BaseModel):
     last_order_id: str | None = None
     # The (wilaya, commune) back knows. Another one is checked before the Summary.
     checked_place: tuple[str, str] | None = None
+    # Read again for each new Summary, so it shows the price of today.
+    delivery_quote: DeliveryQuote | None = None
     # The next message names a place for the delivery cost, not the customer's address.
     asked_delivery_place: bool = False
 

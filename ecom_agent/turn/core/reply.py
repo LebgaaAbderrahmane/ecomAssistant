@@ -183,11 +183,13 @@ class AskStreet(BaseModel):
 
 
 class Summary(BaseModel):
-    """Delivery cost is not in items_total."""
+    """delivery_cost and total are None when the shop has no price for the wilaya."""
 
     kind: Literal["summary"] = "summary"
     cart: list[CartItem]
     items_total: Decimal
+    delivery_cost: Decimal | None = None
+    total: Decimal | None = None
     delivery_address: DeliveryAddress
 
 

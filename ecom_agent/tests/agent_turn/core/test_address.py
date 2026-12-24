@@ -1,10 +1,12 @@
+from decimal import Decimal
+
 import pytest
 
 from turn.core.address import ignore_street_numbers
 from turn.core.reply import AskCommune, AskProduct, AskStreet, AskWilaya, Summary
 from turn.core.session import CartItem, DeliveryAddress, Draft, Product, Session, State
 from turn.core.transition import (
-    CheckCommune, CommuneFound, Say, SearchProducts, SearchResult, transition as _transition,
+    CalculateShipping, CheckCommune, CommuneFound, Say, SearchProducts, SearchResult, ShippingFound, transition as _transition,
 )
 from turn.core.understood import CartOp, Understood
 
@@ -17,6 +19,9 @@ def transition(session: Session, event) -> tuple[Session, list]:
     if effects and isinstance(effects[-1], CheckCommune):
         check = effects.pop()
         session, more = _transition(session, CommuneFound(request=check, wilaya=check.wilaya, commune=check.commune))
+        effects += more
+    if effects and isinstance(effects[-1], CalculateShipping):
+        session, more = _transition(session, ShippingFound(request=effects.pop(), cost=Decimal(600)))
         effects += more
     return session, effects
 
@@ -53,7 +58,7 @@ def test_a_wilaya_alone_asks_for_the_commune():
         (
             {"wilaya": "Oran", "commune": "Es Senia", "street": "rue Larbi"},
             Summary(
-                cart=[CartItem(product=NIKE, quantity=2)], items_total=24000,
+                cart=[CartItem(product=NIKE, quantity=2)], items_total=24000, delivery_cost=600, total=24600,
                 delivery_address=DeliveryAddress(wilaya="Oran", commune="Es Senia", street="rue Larbi"),
             ),
         ),

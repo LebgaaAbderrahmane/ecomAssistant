@@ -4,7 +4,7 @@ import json
 
 from pydantic import TypeAdapter
 
-from turn.core.reply import NoMatch, ProductUnavailable, Reply
+from turn.core.reply import NoMatch, ProductUnavailable, Reply, Summary
 from turn.core.shop_settings import ShopSettings
 from turn.core.understood import Language
 
@@ -74,7 +74,7 @@ _GOALS: dict[str, str] = {
     "ask_commune": "Ask which commune inside that wilaya.",
     "unknown_commune": "Say that commune was not found in that wilaya and ask for it again.",
     "ask_street": "Ask for their street or neighbourhood address.",
-    "summary": "Show the order lines (option, quantity, price), total without delivery, and address as a short list, and ask if we should place the order (not made yet).",
+    "summary": "Show the order lines (option, quantity, price), items total, delivery price, full total to pay, and address as a short list, and ask if we should place the order (not made yet).",
     "ask_what_to_change": "Ask what they want to change in the order.",
     "order_changed": "Say the change is saved, and show the order lines now (option, quantity, price), plus the new address or total if present, as a short list. Ask nothing about it.",
     "confirm_change": "Propose the change: show what the order would become (option, quantity, price) and its new total as a short list, and ask if we should make this change (nothing is changed yet).",
@@ -131,6 +131,8 @@ def _goal_lines(replies: list[Reply]) -> list[str]:
         goal = _GOALS[reply.kind]
         if isinstance(reply, NoMatch | ProductUnavailable) and reply.ask_other:
             goal = f"{goal[:-1]} and ask if they want something else."
+        if isinstance(reply, Summary) and reply.delivery_cost is None:
+            goal += " The delivery price is not known: say clearly that it is not in the total, and that the shop will tell them."
         lines.append(f"- {goal}")
     return lines
 

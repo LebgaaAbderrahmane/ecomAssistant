@@ -490,7 +490,7 @@ def test_a_new_product_after_a_finished_order_starts_a_new_draft(make_deps, shop
     sent = say(make_deps, "nheb montre", cart_ops=[op("add", "montre", 1)])[1]
 
     assert "confirm_change" not in sent
-    assert called(shop) == ["searchProducts"] and len(shop.context_calls) == 1
+    assert called(shop) == ["searchProducts", "calculateShipping"] and len(shop.context_calls) == 1
     session = store.load("c1")
     assert [i.product.name for i in session.draft.cart] == ["Montre Casio"]
     assert session.order is None

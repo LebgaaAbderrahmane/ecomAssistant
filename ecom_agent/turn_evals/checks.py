@@ -23,7 +23,7 @@ The shop's real facts (so these are not invented): Nike Air Max 12000 DA, Montre
 Veste Zara (in stock: S/M/L at 7000 DA, XL/XXL at 8500 DA; sold out: XS). Delivery: Oran 600 DA, Alger 400 DA.
 "@order_created" means the customer ordered 1 Nike Air Max on the
 website (delivery to Oran, Bir El Djir), and the shop already asked them on WhatsApp to confirm it.
-The order summary shows the products total without delivery: that is by design, not a mistake.
+The order summary shows the products total, the delivery price and the full total.
 "(no reply)" to a customer message means back or the model was down: the next reply answers both messages.
 Steps that start with "@" are not customer messages. They are events in the shop, and the agent does not
 reply to most of them (a missing reply there is right)."""

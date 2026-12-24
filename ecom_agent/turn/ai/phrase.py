@@ -149,9 +149,11 @@ def _required_and_allowed(replies: list[Reply]) -> tuple[list[Decimal], set[Deci
                 for line in lines:
                     allow(line.price)
                     required_prices.append(line.price)
-            case Summary(cart=items, items_total=total):
-                allow(total)
-                required_prices.append(total)
+            case Summary(cart=items, items_total=items_total, delivery_cost=delivery, total=total):
+                allow(items_total, delivery, total)
+                required_prices.append(items_total)
+                if delivery:
+                    required_prices.extend((delivery, total))
                 for item in items:
                     unit = item.unit_price()
                     allow(unit, unit * item.quantity, item.product.price)
