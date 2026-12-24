@@ -1,13 +1,15 @@
-// The order search over several pages. Needs a throwaway database (`prisma db push`): TEST_DATABASE_URL.
+// The search of each list, over several pages. Needs a throwaway database (`prisma db push`): TEST_DATABASE_URL.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 const { TEST_DATABASE_URL } = process.env;
 
-describe('getOrders on real Postgres', { skip: !TEST_DATABASE_URL }, () => {
-  let prisma: (typeof import('../../../config/db.config'))['default'];
-  let getOrders: (typeof import('../orders.service'))['getOrders'];
+describe('list search on real Postgres', { skip: !TEST_DATABASE_URL }, () => {
+  let prisma: (typeof import('../config/db.config'))['default'];
+  let getOrders: (typeof import('../modules/orders/orders.service'))['getOrders'];
+  let getCustomers: (typeof import('../modules/customers/customers.service'))['getCustomers'];
+  let getProducts: (typeof import('../modules/products/products.service'))['getProducts'];
   let merchantId: string;
 
   before(async () => {
@@ -16,8 +18,10 @@ describe('getOrders on real Postgres', { skip: !TEST_DATABASE_URL }, () => {
       DATABASE_URL: TEST_DATABASE_URL,
       JWT_EXPIRES_IN: '1h',
     });
-    prisma = (await import('../../../config/db.config')).default;
-    ({ getOrders } = await import('../orders.service'));
+    prisma = (await import('../config/db.config')).default;
+    ({ getOrders } = await import('../modules/orders/orders.service'));
+    ({ getCustomers } = await import('../modules/customers/customers.service'));
+    ({ getProducts } = await import('../modules/products/products.service'));
 
     const merchant = await prisma.merchant.create({
       data: { email: `${randomUUID()}@example.test`, name: 'Test', shopName: 'Shop' },
@@ -59,11 +63,31 @@ describe('getOrders on real Postgres', { skip: !TEST_DATABASE_URL }, () => {
     return seen;
   };
 
-  it('keeps the search on every page', async () => {
+  it('orders: keeps the search on every page', async () => {
     assert.deepEqual(await pages({ search: 'amina' }), [['5'], ['3'], ['1']]);
   });
 
-  it('with no search, shows every order once', async () => {
+  it('orders: with no search, shows every order once', async () => {
     assert.deepEqual(await pages({}), [['5'], ['4'], ['3'], ['2'], ['1']]);
+  });
+
+  it('customers and products: the second page keeps the search', async () => {
+    const other = await prisma.merchant.create({
+      data: { email: `${randomUUID()}@example.test`, name: 'Test', shopName: 'Shop' },
+    });
+    // The oldest does not match, so it may never show.
+    for (const [day, name] of [[1, 'Karim'], [2, 'Amina 1'], [3, 'Amina 2']] as const) {
+      const row = { merchantId: other.id, name, createdAt: new Date(`2026-01-0${day}T10:00:00Z`) };
+      await prisma.customer.create({ data: row });
+      await prisma.product.create({ data: { ...row, platformProductId: name, price: 1, images: [] } });
+    }
+    for (const list of [getCustomers, getProducts]) {
+      const search = { merchantId: other.id, search: 'amina', limit: 1 };
+      const first = await list(search);
+      const second = await list({ ...search, cursor: first.pagination.nextCursor! });
+      assert.equal(second.data[0].name, 'Amina 1');
+      assert.equal(second.pagination.hasNextPage, false);
+    }
+    await prisma.merchant.delete({ where: { id: other.id } });
   });
 });
