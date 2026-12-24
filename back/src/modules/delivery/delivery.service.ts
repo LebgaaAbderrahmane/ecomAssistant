@@ -3,7 +3,18 @@ import { ProviderFactory } from './providers/ProviderFactory.js'
 import type { ParcelInput, ShipOrderInput, WebhookEvent } from './providers/types.js'
 import type { WilayaCostRow } from './wilayaCosts.js'
 import { sendDeliveryStatusNotification } from '../whatsapp/whatsapp.controller.js'
+import { decryptToken, encryptToken } from '../../lib/crypto.js'
 import { formatOrderItems } from '../orders/orderItems.js'
+
+/** The driver of a connected merchant. The API keys are only readable in here. */
+const connectedDriver = async (merchantId: string) => {
+  const config = await prisma.deliveryProviderConfig.findUnique({ where: { merchantId } })
+  if (!config || !config.isConnected) {
+    throw new Error('No delivery provider connected')
+  }
+  const driver = ProviderFactory.create(config.provider, merchantId, decryptToken(config.apiId!), decryptToken(config.apiToken!))
+  return { provider: config.provider, driver }
+}
 
 export const deliveryService = {
   async getConfig(merchantId: string) {
@@ -49,10 +60,11 @@ export const deliveryService = {
       throw new Error(`Failed to connect to ${provider} — check your API credentials`)
     }
 
+    const saved = { provider, apiId: encryptToken(apiId), apiToken: encryptToken(apiToken), isConnected: true }
     await prisma.deliveryProviderConfig.upsert({
       where: { merchantId },
-      create: { merchantId, provider, apiId, apiToken, isConnected: true },
-      update: { provider, apiId, apiToken, isConnected: true },
+      create: { merchantId, ...saved },
+      update: saved,
     })
 
     return { connected: true }
@@ -107,29 +119,19 @@ export const deliveryService = {
   },
 
   async createParcel(merchantId: string, input: ParcelInput) {
-    const config = await prisma.deliveryProviderConfig.findUnique({ where: { merchantId } })
-    if (!config || !config.isConnected) {
-      throw new Error('No delivery provider connected')
-    }
-
-    const driver = ProviderFactory.create(config.provider, merchantId, config.apiId!, config.apiToken!)
+    const { provider, driver } = await connectedDriver(merchantId)
     const result = await driver.createParcel(input)
 
     await prisma.order.update({
       where: { id: input.orderId },
-      data: { trackingNumber: result.trackingNumber, deliveryProvider: config.provider },
+      data: { trackingNumber: result.trackingNumber, deliveryProvider: provider },
     })
 
     return result
   },
 
   async getTracking(merchantId: string, trackingNumber: string) {
-    const config = await prisma.deliveryProviderConfig.findUnique({ where: { merchantId } })
-    if (!config || !config.isConnected) {
-      throw new Error('No delivery provider connected')
-    }
-
-    const driver = ProviderFactory.create(config.provider, merchantId, config.apiId!, config.apiToken!)
+    const { driver } = await connectedDriver(merchantId)
     return driver.getTracking(trackingNumber)
   },
 
@@ -140,7 +142,7 @@ export const deliveryService = {
     })
 
     for (const config of configs) {
-      const driver = ProviderFactory.create(config.provider, config.merchantId, config.apiId!, config.apiToken!)
+      const driver = ProviderFactory.create(config.provider, config.merchantId, decryptToken(config.apiId!), decryptToken(config.apiToken!))
       if (!driver.verifyWebhookSignature(payload, '')) continue
 
       const event = driver.parseWebhook(payload.toString('utf8'), body)
