@@ -25,7 +25,10 @@ export const sendOrderConfirmation = async (orderId: string) => {
     where: { merchantId: order.merchantId, customerId: order.customerId },
   });
 
-  const language = order.customer.language ?? conversation.language ?? 'auto';
+  const settings = await prisma.agentConfig.findUnique({
+    where: { merchantId: order.merchantId },
+    select: { defaultLanguage: true },
+  });
 
   const messages = buildOrderConfirmationText(
     {
@@ -34,9 +37,10 @@ export const sendOrderConfirmation = async (orderId: string) => {
       currency: order.currency || 'DZD',
       wilaya: order.wilaya,
       commune: order.commune,
+      address: order.address,
       clientName: order.customer.name,
     },
-    language
+    settings?.defaultLanguage ?? 'auto'
   );
 
   // Persist each confirmation message as a separate DB row

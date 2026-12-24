@@ -11,9 +11,11 @@ interface ConfirmationTemplateInput {
   currency: string;
   wilaya: string;
   commune: string;
+  address: string | null;
   clientName: string | null;
 }
 
+/** language: the merchant's reply language in the agent settings (auto, derdja, french, arabic). */
 export function buildOrderConfirmationText(
   input: ConfirmationTemplateInput,
   language: string,
@@ -24,21 +26,18 @@ export function buildOrderConfirmationText(
     currency,
     wilaya,
     commune,
+    address,
     clientName,
   } = input;
 
-  const location = `${commune}, ${wilaya}`;
+  const location = [address?.trim(), commune, wilaya].filter(Boolean).join(', ');
   const name = clientName ? ` ${clientName}` : '';
   const single = items.length === 1 ? items[0] : null;
   const singleName = single ? formatOrderLineName(single) : '';
   const itemsText = formatOrderItems(items);
 
-  // Algerian Darija (Latin) - default
-  if (
-    language === "ar-dz" ||
-    language === "darija" ||
-    language === "auto"
-  ) {
+  // "auto" too: the customer has not written yet.
+  if (language !== 'french' && language !== 'arabic') {
     const what = single ? `${single.quantity} ${singleName}` : itemsText;
     return [
       `Salam${name}, nta li dit 3lina ${what}?`,
@@ -48,7 +47,7 @@ export function buildOrderConfirmationText(
   }
 
   // French
-  if (language === "fr") {
+  if (language === 'french') {
     const body = single
       ? `Produit : ${singleName}\nQuantité : ${single.quantity}`
       : `Produits : ${itemsText}`;

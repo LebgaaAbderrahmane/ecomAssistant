@@ -151,6 +151,14 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     assert.ok(sent.some((text) => text.includes('TRK1')));
   });
 
+  for (const [defaultLanguage, question] of [['french', 'Confirmez-vous'], ['arabic', 'هل تؤكد'], ['derdja', 'Tconfirmi']]) {
+    it(`the website order message is in the language of the shop (${defaultLanguage})`, async () => {
+      await call('PUT', '/agent-config', { defaultLanguage });
+      await load.sendOrderConfirmation(shop.order.id);
+      assert.ok(sent.at(-1)!.includes(question), sent.join('\n'));
+    });
+  }
+
   const switches: Array<[string, () => Promise<void>, () => Promise<void>]> = [
     [
       'agent off',
