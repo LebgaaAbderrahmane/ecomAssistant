@@ -13,9 +13,10 @@ describe('list search on real Postgres', { skip: !TEST_DATABASE_URL }, () => {
   let merchantId: string;
 
   before(async () => {
-    const unused = ['CHARGILY_BASE_URL', 'CHARGILY_PUBLIC_KEY', 'CHARGILY_PRIVATE_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GEMINI_API_KEY_1', 'JWT_SECRET', 'OPENWA_WEBHOOK_SECRET'];
+    const unused = ['CHARGILY_BASE_URL', 'CHARGILY_PUBLIC_KEY', 'CHARGILY_PRIVATE_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GEMINI_API_KEY_1', 'JWT_SECRET', 'OPENWA_WEBHOOK_SECRET', 'INTERNAL_API_KEY', 'OPENWA_API_KEY'];
     Object.assign(process.env, Object.fromEntries(unused.map((key) => [key, 'test'])), {
       DATABASE_URL: TEST_DATABASE_URL,
+      ENCRYPTION_KEY: 'ab'.repeat(32),
       JWT_EXPIRES_IN: '1h',
     });
     prisma = (await import('../config/db.config')).default;
