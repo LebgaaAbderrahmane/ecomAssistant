@@ -29,4 +29,5 @@ main()
     console.error(err);
     process.exitCode = 1;
   })
-  .finally(() => prisma.$disconnect());
+  // The config opened a Redis connection, which keeps the process alive.
+  .finally(() => process.exit());

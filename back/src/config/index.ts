@@ -11,11 +11,13 @@ function env(key: string, fallback?: string): string {
 
 const isDev = env('NODE_ENV', 'development') === 'development';
 
+const MAKE_SECRET = `node -p "crypto.randomBytes(32).toString('hex')"`;
+
 /** A secret with no fallback. The public one from the code or the docs is refused. */
 function secret(key: string, publicValue: string, allowedInDev = false): string {
   const value = env(key);
   if (value === publicValue && !(allowedInDev && isDev)) {
-    throw new Error(`${key} is a public value. Make a private one with: openssl rand -hex 32`);
+    throw new Error(`${key} is a public value. Make a private one with: ${MAKE_SECRET}`);
   }
   return value;
 }
@@ -23,7 +25,7 @@ function secret(key: string, publicValue: string, allowedInDev = false): string 
 function encryptionKey(): Buffer {
   const value = env('ENCRYPTION_KEY');
   if (!/^[0-9a-f]{64}$/i.test(value)) {
-    throw new Error('ENCRYPTION_KEY must be 64 hex characters. Make one with: openssl rand -hex 32');
+    throw new Error(`ENCRYPTION_KEY must be 64 hex characters. Make one with: ${MAKE_SECRET}`);
   }
   return Buffer.from(value, 'hex');
 }
