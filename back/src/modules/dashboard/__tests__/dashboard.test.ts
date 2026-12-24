@@ -34,6 +34,7 @@ for (const key of [
 ]) {
   process.env[key] ||= 'test';
 }
+process.env.ENCRYPTION_KEY ||= 'ab'.repeat(32);
 const { default: dashboardRouter } = await import('../dashboard.routes');
 const { authenticate } = await import('../../../middlwares/auth.middlware');
 

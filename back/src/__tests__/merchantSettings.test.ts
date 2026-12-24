@@ -63,6 +63,7 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
       DATABASE_URL: TEST_DATABASE_URL,
       REDIS_URL: TEST_REDIS_URL,
       JWT_SECRET: 'test',
+      ENCRYPTION_KEY: 'ab'.repeat(32),
       SHOPIFY_API_SECRET: 'test',
       JWT_EXPIRES_IN: '1h',
       OPENWA_WEBHOOK_SECRET: 'test',

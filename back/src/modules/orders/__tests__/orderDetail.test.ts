@@ -20,6 +20,7 @@ for (const key of [
 ]) {
   process.env[key] ||= 'test';
 }
+process.env.ENCRYPTION_KEY ||= 'ab'.repeat(32);
 const { default: ordersRouter } = await import('../orders.routes');
 const { getOrderById } = await import('../orders.service');
 const { orderInclude } = await import('../serializeOrder');

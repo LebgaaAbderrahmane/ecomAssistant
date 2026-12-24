@@ -9,6 +9,14 @@ function env(key: string, fallback?: string): string {
   return value;
 }
 
+function encryptionKey(): Buffer {
+  const value = env('ENCRYPTION_KEY');
+  if (!/^[0-9a-f]{64}$/i.test(value)) {
+    throw new Error('ENCRYPTION_KEY must be 64 hex characters. Make one with: openssl rand -hex 32');
+  }
+  return Buffer.from(value, 'hex');
+}
+
 const openwaUrl = env('OPENWA_URL', 'http://localhost:2785').trim();
 const internalUrl = env('INTERNAL_URL', 'http://back:3000').trim();
 
@@ -20,6 +28,7 @@ export const config = {
   isDev: env('NODE_ENV', 'development') === 'development',
   JWT_SECRET: env('JWT_SECRET'),
   JWT_EXPIRES_IN: env('JWT_EXPIRES_IN'),
+  encryptionKey: encryptionKey(),
   openwaUrl,
   openwaApiKey: env('OPENWA_API_KEY', 'dev-admin-key'),
   openwaWebhookSecret: env('OPENWA_WEBHOOK_SECRET', 'whsec_dev'),

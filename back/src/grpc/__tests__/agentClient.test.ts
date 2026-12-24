@@ -19,6 +19,7 @@ for (const key of [
 ]) {
   process.env[key] ||= 'test';
 }
+process.env.ENCRYPTION_KEY ||= 'ab'.repeat(32);
 const { agentProcessMessage } = await import('../agent.client');
 
 // The call options agentProcessMessage hands to gRPC for one trigger.

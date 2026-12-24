@@ -17,6 +17,7 @@ describe('back answers bad requests and stays up', () => {
       REDIS_AUTO_CONNECT: 'false',
       NODE_ENV: 'development',
       JWT_SECRET: 'test',
+      ENCRYPTION_KEY: 'ab'.repeat(32),
       JWT_EXPIRES_IN: '1h',
       SHOPIFY_API_SECRET: 'test',
       OPENWA_WEBHOOK_SECRET: 'whatsapp-secret',

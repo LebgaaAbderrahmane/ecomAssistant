@@ -42,6 +42,7 @@ describe('voice notes and photos from WhatsApp', { skip: !TEST_DATABASE_URL || !
       REDIS_URL: TEST_REDIS_URL,
       NODE_ENV: 'development',
       JWT_SECRET: 'test',
+      ENCRYPTION_KEY: 'ab'.repeat(32),
       JWT_EXPIRES_IN: '1h',
       SHOPIFY_API_SECRET: 'test',
       OPENWA_WEBHOOK_SECRET: 'test',
