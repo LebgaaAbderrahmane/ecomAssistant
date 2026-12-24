@@ -590,7 +590,7 @@ def _keeps_question(msg: Understood) -> bool:
 
 
 def _is_ordered_product(session: Session, query: str) -> bool:
-    items = session.order.cart if session.order else []
+    items = [*(session.order.cart if session.order else []), *_lines(session)]
     return bool(items and cart.match_name(query, [i.product for i in items]))
 
 
