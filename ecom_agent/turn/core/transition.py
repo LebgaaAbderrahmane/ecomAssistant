@@ -1696,10 +1696,11 @@ def _after_modify(session: Session, request: ModifyOrder, res: ModifyResult) -> 
         if request.silent:
             return [ConfirmOrder()]
         return [Say(reply=_order_changed_reply(session, request, res)), ConfirmOrder()]
-    if session.state == State.COD_PENDING:
+    if session.state == State.COD_PENDING and not (order and order.confirmed):
         session.open_question = KeepCodOrder() if cod_q == "keep" else ConfirmCodOrder()
     else:
-        session.open_question = None
+        # A confirmed order the customer changes is one they keep: nothing is left to ask.
+        _cod_done(session)
     return _with_open_order_question(session, [Say(reply=_order_changed_reply(session, request, res))])
 
 

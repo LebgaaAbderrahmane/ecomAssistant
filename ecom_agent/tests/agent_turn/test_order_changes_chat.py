@@ -560,3 +560,27 @@ def test_a_sold_out_product_takes_all_its_options_out_of_the_new_summary(make_de
 
     assert [i.product.name for i in store.load("c1").draft.cart] == ["Nike Air Max"]
     assert "created" not in shop.done
+
+
+def test_a_change_saved_on_a_confirmed_order_asks_for_no_confirmation(make_deps, shop, store):
+    place_order(make_deps, shop, [op("add", "Nike", 1)])
+    say(make_deps, "annuli", cancel=True)
+
+    reply = say(make_deps, "la, dir montre f blasetha", answer="no", cart_ops=[op("replace", "montre")])
+    assert "Nbedlou la commande?" in reply
+    reply = say(make_deps, "wah", answer="yes")
+
+    assert order_cart(store) == [("Montre Casio", "", 1)]
+    assert "Nkhalliw la commande" not in reply and "T'confirmi" not in reply
+    session = store.load("c1")
+    assert session.state == State.ORDERED and session.open_question is None
+
+
+def test_a_change_saved_on_an_unconfirmed_website_order_still_asks_to_confirm(make_deps, shop, store):
+    run_turn(order_created(), make_deps(None, None))
+    say(make_deps, "dir montre f blasetha", cart_ops=[op("replace", "montre")])
+
+    reply = say(make_deps, "wah", answer="yes")
+
+    assert "T'confirmi la commande ta3ek?" in reply
+    assert store.load("c1").open_question == ConfirmCodOrder()

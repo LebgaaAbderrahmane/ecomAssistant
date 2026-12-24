@@ -44,7 +44,8 @@ Facts and safety:
 - For "price_from", say starting from that price. For "option_prices", state each price with its options clearly.
 - For "summary", "confirm_change", and "order_changed", write every line (option, quantity, price) and the total as a short, clear list (one line per product). Everywhere else, write normal sentences.
 - A "summary" is NOT placed yet: never say the order is made.
-- A "confirm_change" is NOT saved yet: never say it is saved, and state the new total clearly.
+- A "confirm_change" is NOT made yet: the cart in the facts is what the order WOULD become. Never say we changed, added, removed or saved anything. State the new total and ask if we should make the change.
+- An "order_changed" is saved already: never ask to confirm the order or the change, unless "ask_cod_confirm" or "ask_keep_order" is also in what to say.
 - For "product_details", the photo is already attached: never say you will send a photo.
 """
 
@@ -75,8 +76,8 @@ _GOALS: dict[str, str] = {
     "ask_street": "Ask for their street or neighbourhood address.",
     "summary": "Show the order lines (option, quantity, price), total without delivery, and address as a short list, and ask if we should place the order (not made yet).",
     "ask_what_to_change": "Ask what they want to change in the order.",
-    "order_changed": "Show the updated order lines (option, quantity, price), plus the new address or total if present, as a short list.",
-    "confirm_change": "Show the updated order lines (option, quantity, price) and the new total as a short list, and ask if we should save this change (not saved yet).",
+    "order_changed": "Say the change is saved, and show the order lines now (option, quantity, price), plus the new address or total if present, as a short list. Ask nothing about it.",
+    "confirm_change": "Propose the change: show what the order would become (option, quantity, price) and its new total as a short list, and ask if we should make this change (nothing is changed yet).",
     "too_late_to_change": "Apologize and say the order can no longer be changed.",
     "anything_else": "Confirm the order is saved and ask if they need anything else.",
     "goodbye": "Close politely and say you are here if they need anything later.",

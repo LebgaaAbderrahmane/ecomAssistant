@@ -9,6 +9,7 @@ from turn.ai.phrase import check_reply, phrase
 from turn.ai.prompts.phrase import PHRASE, _GOALS, phrase_prompt
 from turn.ai.prompts.templates import template_text
 from turn.core.reply import (
+    AskCodConfirm,
     AskOption,
     AskWilaya,
     CartChanged,
@@ -27,6 +28,7 @@ from turn.core.reply import (
 )
 from turn.core.session import CartItem, DeliveryAddress, Option, Product
 from turn.core.shop_settings import ShopSettings
+from turn.core.understood import Language
 
 NIKE = Product(id="p1", name="Nike Air Max", price=12000, currency="DZD", stock_status="in_stock")
 PUMA = Product(id="p4", name="Baskets Puma", price=9500, currency="DZD", stock_status="in_stock")
@@ -263,3 +265,39 @@ def test_a_size_beside_a_price_is_not_one_big_number():
     puma = Product(id="p4", name="Puma", price=Decimal(9500), currency="DZD", stock_status="IN_STOCK")
 
     assert check_reply("Puma 42 9500 DA, nakhdemha?", [ProductList(query="puma", products=[puma])]) is None
+
+
+CHANGE = ConfirmChange(cart=[CartItem(product=NIKE, quantity=1)], old_total=Decimal("5100"), new_total=Decimal("12600"))
+SAVED = OrderChanged(cart=[CartItem(product=NIKE, quantity=1)], total_amount=Decimal("12600"))
+
+
+@pytest.mark.parametrize("text", [
+    "Sayi, bedelna la commande ta3ek: Nike Air Max, total 12600 DA. Mlih?",
+    "C'est fait, votre commande est modifiée : total 12600 DA. Ça vous va ?",
+    "J'ai ajouté la Nike Air Max, total 12600 DA. Autre chose ?",
+    "تم تعديل طلبك، المجموع 12600 دج. هل هذا مناسب؟",
+    "Nike Air Max, total 12600 DA.",
+])
+def test_a_proposed_change_is_never_said_as_done(text):
+    assert check_reply(text, [CHANGE])
+
+
+@pytest.mark.parametrize("text", [
+    "Nike Air Max, total ywalli 12600 DA f blaset 5100 DA. Nbedlou?",
+    "Avec la Nike Air Max, le total passe à 12600 DA. On valide ce changement ?",
+    "المجموع الجديد 12600 دج. هل نعتمد هذا التعديل؟",
+])
+def test_a_proposed_change_that_asks_is_right(text):
+    assert check_reply(text, [CHANGE]) is None
+
+
+def test_a_saved_change_asks_nothing():
+    assert check_reply("Votre commande : Nike Air Max, 12600 DA. Vous confirmez ?", [SAVED])
+    assert check_reply("Votre commande est à jour : Nike Air Max, 12600 DA.", [SAVED]) is None
+    assert check_reply("Votre commande : Nike Air Max, 12600 DA. Vous confirmez ?", [SAVED, AskCodConfirm()]) is None
+
+
+def test_a_template_passes_its_own_check():
+    for language in get_args(Language):
+        assert check_reply(template_text([CHANGE], language), [CHANGE]) is None, language
+        assert check_reply(template_text([SAVED], language), [SAVED]) is None, language

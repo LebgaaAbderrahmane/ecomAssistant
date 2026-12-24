@@ -15,9 +15,11 @@ from turn.core.reply import (
     CartFull,
     ConfirmChange,
     DeliveryCost,
+    DeliveryUnknown,
     OneMoment,
     OnlyKept,
     OrderChanged,
+    OrderConfirmed,
     OrderStatusInfo,
     PriceChanged,
     ProductDetails,
@@ -41,6 +43,14 @@ _CURRENCY_NUM_RE = re.compile(
     re.IGNORECASE,
 )
 _TWO_WORDS_RE = re.compile(r"\b(?:zouj|zoj|deux|زوج|اثنان|اثنين|اثنتين)\b", re.IGNORECASE)
+# Read on _norm_text: no accents, no punctuation.
+_SAID_DONE_RE = re.compile(
+    r"\b(?:sayi|c est fait|a ete (?:modifie|ajoute|change|mise? a jour)\w*|est (?:modifie|changee?|mise a jour)\w*"
+    r"|(?:j ai|nous avons|on a) (?:modifie|ajoute|change|mis a jour)|bed+el(?:na|t)\w*|badalna\w*|z[ea]dna\w*|zedt\w*"
+    r"|تم (?:تعديل|تغيير|اضافة|تحديث|حفظ)|صايي|بدلنا\w*|زدنا\w*|زدت\w*)\b",
+)
+# Nothing in these replies needs an answer.
+_NO_QUESTION = (OrderChanged, OrderConfirmed, DeliveryCost, DeliveryUnknown, OrderStatusInfo)
 _NON_WORD_RE = re.compile(r"[^\w\s]+", re.UNICODE)
 
 
@@ -204,6 +214,12 @@ def check_reply(text: str, replies: list[Reply], shop_messages: Sequence[str] = 
     norm = _norm_text(text)
     if norm and any(norm == _norm_text(prev) for prev in shop_messages[-4:] if prev.strip()):
         return "it matches one of the shop's recent messages word for word; rephrase it differently"
+
+    asks = "?" in text or "؟" in text
+    if any(isinstance(r, ConfirmChange) for r in replies) and (not asks or _SAID_DONE_RE.search(norm)):
+        return "the change is NOT made yet: only propose it, and end by asking if we should make it"
+    if asks and any(isinstance(r, OrderChanged) for r in replies) and all(isinstance(r, _NO_QUESTION) for r in replies):
+        return "the change is saved already: ask nothing, and do not ask to confirm"
 
     found = _extract_numbers(text)
     required_prices, allowed_prices, required_qtys = _required_and_allowed(replies)
