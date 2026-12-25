@@ -1,5 +1,6 @@
 """The eval tools themselves: the fake shop follows back's order rules, and the checks catch false writes."""
 import json
+import logging
 from pathlib import Path
 
 from pydantic_evals import Dataset
@@ -8,6 +9,7 @@ from pydantic_evals.evaluators import EvaluatorContext
 from turn_evals.chat import Chat, ChatResult, Expected, Turn
 from turn_evals.checks import NoRepeatedReplies, OrderResults, TurnChecks
 from turn_evals.fake_shop import FakeShop
+from turn_evals.run import MAX_DAILY_LIMIT_ERRORS, DailyLimitStop
 
 NO_PENDING_ORDER, ALREADY_CANCELLED, OUT_OF_STOCK, NOT_FOUND = 6, 5, 4, 2
 
@@ -153,3 +155,25 @@ def test_edge_eval_cases_load_including_non_dzd_delivery_case():
 
     case = next(c for c in dataset.cases if c.name == "non_dzd_shop_delivery_price_consistent")
     assert case.inputs.shop.currency == "EUR"
+
+
+def stops_after(error: str, times: int) -> list[str]:
+    stops: list[str] = []
+    log = logging.Logger("evals")
+    log.addHandler(DailyLimitStop(stops.append))
+    for _ in range(times):
+        try:
+            raise RuntimeError(error)
+        except RuntimeError:
+            log.warning("LLM 1 failed", exc_info=True)
+    return stops
+
+
+def test_a_used_up_daily_limit_stops_the_run_once():
+    for error in ("429 Generate content requests per day limit exceeded", "429 Limit reached on tokens per day (TPD)"):
+        assert stops_after(error, MAX_DAILY_LIMIT_ERRORS - 1) == []
+        assert len(stops_after(error, MAX_DAILY_LIMIT_ERRORS + 3)) == 1
+
+
+def test_a_limit_per_minute_does_not_stop_the_run():
+    assert stops_after("429 Generate content requests per minute limit exceeded", 20) == []
