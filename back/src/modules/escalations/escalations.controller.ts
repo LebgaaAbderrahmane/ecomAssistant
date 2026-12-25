@@ -17,7 +17,7 @@ export const listEscalations = async (req: AuthenticatedRequest, res: Response) 
     return res.status(200).json(result);
   } catch (err: any) {
     console.error("[Escalations] listEscalations error:", err.message || err);
-    return res.status(500).json({ message: err.message || "Internal server error" });
+    return res.status(err.status || 500).json({ message: err.message || "Internal server error" });
   }
 };
 

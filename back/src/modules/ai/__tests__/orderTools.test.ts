@@ -93,6 +93,7 @@ const fakeOrder = (row: Row | null, products: FakeProductRow[] = [makeProduct({ 
   const tx = {
     $queryRaw: async () => (orderRow ? [{ id: orderRow.id }] : []),
     order: orderMethods,
+    conversation: { update: async () => ({}) },
     product: productMethods,
     customer: { update: async () => ({}) },
     // Each test fakes the delivery cost on prisma after this call.
@@ -189,13 +190,14 @@ describe('cancelOrder', () => {
 // A write that finds no row, like Prisma when the filter no longer matches. The next read sees `after`.
 const raceWith = (before: Row, after: Row) => {
   const rows = [before, after];
-  fakeModel('order', {
+  const order = {
     findFirst: async () => ({ ...(rows.shift() ?? after), merchantId: 'm1', customerId: 'c1', items: defaultItems }),
     update: async () => {
       throw Object.assign(new Error('not found'), { code: 'P2025' });
     },
-  });
-  fakeModel('conversation', { update: async () => ({}) });
+  };
+  fakeModel('order', order);
+  fakeModel('$transaction', async (fn: (tx: unknown) => unknown) => fn({ order }));
 };
 
 describe('a status that changes between the read and the write', () => {
@@ -659,6 +661,14 @@ describe('searchProducts', () => {
     ]);
     assert.deepEqual(products[1].optionNames, []);
     assert.deepEqual(products[1].options, []);
+  });
+});
+
+describe('bad arguments', () => {
+  it('the error names the field', async () => {
+    const result = await executeTool('createOrder', { ...ids, items: [{ productId: 'p1', quantity: 'two' }], wilaya: 'Oran', commune: 'Oran', address: 'x' });
+    assert.equal(result.errorCode, 'INVALID_ARGUMENT');
+    assert.match(result.error ?? '', /^items\.0\.quantity: /);
   });
 });
 

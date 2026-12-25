@@ -1,5 +1,6 @@
 import prisma from "../../config/db.config";
 import { PaginatedResult } from "../../types/pagination.types";
+import { encodeCursor, decodeCursor } from "../../lib/cursor";
 import type { Product } from "@prisma/client";
 import eventBus from "../../events/eventBus";
 import { productFromShopify } from "../../connections/shopifyMapping";
@@ -11,14 +12,6 @@ interface GetProductsParams {
   search?: string;
   stockStatus?: string;
 }
-
-const encodeCursor = (createdAt: Date, id: string): string =>
-  Buffer.from(JSON.stringify({ createdAt: createdAt.toISOString(), id })).toString("base64url");
-
-const decodeCursor = (cursor: string): { createdAt: Date; id: string } => {
-  const decoded = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-  return { createdAt: new Date(decoded.createdAt), id: decoded.id };
-};
 
 function buildWhere(merchantId: string, search?: string, stockStatus?: string): any {
   const where: any = { merchantId, available: true };
@@ -84,7 +77,7 @@ export const getProducts = async (
       ? encodeCursor(products[products.length - 1].createdAt, products[products.length - 1].id)
       : null;
 
-  const prevCursor = decodedCursor
+  const prevCursor = decodedCursor && products.length > 0
     ? encodeCursor(products[0].createdAt, products[0].id)
     : null;
 

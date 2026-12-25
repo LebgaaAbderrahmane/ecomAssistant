@@ -1,3 +1,4 @@
+import type { OrderStatus } from '@prisma/client';
 import type { ReadToolName, ToolName } from './schemas/intents.schemas';
 
 // Canonical conversation states. Must match the ConversationState enum in
@@ -35,6 +36,15 @@ export const TOOL_STATE_TRANSITIONS: Partial<Record<ToolName, ConversationState>
   createOrder: 'WAITING_CONFIRMATION',
   confirmOrder: 'CONFIRMED',
   cancelOrder: 'CANCELLED',
+};
+
+// Order status -> state of its conversation, when the merchant changes the order in the dashboard.
+export const ORDER_CONVERSATION_STATE: Record<OrderStatus, ConversationState> = {
+  PENDING: 'WAITING_CONFIRMATION',
+  CONFIRMED: 'CONFIRMED',
+  SHIPPED: 'SHIPPING',
+  DELIVERED: 'FINISHED',
+  CANCELLED: 'CANCELLED',
 };
 
 // READ-tool transitions the transport applies after a successful run; the

@@ -145,6 +145,8 @@ In this order:
 
 Express 4 does not catch errors thrown inside `async` handlers. One such error stops the whole process. A handler with any code outside a `try/catch` must be wrapped in `asyncHandler` (`lib/asyncHandler.ts`).
 
+An error that nothing catches (`unhandledRejection`, `uncaughtException`) is logged, then `back` stops with exit code 1 (`lib/crashExit.ts`). It first gives the running queue jobs up to 5 seconds to end. Under `tsx watch` (today's `back/Dockerfile`), the container does not restart by itself: `tsx watch` stays alive and waits for a file change. A production image must run `back` without `watch`, so that `restart: unless-stopped` works.
+
 ### 4.4 Route map
 
 Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middleware.
@@ -167,7 +169,9 @@ Mounted in `back/src/routes/index.ts`. "Auth" means the `authenticate` middlewar
 | `/onboarding` | `modules/onboarding` | `GET /status` (store, WhatsApp, agent and catalog checklist state, `nextStep`, `complete`) | yes |
 
 Each module follows the same layout: `*.routes.ts` (paths and middleware), `*.controller.ts` (HTTP), `*.service.ts` (logic and Prisma).
-Lists use cursor pagination (`types/pagination.types.ts`).
+Lists use cursor pagination (`types/pagination.types.ts`). `/orders`, `/products`, `/customers` and `/escalations` share `lib/cursor.ts`: a broken `cursor` answers 400.
+
+`PATCH /orders/bulk-status` changes the orders and the `state` of their conversations in one transaction (`ORDER_CONVERSATION_STATE` in `conversationState.ts`). When the order was still `PENDING`, it also stops the planned Follow-ups, which would ask the customer to confirm. `currentOrderId` stays when an order ends: the agent, the Inbox and `bulk-hold` find the order through it, so a customer can still ask about a shipped or delivered order. The status rules (section 4.9) stop a late confirm, cancel or change.
 
 `GET /orders/:id` returns one order scoped to the merchant (404 when absent) in the same shape as `/orders` rows. Both use `orders/serializeOrder.ts` (`customer` `{id,name,phone}`, `conversation` `{takenOverByHuman}` or null, `items` ordered by `position`, all order fields plus `customerName`/`customerPhone`, with no derived `productName` or `quantity` on the order). Inbox order context (`inbox/inbox.helpers.ts::serializeContextOrder`) also exposes `items` without top-level `productName` or `quantity`.
 
@@ -286,7 +290,7 @@ flowchart TD
 ```
 
 Key files:
-- `back/src/grpc/tool.server.ts`: the gRPC server, auth, identity checks, takeover gate, logging.
+- `back/src/grpc/tool.server.ts`: the gRPC server, auth, identity checks, takeover gate, logging. A failed tool logs its `errorCode` and a short `reason`. Put every value of a tool error in double quotes: `logReason` hides quoted text, so no customer data is logged.
 - `back/src/grpc/toolResponse.ts`: turns a tool result into the wire response.
 - `back/src/modules/ai/tools/errorCodes.ts`: the `error_code` every failed tool returns.
 - `back/src/modules/ai/tools/registry.ts`: the 11 handlers. Each one is a function of explicit arguments.
@@ -307,8 +311,9 @@ Rules the layer enforces:
 - Order tools filter by `id`, `merchantId` and `customerId`. A customer cannot touch another customer's order.
 - Read tools change the conversation state after they succeed (search moves it to `PRODUCT_DISCOVERY`, select moves it to `PRODUCT_SELECTED`). Write tools change state inside the handler.
 - While a human owns the conversation, read tools are refused and write tools still run.
-- `escalateConversation` sets `takenOverByHuman` and `escalatedAt`, and creates a notification. Calling it twice does nothing the second time.
+- `escalateConversation` sets `takenOverByHuman` and `escalatedAt`, and creates a notification, in one transaction: when one fails, both are undone and a retry works. Calling it twice does nothing the second time.
 - Delivery cost is found by wilaya code. The wilaya can be a number ("16") or a name, matched without accents or signs. It is in DZD, so it is not added to a price in another currency. If no row matches, `calculateShipping` returns "not found". `createOrder` and `ingestOrder` instead use a cost of 0 and log a warning. `createOrder` takes `items: [{productId, variantId?, quantity, unitPrice?}]`. `unitPrice` is what the customer was told: when a line's price today differs, no order is made (`optionError: price_changed`). It validates each product/variant and stock through `connections/productOptions.ts` (`resolveOrderVariant`: a product with options refuses a missing, unknown or foreign `variantId` with `INVALID_ARGUMENT` and a sold-out option with `OUT_OF_STOCK`, naming the product and option; unit price and `optionLabel` come from the variant), builds `platformOrderId` as `AGENT-<idempotency key>` when the agent sends a key (otherwise `FAKE-<time>`), takes the next `orderNumber` of the shop, and writes the order, its `OrderItem` lines, the customer and the conversation in one transaction. A repeated call returns the first order.
+- `confirmOrder` and `cancelOrder` write the order and the conversation state in one transaction.
 - Order status rules (`orderRules.ts`, one place). `confirmOrder` moves only `PENDING` to `CONFIRMED`. On a `CONFIRMED` order it succeeds and writes nothing (a repeated yes). On a `CANCELLED` order it answers `ORDER_ALREADY_CANCELLED`, and on a `SHIPPED` or `DELIVERED` one `NO_PENDING_ORDER`. `cancelOrder` cancels a `PENDING` or `CONFIRMED` order with no tracking number; a `CANCELLED` order answers `ORDER_ALREADY_CANCELLED`, any other answers `NO_PENDING_ORDER`. `modifyOrder` updates `items` (full list of wanted lines), `wilaya`, `commune`, or `address` of a `PENDING` or `CONFIRMED` order with no tracking number inside one transaction that locks the order row (`SELECT ... FOR UPDATE`). An empty `items` list is refused (`INVALID_ARGUMENT`). A wanted line matching a saved line `(productId, variantId)` (the one with the same `unitPrice` first, when two saved lines differ only in price) keeps its saved `unitPrice`, name and option even if the product is gone or sold out; raising its quantity checks `FOR_SALE` and stock. Website lines with a null `variantId` or a product not in the catalog can stay, go down or be removed. A new product or option uses today's price, checks `FOR_SALE`, same currency, option and stock, and refuses `price_changed` when `unitPrice` differs. When the order already matches the requested items and address, `modifyOrder` succeeds idempotently without writing; otherwise, if `expected` (the lines with product, variant, quantity and unit price, the address and the delivery cost the agent saw) differs from the row, it answers `ORDER_CHANGED`. Other columns, like the "No answer" mark, do not count. The commune is resolved before the transaction. Total is recomputed with `recalculateOrderTotal` (`max(newDelivery, oldTotal + (newLinesSum - oldLinesSum) + (newDelivery - oldDelivery))`, rounded to 2 decimals) so Shopify discounts and untouched line prices stay intact and the total never drops below delivery cost. A `CONFIRMED` order with a `trackingNumber` has a parcel, so it can no longer be cancelled or changed.
 - `createOrder` does not queue the COD confirmation job. The agent already asked the customer in the chat, and confirms the order right after the yes. Only orders made outside the chat (`ingestOrder`) queue the job.
 
