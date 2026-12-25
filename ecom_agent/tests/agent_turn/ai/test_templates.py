@@ -214,6 +214,13 @@ def test_product_list_shows_price_from_and_option_prices():
 
 
 @pytest.mark.parametrize("language", get_args(Language))
+def test_anything_else_template_does_not_say_order_is_saved(language):
+    text = template_reply(AnythingElse(), language).casefold()
+    for forbidden in ("msejla", "enregistr", "confirm", "مسجلة", "تم تسجيل"):
+        assert forbidden not in text, f"{forbidden!r} found in {language}: {text}"
+
+
+@pytest.mark.parametrize("language", get_args(Language))
 def test_mixed_currency_summary_shows_items_and_delivery_separately(language):
     eur_nike = Product(id="p1", name="Nike Air Max", price=50, currency="EUR", stock_status="in_stock")
     summary = Summary(

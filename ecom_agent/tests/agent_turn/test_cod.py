@@ -78,7 +78,7 @@ def test_cancel_then_no_on_confirmed_website_order_keeps_it_without_asking_to_co
     run_turn(customer_says("wah"), make_deps(understands(answer="yes"), phrases("...")))
     shop.calls.clear()
     run_turn(customer_says("annuli"), make_deps(understands(cancel=True), phrases("...")))
-    llm2 = phrases("La commande ta3ek msejla. Thab haja okhra?")
+    llm2 = phrases("Thab haja okhra?")
 
     run_turn(customer_says("la la khaliha"), make_deps(understands(answer="no"), llm2))
 
