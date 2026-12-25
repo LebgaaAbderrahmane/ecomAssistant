@@ -9,6 +9,7 @@ import grpc
 import psycopg
 
 import config
+import db
 from db import get_message
 from grpc_gen.agent.v1 import agent_pb2, agent_pb2_grpc
 from turn.ai.models import default_models
@@ -100,8 +101,10 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
         self.deps = deps
 
     # No auth on Health, so the Docker healthcheck works without the key.
+    # Only what the agent itself needs: the LLM keys are checked at start, and back being down is not our fault.
     def Health(self, request, context):
-        return agent_pb2.HealthResponse(status=agent_pb2.HealthResponse.STATUS_SERVING)
+        status = agent_pb2.HealthResponse.STATUS_SERVING if db.ping() else agent_pb2.HealthResponse.STATUS_NOT_SERVING
+        return agent_pb2.HealthResponse(status=status)
 
     def ProcessMessage(self, request, context):
         if not _authorized(context.invocation_metadata()):
