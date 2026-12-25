@@ -1,6 +1,7 @@
 import hmac
 import logging
 import os
+import signal
 from concurrent import futures
 from datetime import datetime
 from typing import get_args
@@ -12,6 +13,7 @@ import config
 import db
 from db import get_message
 from grpc_gen.agent.v1 import agent_pb2, agent_pb2_grpc
+from turn.ai.budget import TURN_SECONDS
 from turn.ai.models import default_models
 from turn.ai.prompts.templates import media_not_read
 from turn.core.shop_settings import LanguageSetting, ShopSettings, Tone, reply_language
@@ -229,6 +231,11 @@ def _lock_timeout() -> float:
     return float(os.environ.get("TURN_LOCK_TIMEOUT_SECONDS", "10"))
 
 
+def _shutdown_grace() -> float:
+    # A running Turn may first wait for the lock. stop_grace_period in docker-compose.yml must be longer.
+    return _lock_timeout() + TURN_SECONDS + 2
+
+
 def _build_agent_service() -> AgentService:
     os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
     config.check_internal_key()
@@ -249,8 +256,11 @@ def serve(addr: str = AGENT_GRPC_ADDR) -> None:
     if server.add_insecure_port(addr) == 0:
         raise RuntimeError(f"could not bind gRPC addr {addr}")
     log.info("AgentService listening on %s", addr)
+    # As PID 1 in Docker, a process with no handler ignores SIGTERM. stop() refuses new calls at once.
+    signal.signal(signal.SIGTERM, lambda *_: server.stop(_shutdown_grace()))
     server.start()
     server.wait_for_termination()
+    log.info("AgentService stopped")
 
 
 if __name__ == "__main__":

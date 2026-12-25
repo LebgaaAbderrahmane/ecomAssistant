@@ -1,12 +1,18 @@
-"""The reused Postgres connection and Health (#79)."""
+"""Shutdown, the reused Postgres connection and Health (#79)."""
 import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
 
+import grpc
 import psycopg
 import pytest
 
 import db
 import server
-from grpc_gen.agent.v1 import agent_pb2
+from grpc_gen.agent.v1 import agent_pb2, agent_pb2_grpc
 
 SERVING = agent_pb2.HealthResponse.STATUS_SERVING
 NOT_SERVING = agent_pb2.HealthResponse.STATUS_NOT_SERVING
@@ -100,3 +106,48 @@ def test_ping_is_false_without_a_reachable_database(monkeypatch, url):
     monkeypatch.setenv("DATABASE_URL", url)
 
     assert db.ping() is False
+
+
+# A real process: a signal handler only works in the main thread.
+_SLOW_AGENT = """
+import sys, time
+import server
+from grpc_gen.agent.v1 import agent_pb2
+
+class Slow(server.AgentService):
+    def ProcessMessage(self, request, context):
+        print("started", flush=True)
+        time.sleep(2)
+        return agent_pb2.ProcessMessageResponse(text="done")
+
+server._build_agent_service = lambda: Slow(None)
+server.serve(sys.argv[1])
+"""
+
+
+def test_sigterm_lets_the_running_turn_end_and_takes_no_new_call(tmp_path):
+    address = f"unix:{tmp_path}/agent.sock"
+    agent = subprocess.Popen(
+        [sys.executable, "-c", _SLOW_AGENT, address],
+        cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE, text=True,
+    )
+    try:
+        with grpc.insecure_channel(address) as channel:
+            grpc.channel_ready_future(channel).result(timeout=10)
+            stub = agent_pb2_grpc.AgentServiceStub(channel)
+            running = stub.ProcessMessage.future(agent_pb2.ProcessMessageRequest(), timeout=10)
+            assert agent.stdout.readline() == "started\n"
+            agent.send_signal(signal.SIGTERM)
+
+            with pytest.raises(grpc.RpcError) as refused:
+                # The signal takes a moment to arrive.
+                for _ in range(50):
+                    stub.Health(agent_pb2.HealthRequest(), timeout=1)
+                    time.sleep(0.02)
+
+            # CANCELLED: the call landed while the server was closing. back retries both.
+            assert refused.value.code() in (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.CANCELLED)
+            assert running.result().text == "done"
+        assert agent.wait(timeout=10) == 0
+    finally:
+        agent.kill()

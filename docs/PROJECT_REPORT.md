@@ -36,12 +36,11 @@ How the agent works: [architecture.md](architecture.md) section 6 and [ADR 0007]
 
 #### B. Reliability
 
-- No graceful shutdown: `server.py` calls `wait_for_termination()` with no SIGTERM handler. Docker kills a running Turn after 10 s.
 - The agent never checks `context.is_active()`, so a Turn keeps running after `back` cut the call. The retry then waits for the lock and gets the saved result, so no double order, but the work is wasted.
 - `back` waits 20 s for a customer message: 10 s for the turn lock, 8 s for the Turn and a margin.
-- No connection pool. A Turn opens at least 4 Postgres connections (lock, message read, session load and save).
+- No connection pool. Only the message read reuses a connection; a Turn still opens at least 3 (lock, session load and save).
 - Nothing deletes old `agent.turn_results` rows.
-- `Health` always says `SERVING`, even with no LLM key working or `back` down.
+- `Health` checks Postgres only: an LLM key that stopped working does not show.
 
 #### C. Contract
 
