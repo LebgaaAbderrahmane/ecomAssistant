@@ -36,6 +36,7 @@ from turn.core.reply import (
     ProductUnavailable,
     QuantityTooHigh,
     Reply,
+    StillThere,
     Summary,
     TooLateToChange,
 )
@@ -325,6 +326,13 @@ def test_a_proposed_change_is_never_said_as_done(text):
     "Avec la Nike Air Max, le total passe à 12600 DA. On valide ce changement ?",
     "المجموع الجديد 12600 دج. هل نعتمد هذا التعديل؟",
     "Le total est modifié à 12600 DA avec la Nike Air Max, on fait le changement ?",
+    "Rien n'a été modifié pour le moment, nouveau total 12600 DA. On valide ?",
+    "Ma bedelnach la commande mazal, total ywalli 12600 DA. Nbedlou?",
+    "ما بدلناش الكوموند مازال، المجموع يولي 12600 دج. نبدلو؟",
+    "Ida bedelna la commande, total ywalli 12600 DA. Nbedlou?",
+    "إذا عدلنا الطلب، المجموع الجديد 12600 دج. هل نعتمد هذا التعديل؟",
+    "لو أضفت Nike Air Max، المجموع يصبح 12600 دج. هل نعتمد التعديل؟",
+    "إيلا زدت Nike Air Max، المجموع يولي 12600 دج. نبدلو؟",
 ])
 def test_a_proposed_change_that_asks_is_right(text):
     assert check_reply(text, [CHANGE]) is None
@@ -335,12 +343,22 @@ def test_a_saved_change_asks_nothing():
     assert check_reply("Votre commande : Nike Air Max, 12600 DA. Merci de confirmer la commande.", [SAVED])
     assert check_reply("Votre commande : Nike Air Max, 12600 DA. Merci de valider la commande.", [SAVED])
     assert check_reply("Validez votre commande : Nike Air Max, 12600 DA.", [SAVED])
+    assert check_reply("Valide ta commande : Nike Air Max, 12600 DA.", [SAVED])
+    assert check_reply("Tu valides la commande : Nike Air Max, 12600 DA.", [SAVED])
     assert check_reply("تم تعديل طلبك: Nike Air Max، 12600 دج. يرجى أن تؤكد الطلب.", [SAVED])
-    assert check_reply("نؤكد الطلب: Nike Air Max، 12600 دج.", [SAVED])
-    assert check_reply("نأكد الطلب: Nike Air Max، 12600 دج.", [SAVED])
+    assert check_reply("هل نؤكد الطلب: Nike Air Max، 12600 دج.", [SAVED])
+    assert check_reply("تقدر تأكد الكوموند: Nike Air Max، 12600 دج.", [SAVED])
     assert check_reply("يرجى تثبيت الطلب: Nike Air Max، 12600 دج.", [SAVED])
+    assert check_reply("أكد لنا الطلب: Nike Air Max، 12600 دج.", [SAVED])
     assert check_reply("Votre commande est à jour : Nike Air Max, 12600 DA.", [SAVED]) is None
     assert check_reply("C'est validé : Nike Air Max, 12600 DA.", [SAVED]) is None
+    assert check_reply("J'ai validé votre commande : Nike Air Max, 12600 DA.", [SAVED]) is None
+    assert check_reply("Nous avons validé la commande : Nike Air Max, 12600 DA.", [SAVED]) is None
+    assert check_reply("Vos changements sont validés : Nike Air Max, 12600 DA.", [SAVED]) is None
+    assert check_reply("نؤكد لك تعديل طلبك: Nike Air Max، 12600 دج.", [SAVED]) is None
+    assert check_reply("تم تعديل طلبك مع تأكيد الطلب: Nike Air Max، 12600 دج.", [SAVED]) is None
+    assert check_reply("تأكيد التعديل: Nike Air Max، 12600 دج.", [SAVED]) is None
+    assert check_reply("الطلب تاعك تأكد: Nike Air Max، 12600 دج.", [SAVED]) is None
     assert check_reply("Votre commande : Nike Air Max, 12600 DA. Vous confirmez ?", [SAVED, AskCodConfirm()]) is None
     assert check_reply(
         "On a gardé 1 Nike Air Max, total 12600 DA. Vous confirmez ?",
@@ -362,6 +380,8 @@ def test_check_reply_rejects_more_than_one_question():
     assert check_reply("Nike Air Max : 12 000 DA. Vous la voulez ? Quelle taille ?", [ProductList(query="Nike", products=[NIKE])]) is not None
     assert check_reply("Dans quelle wilaya êtes-vous ??", [AskWilaya()]) is None
     assert check_reply("Dans quelle wilaya êtes-vous ?", [AskWilaya()]) is None
+    assert check_reply("Mazal m3ana? T'confirmi la commande?", [StillThere(), AskCodConfirm()]) is None
+    assert check_reply("Mazal m3ana? T'confirmi? Wela tbedel?", [StillThere(), AskCodConfirm()]) is not None
 
 
 @pytest.mark.parametrize(("replies", "bad_text", "good_text"), [
@@ -453,6 +473,8 @@ def test_ask_other_and_mixed_replies_still_allow_one_question():
         "La livraison vers Oran coûte 600 DA. Quelle est votre wilaya ?",
         [DeliveryCost(wilaya="Oran", cost=Decimal("600")), AskWilaya()],
     ) is None
+    details_with_q = ProductDetails(product=NIKE, description="Besoin de confort ? Semelle air.", has_photo=False)
+    assert check_reply("Nike Air Max : 12 000 DA. Besoin de confort ? Semelle air.", [details_with_q]) is None
 
 
 def test_phrase_prompt_forbids_unsolicited_questions_and_saved_on_anything_else():
@@ -464,6 +486,9 @@ def test_phrase_prompt_forbids_unsolicited_questions_and_saved_on_anything_else(
 
 @pytest.mark.parametrize("text", [
     "Votre commande est enregistrée. Autre chose ?",
+    "Votre commande est déjà enregistrée. Autre chose ?",
+    "Votre commande a déjà été confirmée. Autre chose ?",
+    "C'est déjà enregistré. Autre chose ?",
     "Votre commande a bien été confirmée. Avez-vous besoin d'autre chose ?",
     "Votre commande est bien prise en compte. Autre chose ?",
     "C'est bien enregistré. Autre chose ?",
@@ -514,8 +539,13 @@ def test_phrase_retries_on_extra_question_and_saved_claim():
 
 
 def test_a_template_passes_its_own_check():
+    price_changed = PriceChanged(lines=[PriceChange(product_name="Nike Air Max", price=Decimal("12000"), currency="DZD")])
+    cart_full = CartFull(product_name="Montre", max_items=10)
     for language in get_args(Language):
         assert check_reply(template_text([CHANGE], language), [CHANGE]) is None, language
         assert check_reply(template_text([SAVED], language), [SAVED]) is None, language
         assert check_reply(template_text([SAVED, OrderConfirmed(product_name="Nike Air Max")], language), [SAVED, OrderConfirmed(product_name="Nike Air Max")], language=language) is None, language
         assert check_reply(template_text([AnythingElse()], language), [AnythingElse()], language=language) is None, language
+        assert check_reply(template_text([StillThere(), AskCodConfirm()], language), [StillThere(), AskCodConfirm()], language=language) is None, language
+        assert check_reply(template_text([cart_full, CHANGE], language), [cart_full, CHANGE], language=language) is None, language
+        assert check_reply(template_text([price_changed, CHANGE], language), [price_changed, CHANGE], language=language) is None, language

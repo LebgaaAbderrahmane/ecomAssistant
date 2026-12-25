@@ -34,6 +34,7 @@ from turn.core.reply import (
     ProductUnavailable,
     QuantityTooHigh,
     Reply,
+    StillThere,
     Summary,
     TooLateToChange,
 )
@@ -57,29 +58,37 @@ _QUESTION_RE = re.compile(r"[?؟]+")
 _SAID_DONE_RE = re.compile(
     r"\b(?:sayi"
     r"|c est (?:bien )?(?:fait|modifiee?|changee?|ajoutee?|enregistree?|notee?|retiree?|enlevee?|supprimee?|remplacee?|mise? a jour)"
-    r"|a (?:bien )?ete (?:bien )?(?:modifie|ajoute|change|mise? a jour|retire|enleve|supprime|remplace|enregistre)\w*"
+    r"|(?<!\bn )a (?:bien )?ete (?:bien )?(?:modifie|ajoute|change|mise? a jour|retire|enleve|supprime|remplace|enregistre)\w*"
     r"|commande est (?:bien )?(?:modifie|changee?|mise a jour|enregistree?)\w*"
-    r"|(?:j ai|nous avons|on a) (?:bien )?(?:modifie|ajoute|change|mis a jour|retire|enleve|supprime|remplace|mis|enregistre)"
-    r"|est (?:bien )?enregistree?|bien prise? en compte"
-    r"|b[ae]d+[ae]l(?:na|t)\w*|z[ea]dna\w*|z[ea]dt\w*|na[7h]i(?:na|t)\w*|s[ea]j+el(?:na|t)\w*"
-    r"|tbedl(?:et|at)\w*|tzad(?:et|at)\w*|tna[7h](?:at|et)\w*"
-    r"|(?:تم|تمت) (?:تعديل|تغيير|اضافة|تحديث|حفظ|حذف|ازالة|استبدال|تسجيل)\w*|صايي"
-    r"|(?:قمت|قمنا) ب(?:تعديل|تغيير|اضافة|تحديث|حفظ|حذف|ازالة|استبدال|تسجيل)\w*"
-    r"|عدلنا\w*|عدلت\w*|غيرنا\w*|غيرت\w*|اضفنا\w*|اضفت\w*|بدلنا\w*|بدلت\w*|زدنا\w*|زدت\w*"
-    r"|نحينا\w*|نحيت\w*|حذفنا\w*|حذفت\w*|سجلنا\w*|سجلت\w*|حفظنا\w*|حفظت\w*|استبدلنا\w*|استبدلت\w*"
-    r"|تبدلت\w*|تعدلت\w*|تغيرت\w*|تزادت\w*|تنحات\w*)\b",
+    r"|(?<!\bsi )(?:j ai|nous avons|on a) (?:bien )?(?:modifie|ajoute|change|mis a jour|retire|enleve|supprime|remplace|mis|enregistre)"
+    r"|(?<!\bn )est (?:bien )?enregistree?|bien prise? en compte"
+    r"|(?<!\bma )(?<!\bida )(?<!\bila )(?:b[ae]d+[ae]l(?:na|t)|z[ea]dna|z[ea]dt|na[7h]i(?:na|t)|s[ea]j+el(?:na|t))(?!\w*ch\b)\w*"
+    r"|(?<!\bma )(?<!\bida )(?<!\bila )(?:(?:la )?commande|quantite) tbedl(?:et|at)\w*"
+    r"|(?<!\bma )(?<!\bida )(?<!\bila )tbedl(?:et|at) (?:la )?(?:commande|quantite)"
+    r"|(?<!\bma )(?<!\bida )(?<!\bila )(?:tzad(?:et|at)|tna[7h](?:at|et))(?!\w*ch\b)\w*"
+    r"|(?<!\bما )(?<!\bلم )(?<!\bاذا )(?<!\bلو )(?<!\bايلا )(?:تم|تمت) (?:تعديل|تغيير|اضافة|تحديث|حفظ|حذف|ازالة|استبدال|تسجيل)\w*|صايي"
+    r"|(?<!\bما )(?<!\bلم )(?<!\bاذا )(?<!\bلو )(?<!\bايلا )(?:قمت|قمنا) ب(?:تعديل|تغيير|اضافة|تحديث|حفظ|حذف|ازالة|استبدال|تسجيل)\w*"
+    r"|(?<!\bما )(?<!\bلم )(?<!\bاذا )(?<!\bلو )(?<!\bايلا )(?:عدلنا|عدلت|غيرنا|غيرت|اضفنا|اضفت|بدلنا|بدلت|زدنا|زدت"
+    r"|نحينا|نحيت|حذفنا|حذفت|سجلنا|سجلت|حفظنا|حفظت|استبدلنا|استبدلت)(?!\w*ش\b)\w*"
+    r"|(?<!\bما )(?<!\bاذا )(?<!\bلو )(?<!\bايلا )(?:تبدلت|تعدلت|تغيرت) (?:الطلب\w*|طلب\w*|الكوموند|كوموند|الكمية|كمية)"
+    r"|(?<!\bما )(?<!\bاذا )(?<!\bلو )(?<!\bايلا )(?:الطلب\w*|طلب\w*|الكوموند|كوموند|الكمية|كمية) (?:تبدلت|تعدلت|تغيرت)"
+    r"|(?<!\bما )(?<!\bاذا )(?<!\bلو )(?<!\bايلا )(?:تزادت|تنحات)(?!\w*ش\b)\w*)\b",
 )
 _ASKS_CONFIRM_RE = re.compile(
-    r"\b(?:confirme[rz]|t?confirmi|valide[rz]|valides|valide (?:la|votre|ta) commande"
-    r"|اكد|تاكد|(?<!تم )تاكيد|توكد|نوكد|ناكد|(?<!تم )تثبيت)\b",
+    r"\b(?:confirme[rz]|t?confirmi|valide[rz]|tu valides"
+    r"|(?<!\bai )(?<!\bavons )(?<!\ba )(?<!\best )(?<!\bete )(?<!\bbien )valide (?:la|votre|ta) commande"
+    r"|(?:يرجى|المرجو|يجب|هل|يمكنك|تقدر|لازم|من فضلك) (?:\w+ ){0,2}(?:تاكيد|توكد|نوكد|تاكد|ناكد|تثبيت|اكد)"
+    r"|(?:تاكيد|تثبيت) (?:الطلب|طلبك|الكوموند) من فضلك"
+    r"|ان (?:توكد|تاكد|تثبت)"
+    r"|اكد (?:لنا|لي|الطلب|طلبك|الكوموند))\b",
 )
 _SAID_SAVED_RE = re.compile(
-    r"\b(?:commande (?:a (?:bien )?ete |est )?(?:bien )?"
+    r"\b(?:commande (?:a (?:bien |deja )?ete |est )?(?:bien |deja )?"
     r"(?:enregistree?|confirmee?|validee?|creee?|passee?|sauvegardee?|prise en compte)"
-    r"|(?:j ai|nous avons|on a) (?:bien )?(?:enregistre|confirme|valide|cree|passe|sauvegarde)"
+    r"|(?:j ai|nous avons|on a) (?:bien |deja )?(?:enregistre|confirme|valide|cree|passe|sauvegarde)"
     r" (?:votre |la |ta |une )?commande"
-    r"|c est (?:bien )?(?:enregistre|confirme|valide|sauvegarde)"
-    r"|est (?:bien )?(?:enregistree?|sauvegardee?)"
+    r"|c est (?:bien |deja )?(?:enregistre|confirme|valide|sauvegarde)"
+    r"|est (?:bien |deja )?(?:enregistree?|sauvegardee?|confirmee?)"
     r"|bien (?:enregistree?|confirmee?|validee?|sauvegardee?|prise? en compte)"
     r"|commande (?:ta3ek |ta3kom )?(?:rah[ai]? )?"
     r"(?:msejl\w*|msajl\w*|confirmee?|validee?|tconfirmat|enregistree?)"
@@ -115,6 +124,8 @@ _NON_WORD_RE = re.compile(r"[^\w\s]+", re.UNICODE)
 def _is_no_question(reply: Reply) -> bool:
     if isinstance(reply, NoMatch | ProductUnavailable):
         return not reply.ask_other
+    if isinstance(reply, ProductDetails):
+        return not _QUESTION_RE.search(reply.description)
     return isinstance(reply, _NO_QUESTION)
 
 
@@ -295,7 +306,8 @@ def check_reply(
             return "the change is saved already: ask nothing, and do not ask to confirm"
         if asks:
             return "answer only what is in What to say; do not ask a question"
-    if question_count > 1:
+    max_questions = 2 if any(isinstance(r, StillThere) for r in replies) else 1
+    if question_count > max_questions:
         return "ask at most one question in a message"
     if any(isinstance(r, ConfirmChange) for r in replies) and (not asks or _SAID_DONE_RE.search(norm)):
         return "the change is NOT made yet: only propose it, and end by asking if we should make it"
