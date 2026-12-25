@@ -49,6 +49,10 @@ class ProductDetails(BaseModel):
 class NoMatch(BaseModel):
     kind: Literal["no_match"] = "no_match"
     query: str
+    # Close products in stock, to offer instead.
+    similar: list[Product] = []
+    # Product id -> lowest in-stock price, like in ProductList.
+    price_from: dict[str, Decimal] = {}
     # False when another question follows in the same Turn.
     ask_other: bool = True
 

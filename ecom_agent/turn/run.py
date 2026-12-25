@@ -24,7 +24,7 @@ from turn.core.quick_check import quick_understood
 from turn.core.reply import (
     QUESTIONS, AskCancelOrder, AskCodConfirm, AskOption, CartFull, ConfirmChange, NoMatch, OptionNotFound, OptionSoldOut, ProductDetails, ProductUnavailable, Reply, Summary,
 )
-from turn.core.session import CancelCodOrder, Session, UnreadMessage
+from turn.core.session import CancelCodOrder, Product, Session, UnreadMessage
 from turn.core.shop_settings import ShopSettings, reply_language
 from turn.core.transition import (
     READ_EFFECTS, CancelOrder, CancelResult, CommuneRejected, ConfirmOrder, ConfirmResult, CreateOrder, Escalate, EscalationReason,
@@ -128,7 +128,9 @@ def _run_one(turn: TurnInput, deps: TurnDeps) -> TurnResult:
             logger.warning("LLM 1 failed for conversation=%s", turn.conversation_id, exc_info=True)
             return _fail(turn, before, None, deps, budget)
         try:
-            session, replies, escalation = _run_effects(before, first, deps, budget, uuid.uuid4().hex)
+            session, replies, escalation = _run_effects(
+                before, first, deps, budget, uuid.uuid4().hex, _photo_text(turn, before),
+            )
         except (ToolFailed, TooManySteps, BudgetSpent) as exc:
             logger.warning("tool step failed for conversation=%s", turn.conversation_id, exc_info=True)
             if turn.trigger != Trigger.CUSTOMER_MESSAGE:
@@ -246,6 +248,12 @@ def _unread(turn: TurnInput, session: Session) -> list[UnreadMessage]:
     return [*session.unread, UnreadMessage(id=turn.message_id, text=turn.text, sent_at=turn.sent_at)]
 
 
+def _photo_text(turn: TurnInput, session: Session) -> str:
+    """What the photos of the unread messages show. back writes it last in a message: "[Photo: ...]"."""
+    seen = (m.text.partition(PHOTO_MARK)[2].strip().removesuffix("]") for m in _unread(turn, session))
+    return "; ".join(text for text in seen if text)
+
+
 def _close(turn: TurnInput, session: Session, deps: TurnDeps) -> None:
     """Saves the Session of a Turn that ends well, and marks the older messages it read as handled."""
     # On a handback the merchant answered them. Another event answers nobody.
@@ -263,7 +271,7 @@ def _escalated(reason: EscalationReason, language: Language) -> TurnResult:
 
 
 def _run_effects(
-    session: Session, first: Event, deps: TurnDeps, budget: TurnBudget, new_draft_id: str,
+    session: Session, first: Event, deps: TurnDeps, budget: TurnBudget, new_draft_id: str, photo: str = "",
 ) -> tuple[Session, list[Reply], EscalationReason | None]:
     """new_draft_id is random, so a Draft id never repeats, even after the Session row is lost."""
     session, effects = transition(session, first, new_draft_id=new_draft_id)
@@ -285,7 +293,8 @@ def _run_effects(
                 reads, writes = reads + is_read, writes + (not is_read)
                 if reads > MAX_READS or writes > MAX_WRITES:
                     raise TooManySteps(f"over {MAX_READS} reads or {MAX_WRITES} writes in one Turn")
-                result = _search_or_defer(effect, deps.tools, budget) if _is_cart_search(effect) else _call_tool(effect, deps.tools, budget)
+                call = _search_or_defer if _is_cart_search(effect) else _call_tool
+                result = call(effect, deps.tools, budget, photo)
                 session, effects = transition(session, result, new_draft_id=new_draft_id)
                 if not is_read:
                     # Saved now, so a later failure cannot make the Session forget what back already did.
@@ -295,10 +304,10 @@ def _run_effects(
                     pending.extendleft(reversed(effects))
                 else:
                     pending.extend(effects)
-    return session, _tidy(replies), None
+    return session, _tidy(replies, session.shown_products), None
 
 
-def _tidy(replies: list[Reply]) -> list[Reply]:
+def _tidy(replies: list[Reply], shown: list[Product]) -> list[Reply]:
     """One sentence for all the products not available, and one "something else?" at most."""
     tidy: list[Reply] = []
     for reply in replies:
@@ -308,8 +317,14 @@ def _tidy(replies: list[Reply]) -> list[Reply]:
                 same.product_name = f"{same.product_name}, {reply.product_name}"
             case NoMatch() if same:
                 same.query = f"{same.query}, {reply.query}"
+                if reply.similar:
+                    same.similar, same.price_from = reply.similar, reply.price_from
             case _:
                 tidy.append(reply)
+    for reply in tidy:
+        # "The first one" points at the Session's list, so no other list goes to the customer.
+        if isinstance(reply, NoMatch) and reply.similar != shown:
+            reply.similar, reply.price_from = [], {}
     asked = any(
         isinstance(r, (*QUESTIONS, Summary, ConfirmChange, AskCodConfirm, AskCancelOrder)) and not isinstance(r, ProductUnavailable | NoMatch)
         for r in tidy
@@ -325,13 +340,13 @@ def _is_cart_search(effect: ToolCall) -> bool:
     return isinstance(effect, SearchProducts) and effect.number > 0
 
 
-def _search_or_defer(effect: SearchProducts, tools: BackTools, budget: TurnBudget) -> Event:
+def _search_or_defer(effect: SearchProducts, tools: BackTools, budget: TurnBudget, photo: str) -> Event:
     """A product to order waits for the next message rather than fail the Turn."""
     # A product after the first also leaves LLM 2 its time.
     if budget.remaining() < (LLM_CALL_SECONDS if effect.number > 1 else MIN_CALL_SECONDS):
         return SearchDeferred(request=effect)
     try:
-        return _call_tool(effect, tools, budget)
+        return _call_tool(effect, tools, budget, photo)
     except ToolFailed:
         # back works if an earlier search did: this one was too slow. Alone, it is a Failed Turn.
         if effect.number == 1:
@@ -346,12 +361,12 @@ def _asked_already(reply: Reply, replies: list[Reply]) -> bool:
     )
 
 
-def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
+def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget, photo: str) -> Event:
     timeout = budget.seconds_left()
     match effect:
         case SearchProducts(query=query):
-            products, more = tools.search_products(query, timeout=timeout)
-            return SearchResult(request=effect, products=products, more=more)
+            found = tools.search_products(query, photo=photo, timeout=timeout)
+            return SearchResult(request=effect, products=found.products, more=found.more, similar=found.similar)
         case CreateOrder(draft_id=draft_id, items=items, delivery_address=address, customer_name=name):
             try:
                 made = tools.create_order(draft_id, items, address, customer_name=name, timeout=timeout)

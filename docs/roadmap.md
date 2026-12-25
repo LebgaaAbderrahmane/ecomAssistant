@@ -13,6 +13,7 @@ How the system works is in [architecture.md](architecture.md).
 
 - [x] **Answer customer messages.** The agent reads a WhatsApp message and writes a reply.
 - [x] **Search products.** The customer asks for a product and gets matching products with prices.
+- [x] **Offer close products.** When the shop does not have the product asked for, the agent shows 2 or 3 close ones in stock with prices (#238).
 - [x] **Product details.** The agent gives price, stock, description and the product photo.
 - [x] **Remember the chosen product.** The customer picks a product and the agent keeps it in mind.
 - [x] **Collect missing order info.** The agent asks step by step for product option (size, color), quantity, wilaya, commune and street, using each option's exact price and stock (#186).

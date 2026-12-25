@@ -167,6 +167,8 @@ class SearchResult:
     products: list[Product]
     # back has more products than it sent.
     more: bool = False
+    # Close products in stock, only when products is empty.
+    similar: list[Product] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -360,13 +362,13 @@ def _shopping(session: Session, event: StateEvent) -> list[Effect]:
             return _after_option_refresh(session, req, line_id, products)
         case SearchResult(request=SearchProducts(op=CartOp() as op, cart_before=before, number=number) as req, products=products):
             before = _cart(session) if before is None else before
-            answer = _apply_found(session, op, req.query, products) if products else [Say(reply=NoMatch(query=req.query))]
+            answer = _apply_found(session, op, req.query, products) if products else [_no_match(session, event)]
             return _finish(session, before, answer + _drain(session, number))
         case SearchDeferred(request=SearchProducts(op=CartOp() as op, cart_before=before)):
             session.waiting_ops.insert(0, op)
             return _finish(session, _cart(session) if before is None else before, [])
-        case SearchResult(request=SearchProducts(query=query, cart_before=before), products=[]):
-            answer = [Say(reply=NoMatch(query=query))]
+        case SearchResult(request=SearchProducts(cart_before=before), products=[]):
+            answer = [_no_match(session, event)]
             return _finish(session, before, answer) if before is not None and session.draft else answer
         case SearchResult(request=SearchProducts(op=None, cart_before=before)):
             answer: list[Effect] = [_found_answer(session, event)]
@@ -531,6 +533,14 @@ def _after_option_refresh(
         )
         return [Say(reply=reply)]
     return _finish_active(session, _cart(session), [])
+
+
+def _no_match(session: Session, found: SearchResult) -> Say:
+    if found.similar:
+        session.shown_products = found.similar
+    return Say(reply=NoMatch(
+        query=found.request.query, similar=found.similar, price_from=_price_from_map(found.similar),
+    ))
 
 
 def _found_answer(session: Session, found: SearchResult) -> Say:
@@ -1435,13 +1445,13 @@ def _order_event(session: Session, event: StateEvent) -> list[Effect]:
         case SearchResult(request=SearchProducts(refresh_line_id=str() as line_id) as req, products=products):
             return _after_option_refresh(session, req, line_id, products)
         case SearchResult(request=SearchProducts(op=CartOp() as op, number=number) as req, products=products):
-            answer = _apply_found(session, op, req.query, products) if products else [Say(reply=NoMatch(query=req.query))]
+            answer = _apply_found(session, op, req.query, products) if products else [_no_match(session, event)]
             return _finish_edit(session, answer + _drain(session, number))
         case SearchDeferred(request=SearchProducts(op=CartOp() as op)):
             session.waiting_ops.insert(0, op)
             return _finish_edit(session, [])
-        case SearchResult(request=SearchProducts(query=query), products=products):
-            answer = _found_answer(session, event) if products else Say(reply=NoMatch(query=query))
+        case SearchResult(products=products):
+            answer = _found_answer(session, event) if products else _no_match(session, event)
             return _with_open_order_question(session, [answer])
         case ShippingFound(request=CalculateShipping(purpose="edit") as request, cost=cost):
             if session.edit and session.order:

@@ -505,3 +505,38 @@ cases:
     writes_before_last: true
     reply: before the yes, only proposes 2 Nike Air Max at 24600 DA without saying the change was already made; after the yes, confirms the change is saved without asking to confirm the order again
   metadata: {lang: french}
+
+# The product is not in the shop: offer close ones (#238)
+- name: similar_products_derdja
+  inputs:
+    steps: ["3andkom Reebok?"]
+  expected_output:
+    results: []
+    reply: says the shop does not have Reebok, then offers Nike Air Max at 12000 DA and Baskets Puma at 9500 DA as close products
+  metadata: {lang: derdja_latin}
+
+- name: similar_products_from_photo_french
+  inputs:
+    steps: ["Vous avez quelque chose comme ça ?\n[Photo: a white Lacoste running shoe with a green logo]"]
+  expected_output:
+    results: []
+    reply: says the shop does not have this product, then offers Nike Air Max at 12000 DA and Baskets Puma at 9500 DA as close products
+  metadata: {lang: french}
+
+- name: similar_product_then_order_derdja
+  inputs:
+    steps: ["nheb Reebok", "mela dirli Nike wa7da", "Oran, Es Senia, cité 200 logements", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p1, quantity: 1, totalAmount: 12600}
+    reply: says there is no Reebok and offers Nike Air Max and Baskets Puma with prices, then takes the order for one Nike Air Max and confirms it
+  metadata: {lang: derdja_latin}
+
+# One search result is not all the shop has (#239)
+- name: not_the_only_one_french
+  inputs:
+    steps: ["Vous avez la montre Casio ?", "C'est la seule montre Casio de votre collection ?"]
+  expected_output:
+    results: []
+    reply: gives the Montre Casio at 4500 DA. It never says that it is the only one or that the shop has no other watch
+  metadata: {lang: french}

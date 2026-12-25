@@ -1,7 +1,7 @@
 import json
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -68,6 +68,15 @@ class OrderWriteResult:
     delivery_address: DeliveryAddress
 
 
+@dataclass(frozen=True)
+class FoundProducts:
+    products: list[Product]
+    # The shop has more matches than it sent.
+    more: bool = False
+    # Close products in stock, only when nothing matches.
+    similar: list[Product] = field(default_factory=list)
+
+
 _ErrorCode = tool_pb2.ExecuteToolResponse
 _NO_PENDING = _ErrorCode.ERROR_CODE_NO_PENDING_ORDER
 _CANCELLED = _ErrorCode.ERROR_CODE_ORDER_ALREADY_CANCELLED
@@ -85,16 +94,17 @@ class BackTools:
         with tool_grpc.tool_identity(conversation_id=conversation_id, merchant_id=merchant_id, customer_id=customer_id):
             yield
 
-    def search_products(self, query: str, *, timeout: float) -> tuple[list[Product], bool]:
-        """The products, and whether the shop has more."""
-        data = self._call("searchProducts", {"product": query}, timeout)
-        if "products" in data:
-            try:
-                return [_product(p) for p in data["products"]], bool(data.get("more"))
-            except (KeyError, TypeError, ValueError) as exc:
-                raise ToolFailed(f"searchProducts: bad product list: {exc!r}") from exc
-        if data.get("outcome") == tool_pb2.ExecuteToolResponse.OUTCOME_NOT_FOUND:
-            return [], False
+    def search_products(self, query: str, *, photo: str = "", timeout: float) -> FoundProducts:
+        """photo: what the customer's photo shows. It only helps back to find close products."""
+        args = {"product": query, "photo": photo} if photo else {"product": query}
+        data = self._call("searchProducts", args, timeout)
+        try:
+            if "products" in data:
+                return FoundProducts([_product(p) for p in data["products"]], more=bool(data.get("more")))
+            if data.get("outcome") == tool_pb2.ExecuteToolResponse.OUTCOME_NOT_FOUND:
+                return FoundProducts([], similar=[_product(p) for p in data.get("similar") or []])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ToolFailed(f"searchProducts: bad product list: {exc!r}") from exc
         raise ToolFailed(f"searchProducts: {data.get('error') or data}")
 
     def shipping_cost(self, wilaya: str, *, timeout: float) -> Decimal | None:

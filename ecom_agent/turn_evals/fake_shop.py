@@ -55,6 +55,11 @@ ALIASES = {
     "p4": ["بوما", "puma", "baskets", "basket"],
     "p5": ["زارا", "فيست", "zara", "veste"],
 }
+# What real back's LLM offers when nothing matches: a word of the search or of the photo -> close products.
+SIMILAR = {
+    "shoe": ["p1", "p4"], "reebok": ["p1", "p4"], "ريبوك": ["p1", "p4"],
+    "rolex": ["p2"],
+}
 SHIPPING = {"oran": ("Oran", 600), "alger": ("Alger", 400)}
 # The communes back knows. Like back, createOrder fails on any other commune of these wilayas.
 COMMUNES = {"oran": {"bir el djir", "es senia"}, "alger": {"bab ezzouar"}}
@@ -224,7 +229,10 @@ class FakeShop:
             return json.dumps({"products": found}, ensure_ascii=False)
         found = self._match_products(query)
         if not found:
-            return _not_found(f'No product matching "{query}" exists in the store\'s catalog.', query=query)
+            hint = f"{query} {entities.get('photo') or ''}".lower()
+            close = next((ids for word, ids in SIMILAR.items() if word in hint), [])
+            similar = [p for p in self.products if p["id"] in close and p["stockStatus"] == "IN_STOCK"]
+            return _not_found(f'No product matching "{query}" exists in the store\'s catalog.', query=query, similar=similar)
         return json.dumps({"products": found}, ensure_ascii=False)
 
     def _calculateShipping(self, entities: dict, _key: str | None) -> str:

@@ -106,6 +106,12 @@ _ASKS_KEEP_RE = re.compile(
     r"\b(?:garde[rz]?|garder\w*|mainten\w*|conserv\w*|[nt]?kh[ae]l+i\w*|keep"
     r"|(?:ن|ت)?خل[يو]\w*|الاحتفاظ|[اتن]حتفظ\w*|الابقاء|ابقاء|[تن]بقي\w*)\b",
 )
+_ONLY_ONE_RE = re.compile(
+    r"\b(?:l(?:e|a|es) seule?s?(?! (?:taille|pointure|couleur|option))|avons (?:uniquement|seulement) (?:ce|cette|ces|une?)"
+    r"|n avons que|c est tout ce qu|(?:pas|aucune?|rien) (?:d )?autres?"
+    r"|(?:ma ?3[ae]nd\w*|makan\w*) (?:\w+ )?(?:o?khr\w*|akh\w*r\w*)|3[ae]ndna ghir|ghir had\w*|l ?wa[h7]ida?"
+    r"|الوحيد\w*|(?:ما ?عندناش|ماكانش|ليس لدينا|لا يوجد) (?:\w+ )?(?:اخر\w*|وخر\w*|غير\w*)|عندنا غير)\b",
+)
 # Nothing in these replies needs an answer.
 _NO_QUESTION = (
     OrderChanged,
@@ -237,7 +243,7 @@ def _required_and_allowed(replies: list[Reply]) -> tuple[list[Decimal], set[Deci
                     required_prices.extend(op.price for op in op_prices)
                 else:
                     required_prices.append(product.price)
-            case AskWhich(products=products, price_from=pf):
+            case AskWhich(products=products, price_from=pf) | NoMatch(similar=products, price_from=pf):
                 for p in products:
                     allow(p.price, pf.get(p.id), currency=p.currency)
                     required_prices.append(pf[p.id] if p.id in pf else p.price)
@@ -359,6 +365,12 @@ def check_reply(
         and _SAID_SAVED_RE.search(norm)
     ):
         return "nothing was saved for this message: do not say the order is saved, created, or confirmed"
+
+    # An empty query lists the whole shop. Any other answer is what one search found.
+    if _ONLY_ONE_RE.search(norm) and any(
+        isinstance(r, ProductDetails) or isinstance(r, ProductList) and r.query for r in replies
+    ):
+        return "we do not know what else the shop has: never say it is the only one, or that there is nothing else"
 
     found = _extract_numbers(text)
     required_prices, allowed_prices, required_qtys, currencies = _required_and_allowed(replies)
