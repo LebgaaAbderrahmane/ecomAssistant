@@ -123,6 +123,17 @@ describe('the ids Gemini writes', () => {
   });
 });
 
+describe('a number Gemini writes twice', () => {
+  it('gives the product once', async () => {
+    shopSells([{ id: 'p1', name: 'Adidas Runner' }]);
+    geminiAnswers({ similar: ['Adidas Runner', 'Adidas Runner'] });
+
+    const result = await search('Nike');
+
+    assert.deepEqual(idsOf(result.data?.similar), ['p1']);
+  });
+});
+
 describe('searchProducts with matches', () => {
   const six = ['1', '2', '3', '4', '5', '6'].map((id) => ({ id, name: `Summer shirt ${id}` }));
 

@@ -110,7 +110,7 @@ _ASKS_KEEP_RE = re.compile(
 _ONLY_ONE_RE = re.compile(
     r"\b(?:(?:l(?:e|a|es)|notre|nos) seule?s?(?! (?:taille|pointure|couleur|coloris|option))"
     r"|avons (?:uniquement|seulement) (?:ce|cette|ces|une?)"
-    r"|n (?:avons|(?:y )?a) que(?! l(?:e|a|es) (?:taille|pointure|couleur|coloris|option))"
+    r"|n (?:avons|(?:y )?a) (?:que|qu une?)(?! (?:(?:l(?:e|a|es)|seule?) )?(?:taille|pointure|couleur|coloris|option))"
     r"|c est tout ce qu|(?:pas|aucune?|rien) (?:d )?autres?"
     r"|(?:ma ?3[ae]nd\w*|maka(?:n|ch)\w*) (?:\w+ )?(?:o?khr\w*|akho?r\w*)|3[ae]ndna ghir|ghir had\w*|l ?wa[h7]ida"
     r"|الوحيد\w*|(?:ما ?عندناش|ماكانش|ليس لدينا|لا يوجد) (?:\w+ )?(?:اخر\w*|وخر\w*|غير\w*)|عندنا غير)\b",

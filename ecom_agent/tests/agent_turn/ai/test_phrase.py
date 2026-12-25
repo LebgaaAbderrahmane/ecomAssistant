@@ -701,6 +701,8 @@ def test_the_close_products_template_passes_its_own_check(language, ask_other):
     "3andna ghir hadi, Nike Air Max b 12000 DA.",
     "On n'a que la Nike Air Max à 12000 DA.",
     "Il n'y a que ce modèle, à 12000 DA.",
+    "Nous n'avons qu'une paire, la Nike Air Max à 12000 DA.",
+    "On n'a qu'un seul modèle, à 12000 DA.",
     "Nike Air Max à 12000 DA, c'est notre seule paire.",
     "3andna Nike Air Max b 12000 DA, makach haja okhra.",
     "عندنا Nike Air Max ب 12000 دج، هذا هو المنتج الوحيد.",
@@ -719,6 +721,7 @@ def test_a_found_product_is_never_said_to_be_the_only_one(text, reply):
 @pytest.mark.parametrize("text", [
     "Oui, nous avons la Nike Air Max à 12000 DA. La seule taille en stock est le 42.",
     "Nike Air Max à 12000 DA. Nous n'avons que la taille 42.",
+    "Nike Air Max à 12000 DA. Il n'y a qu'une seule taille, le 42.",
     "Nike Air Max à 12000 DA. Le seul coloris disponible est le noir.",
     "3andna Nike Air Max b 12000 DA lwahda.",
     "3andna Nike Air Max b 12000 DA lwahid, bessah ma3andnach akhdar.",
