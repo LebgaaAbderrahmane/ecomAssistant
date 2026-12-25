@@ -109,6 +109,8 @@ function createBaileysLogger(): BaileysLogger {
 
 export class BaileysAdapter implements IWhatsAppEngine {
   private static readonly MAX_RECONNECT_ATTEMPTS = 5;
+  private static readonly NO_LID_TTL_MS = 60 * 60 * 1000;
+  private static readonly NO_LID_MAX = 1000;
 
   private readonly logger = createLogger('BaileysAdapter');
   // Bound concurrent inbound media downloads: each materialises a full decrypted buffer in heap, so an
@@ -117,6 +119,8 @@ export class BaileysAdapter implements IWhatsAppEngine {
   private readonly authPath: string;
   private readonly sessionStore: BaileysSessionStore;
   private sock: WASocket | null = null;
+  /** phone -> until when WhatsApp's "this contact has no LID" answer is trusted. */
+  private readonly noLidUntil = new Map<string, number>();
   private status: EngineStatus = EngineStatus.DISCONNECTED;
   private qrCode: string | null = null;
   private phoneNumber: string | null = null;
@@ -415,6 +419,8 @@ export class BaileysAdapter implements IWhatsAppEngine {
    * instead of emitting a fresh QR, leaving re-linking stuck. `force` makes a missing dir a no-op.
    */
   private async clearAuthState(): Promise<void> {
+    // The next login may be another account, so it must ask WhatsApp again.
+    this.noLidUntil.clear();
     try {
       await fs.promises.rm(this.authPath, { recursive: true, force: true });
       this.logger.log('Cleared Baileys auth state', { authPath: this.authPath });
@@ -1284,11 +1290,24 @@ export class BaileysAdapter implements IWhatsAppEngine {
     }
     try {
       const phone = userPart(resolved);
-      const hit = (await this.sock!.onWhatsApp(phone))?.[0];
+      if ((this.noLidUntil.get(phone) ?? 0) > Date.now()) {
+        return resolved;
+      }
+      const sock = this.sock!;
+      const hit = (await sock.onWhatsApp(phone))?.[0];
       const lid = (hit as { lid?: unknown } | undefined)?.lid;
       if (hit?.exists && typeof lid === 'string' && hit.jid) {
         this.sessionStore.addLidMappings([{ lid, pn: hit.jid }]);
         return `${userPart(lid)}@lid`;
+      }
+      // shortcut: Baileys 6.7.23 hides a failed LID part as "no LID", so that is trusted until the TTL ends.
+      // A logout during the lookup makes this the old login's answer.
+      if (hit?.exists && !lid && this.sock === sock) {
+        this.noLidUntil.set(phone, Date.now() + BaileysAdapter.NO_LID_TTL_MS);
+        if (this.noLidUntil.size > BaileysAdapter.NO_LID_MAX) {
+          const [oldest] = this.noLidUntil.keys();
+          this.noLidUntil.delete(oldest);
+        }
       }
     } catch (err) {
       this.logger.debug('LID lookup for outbound chat failed; using phone JID', {

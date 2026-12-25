@@ -582,6 +582,105 @@ describe('BaileysAdapter messaging', () => {
     expect(fakeSock.sendPresenceUpdate).toHaveBeenCalledWith('composing', '628111@s.whatsapp.net');
   });
 
+  describe('the "no LID" answer', () => {
+    const PHONE = '628111@s.whatsapp.net';
+    const noLid = [{ jid: PHONE, exists: true }];
+
+    beforeEach(() => {
+      fakeSock.onWhatsApp.mockReset().mockResolvedValue(noLid);
+      fakeSock.sendMessage.mockResolvedValue({ key: { id: 'OUT' }, messageTimestamp: 1 });
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+      fakeSock.onWhatsApp.mockReset();
+    });
+
+    it('is remembered, so the next send does not ask again', async () => {
+      const adapter = await readyAdapter();
+      await adapter.sendTextMessage(PHONE, 'a');
+      await adapter.sendTextMessage(PHONE, 'b');
+      expect(fakeSock.onWhatsApp).toHaveBeenCalledTimes(1);
+      expect(fakeSock.sendMessage).toHaveBeenLastCalledWith(PHONE, { text: 'b' });
+    });
+
+    it('is asked again after one hour', async () => {
+      const now = jest.spyOn(Date, 'now').mockReturnValue(0);
+      const adapter = await readyAdapter();
+      await adapter.sendTextMessage(PHONE, 'a');
+      now.mockReturnValue(60 * 60 * 1000);
+      await adapter.sendTextMessage(PHONE, 'b');
+      expect(fakeSock.onWhatsApp).toHaveBeenCalledTimes(2);
+    });
+
+    it('is kept for 1000 contacts at most, dropping the oldest', async () => {
+      const adapter = await readyAdapter();
+      for (let i = 0; i <= 1000; i++) await adapter.sendTextMessage(`${700000 + i}@c.us`, 'a');
+      fakeSock.onWhatsApp.mockClear();
+      await adapter.sendTextMessage('701000@c.us', 'b');
+      expect(fakeSock.onWhatsApp).not.toHaveBeenCalled();
+      await adapter.sendTextMessage('700000@c.us', 'b');
+      expect(fakeSock.onWhatsApp).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['an error', () => Promise.reject(new Error('timed out'))],
+      ['no result', () => Promise.resolve(undefined)],
+      ['an empty result', () => Promise.resolve([])],
+    ])('is not assumed after %s', async (_name, answer) => {
+      fakeSock.onWhatsApp.mockImplementation(answer);
+      const adapter = await readyAdapter();
+      await adapter.sendTextMessage(PHONE, 'a');
+      await adapter.sendTextMessage(PHONE, 'b');
+      expect(fakeSock.onWhatsApp).toHaveBeenCalledTimes(2);
+    });
+
+    it('loses at once to a LID learned another way', async () => {
+      const adapter = await readyAdapter();
+      await adapter.sendTextMessage(PHONE, 'a');
+      fakeSock.fire('chats.phoneNumberShare', { lid: '999@lid', jid: PHONE });
+      await adapter.sendTextMessage(PHONE, 'b');
+      expect(fakeSock.sendMessage).toHaveBeenLastCalledWith('999@lid', { text: 'b' });
+    });
+
+    it.each([
+      ['a logout', (adapter: BaileysAdapter) => adapter.logout()],
+      [
+        'a logout from the phone',
+        () => {
+          fakeSock.fire('connection.update', {
+            connection: 'close',
+            lastDisconnect: { error: { output: { statusCode: 401 } } },
+          });
+          return Promise.resolve();
+        },
+      ],
+    ])('is forgotten after %s', async (_name, endLogin) => {
+      jest.spyOn(fs.promises, 'rm').mockResolvedValue(undefined);
+      const adapter = await readyAdapter();
+      await adapter.sendTextMessage(PHONE, 'a');
+      await endLogin(adapter);
+      await adapter.initialize({});
+      fakeSock.fire('connection.update', { connection: 'open' });
+      await adapter.sendTextMessage(PHONE, 'b');
+      expect(fakeSock.onWhatsApp).toHaveBeenCalledTimes(2);
+    });
+
+    it('from the old login is not kept when it arrives after a logout', async () => {
+      jest.spyOn(fs.promises, 'rm').mockResolvedValue(undefined);
+      let answer: (v: unknown) => void = () => undefined;
+      fakeSock.onWhatsApp.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+      const adapter = await readyAdapter();
+      const pending = adapter.sendTextMessage(PHONE, 'a').catch(() => undefined);
+      await adapter.logout();
+      answer(noLid);
+      await pending;
+      await adapter.initialize({});
+      fakeSock.fire('connection.update', { connection: 'open' });
+      await adapter.sendTextMessage(PHONE, 'b');
+      expect(fakeSock.onWhatsApp).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('messaging methods throw EngineNotReadyError before the connection is open', async () => {
     const adapter = newAdapter();
     await adapter.initialize({});
