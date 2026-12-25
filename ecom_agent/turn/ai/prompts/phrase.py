@@ -132,8 +132,11 @@ def _goal_lines(replies: list[Reply]) -> list[str]:
         goal = _GOALS[reply.kind]
         if isinstance(reply, NoMatch | ProductUnavailable) and reply.ask_other:
             goal = f"{goal[:-1]} and ask if they want something else."
-        if isinstance(reply, Summary) and reply.delivery_cost is None:
-            goal += " The delivery price is not known: say clearly that it is not in the total, and that the shop will tell them."
+        if isinstance(reply, Summary):
+            if reply.delivery_cost is None:
+                goal += " The delivery price is not known: say clearly that it is not in the total, and that the shop will tell them."
+            elif reply.total is None:
+                goal += " The products and delivery use different currencies: state the products total and the delivery price (in its own currency) separately, and do not add them together."
         lines.append(f"- {goal}")
     return lines
 

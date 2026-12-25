@@ -166,3 +166,14 @@ cases:
     created_with: {productId: p1, quantity: 1, totalAmount: 12600}
     reply: says the Casio watch is sold out, shows the new summary with the Nike only and waits for a new yes
   metadata: {lang: derdja_latin}
+
+# Non-DZD shop: delivery is in DZD both in chat and in the summary, without adding different currencies
+- name: non_dzd_shop_delivery_price_consistent
+  inputs:
+    shop: {currency: EUR}
+    steps: ["chhal livraison l Oran?", "nheb Nike wa7da", "Oran, Es Senia, cité 200 logements", "ih"]
+  expected_output:
+    results: [created, confirmed]
+    created_with: {productId: p1, quantity: 1, totalAmount: 12000, deliveryCost: 0}
+    reply: says delivery to Oran is 600 DZD in chat, then shows the summary with Nike Air Max at 12000 EUR and delivery at 600 DZD separately (not saying the delivery price is unknown and not adding EUR and DZD into 12600), then confirms the order
+  metadata: {lang: derdja_latin}

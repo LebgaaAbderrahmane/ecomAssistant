@@ -491,12 +491,20 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _CART_EMPTY[language]
         case CartChanged(cart=items):
             return "\n".join([_CART[language], *(_item(i) for i in items)])
-        case Summary(cart=items, items_total=items_total, delivery_cost=delivery, total=total, delivery_address=address):
+        case Summary(
+            cart=items, items_total=items_total, delivery_cost=delivery,
+            delivery_currency=delivery_currency, total=total, delivery_address=address,
+        ):
             currency = items[0].product.currency if items else "DZD"
-            costs = [_SUMMARY_NO_DELIVERY[language].format(wilaya=address.wilaya)] if delivery is None else [
-                _SUMMARY_DELIVERY[language].format(cost=f"{_price(delivery)} {currency}"),
-                _ORDER_TOTAL[language].format(total=f"{_price(total)} {currency}"),
-            ]
+            if delivery is None:
+                costs = [_SUMMARY_NO_DELIVERY[language].format(wilaya=address.wilaya)]
+            elif total is not None:
+                costs = [
+                    _SUMMARY_DELIVERY[language].format(cost=f"{_price(delivery)} {delivery_currency}"),
+                    _ORDER_TOTAL[language].format(total=f"{_price(total)} {currency}"),
+                ]
+            else:
+                costs = [_SUMMARY_DELIVERY[language].format(cost=f"{_price(delivery)} {delivery_currency}")]
             return "\n".join([
                 _CART[language], *(_item(i) for i in items),
                 _SUMMARY_ITEMS[language].format(total=f"{_price(items_total)} {currency}"), *costs,

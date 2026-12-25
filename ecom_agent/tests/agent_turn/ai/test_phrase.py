@@ -308,3 +308,85 @@ def test_a_template_passes_its_own_check():
     for language in get_args(Language):
         assert check_reply(template_text([CHANGE], language), [CHANGE]) is None, language
         assert check_reply(template_text([SAVED], language), [SAVED]) is None, language
+
+
+def test_mixed_currency_summary_requires_both_prices_and_rejects_combined_sum():
+    eur_nike = Product(id="p1", name="Nike Air Max", price=50, currency="EUR", stock_status="in_stock")
+    summary = [
+        Summary(
+            cart=[CartItem(product=eur_nike, quantity=1)],
+            items_total=Decimal("50"),
+            delivery_cost=Decimal("600"),
+            delivery_currency="DZD",
+            total=None,
+            delivery_address=ADDR,
+        )
+    ]
+
+    prompt = phrase_prompt(summary, "french", ShopSettings())
+    assert "different currencies" in prompt
+    assert "do not add them together" in prompt
+    assert "delivery price is not known" not in prompt
+
+    assert check_reply(
+        "Voici votre commande :\n- Nike Air Max : 50 EUR\nLivraison vers Oran : 600 DZD.\n"
+        "Adresse : rue 5, Es Senia, Oran. On confirme ?",
+        summary,
+    ) is None
+    assert check_reply(
+        "Voici votre commande : Nike Air Max 50 EUR. Livraison à confirmer. On valide ?",
+        summary,
+    ) is not None
+    for bad in (
+        "Nike Air Max : 50 EUR, livraison : 600 DZD, total : 650 DA. On valide ?",
+        "Nike Air Max : 50 EUR, livraison : 600 DZD, total : 650 EUR. On valide ?",
+        "Nike Air Max : 50 €, livraison : 600 DZD, total : 650 €. On valide ?",
+        "Nike Air Max : €50, livraison : 600 DZD, total : €650. On valide ?",
+        "Nike Air Max : 50 euros, livraison : 600 DZD, total : 650 euros. On valide ?",
+    ):
+        assert check_reply(bad, summary) is not None, bad
+
+    for language in get_args(Language):
+        assert check_reply(template_text(summary, language), summary) is None, language
+
+
+def test_summary_with_zero_delivery_requires_delivery_and_total():
+    summary = [
+        Summary(
+            cart=[CartItem(product=NIKE, quantity=1)],
+            items_total=Decimal("12000"),
+            delivery_cost=Decimal("0"),
+            delivery_currency="DZD",
+            total=Decimal("12000"),
+            delivery_address=ADDR,
+        )
+    ]
+
+    assert check_reply(
+        "Nike Air Max : 12 000 DA, livraison : 0 DA, total : 12 000 DA. On confirme ?",
+        summary,
+    ) is None
+    assert check_reply(
+        "Nike Air Max : 12 000 DA, total : 12 000 DA. On confirme ?",
+        summary,
+    ) is not None
+
+
+def test_mixed_currency_summary_plus_delivery_cost_rejects_combined_sum():
+    eur_nike = Product(id="p1", name="Nike Air Max", price=50, currency="EUR", stock_status="in_stock")
+    replies = [
+        Summary(
+            cart=[CartItem(product=eur_nike, quantity=1)],
+            items_total=Decimal("50"),
+            delivery_cost=Decimal("600"),
+            delivery_currency="DZD",
+            total=None,
+            delivery_address=ADDR,
+        ),
+        DeliveryCost(wilaya="Oran", cost=Decimal("600"), currency="DZD"),
+    ]
+
+    assert check_reply(
+        "Livraison vers Oran : 600 DZD. Commande : Nike Air Max 50 EUR, total 650 EUR. On valide ?",
+        replies,
+    ) is not None
