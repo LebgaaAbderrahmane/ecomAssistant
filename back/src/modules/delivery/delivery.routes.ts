@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { authenticate } from '../../middlwares/auth.middlware.js'
 import { asyncHandler } from '../../lib/asyncHandler.js'
+import { webhookLimiter } from '../../middlwares/rateLimiter.js'
 import * as controller from './delivery.controller.js'
 
 const router: Router = Router()
@@ -14,6 +15,6 @@ router.post('/connect', authenticate, controller.connectProvider)
 router.post('/disconnect', authenticate, asyncHandler(controller.disconnectProvider))
 router.post('/ship-order/:orderId', authenticate, controller.shipOrder)
 router.get('/tracking/:trackingNumber', authenticate, controller.getTracking)
-router.post('/webhook/:provider', controller.handleWebhook)
+router.post('/webhook/:provider', webhookLimiter, controller.handleWebhook)
 
 export default router

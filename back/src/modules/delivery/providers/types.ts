@@ -41,11 +41,13 @@ export interface TrackingEvent {
   reason?: string
 }
 
-export interface WebhookEvent {
-  tracking: string
-  status: 'shipped' | 'delivered' | 'returned' | 'cancelled' | 'unknown'
-  rawStatus?: string
-  date?: string
+export type WebhookStatus = 'shipped' | 'delivered' | 'returned' | 'cancelled'
+
+/** How to read the webhook of a delivery company. It only says which parcel moved: its API says how. */
+export interface DeliveryWebhook {
+  trackingOf(body: unknown): string | null
+  /** The status code of getTracking. Null for one that changes nothing. */
+  statusOf(code: string): WebhookStatus | null
 }
 
 export interface ShipOrderInput {

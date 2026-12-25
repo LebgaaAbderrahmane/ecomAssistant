@@ -135,8 +135,4 @@ export class ProcolisProvider extends AbstractDeliveryProvider {
       return 0
     }
   }
-
-  verifyWebhookSignature(_payload: Buffer, _signature: string): boolean {
-    return true
-  }
 }

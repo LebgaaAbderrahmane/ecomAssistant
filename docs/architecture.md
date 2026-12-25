@@ -96,19 +96,20 @@ Defined in `docker-compose.yml`.
 |---|---|---|---|---|
 | `postgres` | `postgres:16.15-alpine` | 5432 | none | `pg_isready` |
 | `redis` | `redis:7.4.7-alpine`, append-only file on | 6379 | none | `redis-cli ping` |
-| `back` | `back/Dockerfile` (Node 22) | 3000, 5555 | postgres, redis (healthy) | none |
+| `back` | `back/Dockerfile` (Node 22) | 3000 | postgres, redis (healthy) | none |
 | `agent` | `ecom_agent/Dockerfile` (Python 3.12) | none | postgres, redis (healthy), back (started) | gRPC `Health` call every 30 s |
 | `front` | `front/Dockerfile` (Node 22) | 5173 | back | none |
 | `openwa` | `OpenWA/Dockerfile` | 2785 | none | HTTP `/api/health/ready` |
 
 Facts to know:
+- Host ports are bound to `127.0.0.1`, so other machines cannot reach them. On a server, a reverse proxy with TLS goes in front.
 - The gRPC ports 50051 (`back`) and 50052 (`agent`) are not published. Only containers on the Compose network reach them.
-- `back` and `front` mount the whole repo as `/app`. Code changes reload without a rebuild. This also puts `.env` files inside the containers.
+- `back` mounts the whole repo as `/app`, `.env` files included. `front` mounts only `front/` and `shared/`, and gets no secrets. Code changes reload without a rebuild.
 - `back` runs `prisma db push` at every start, then `tsx watch`. The `front` container runs the Vite dev server. There are no production images yet.
 - The `agent` image copies its code in. It has no bind mount, so you rebuild after a change.
 - Because 50051 and 50052 are not published, an agent run outside Docker cannot use tools, and `back` cannot reach it. See the local run notes in [architecture-essentials.md](architecture-essentials.md#6-run-it-locally).
 - Volumes: `postgres_data`, `redis_data`, `openwa_data` (WhatsApp session credentials live here).
-- Port 5555 is published for Prisma Studio, but nothing starts Studio.
+- `openwa` gets its admin key from `OPENWA_API_KEY`, only when it has no key yet. To change it later, make a new key in OpenWA, put it in `.env`, then revoke the old one.
 
 ---
 
@@ -185,8 +186,8 @@ Metric definitions are in `docs/metrics/README.md`.
 - **Tokens.** `login` sets an access token in an `accessToken` cookie (httpOnly, `sameSite: strict`). The `authenticate` middleware also accepts `Authorization: Bearer`. A refresh token cookie is scoped to `/auth`. Refresh tokens are kept in Redis.
 - **Revocation.** `authenticate` checks two Redis keys: `jwt-blacklist:<jti>` (one token) and `revoke-before:<merchantId>` (all tokens issued before a time). It then checks that the merchant still exists.
 - **CSRF.** Double submit. The server sets a readable `csrf-token` cookie. The browser sends it back in `X-CSRF-Token`. The check runs on non-GET requests that carry an access cookie. The paths `/whatsapp/webhook`, `/delivery/webhook` and `/billing/webhook` are skipped.
-- **Rate limits.** `express-rate-limit` on signup (5), login (10) and OTP routes (10), each per 15 minutes per IP. `trust proxy` is not set.
-- **Sign-up.** Email and password, then a 6-digit code sent by email (queue `email`). Google OAuth is also available.
+- **Rate limits.** `express-rate-limit` on signup (5), login (10) and OTP routes (10), each per 15 minutes per IP. Delivery webhooks: 300 per minute per IP. `trust proxy` is not set, so behind a proxy all users share one limit.
+- **Sign-up.** Email and password, then a 6-digit code sent by email (queue `email`). A code, for sign-up or password reset, works once and is deleted after 5 wrong tries. A new code starts again from zero, so nobody is locked out. Google OAuth is also available.
 - **Validation.** `validate(schema, "body" | "query")` with zod schemas from `validators/`.
 
 ### 4.6 Queues and workers
@@ -315,7 +316,7 @@ Rules the layer enforces:
 
 - Pattern: `AbstractStoreConnection`, `ShopifyConnection`, `StoreConnectionFactory` in `back/src/connections/`. A WooCommerce case is commented out.
 - Connect: `GET /store-connection/shopify/authenticate` starts OAuth with a random nonce. `GET .../callback` finishes it.
-- The access token is encrypted with `lib/crypto.ts`. **The key is hardcoded in that file today.**
+- The access and refresh tokens are encrypted with `lib/crypto.ts` (AES-256-GCM, key from `ENCRYPTION_KEY`). A saved value starts with its format version, `v2:`.
 - Webhooks from Shopify go to `/store-connection/shopify/webhooks/orders` and `/products`. Both check the Shopify HMAC on `req.rawBody`. The topics are `orders/create`, `orders/cancelled` and `products/create`, `update`, `delete`.
 - `registerWebhooks` adds the missing topics first, then removes our app's webhooks of the same topics that point to an old address. `GET .../webhooks` marks each one with `current`, and the settings page shows only the current ones as registered.
 - Product webhooks come without `inventory_management` since Shopify API 2024-07. `fillStockTracking` then asks Shopify (GraphQL `inventoryItem.tracked`) before the product is saved. If that fails, the webhook answers 500 and Shopify sends it again. A variant with a missing field counts as tracked; `null` means not tracked, so always for sale.
@@ -342,10 +343,10 @@ Rules the layer enforces:
 ### 4.11 Delivery
 
 - Pattern: `AbstractDeliveryProvider` with four drivers (`Yalidine`, `Procolis`, `Noest`, `Maystro`), created by `ProviderFactory`.
-- A merchant connects one carrier with an id and token. `connect()` tests the credentials first. They are stored in `DeliveryProviderConfig`. **They are stored in plain text today.**
+- A merchant connects one carrier with an id and token. `connect()` tests the credentials first. They are stored in `DeliveryProviderConfig`. They are encrypted like the Shopify tokens.
 - `GET /delivery/wilaya-costs` lists the merchant's saved per-wilaya fees. `PUT /delivery/wilaya-costs` replaces them in one transaction from `{ costs: [{ wilayaCode, cost }] }`; codes must exist in the shared `WILAYAS` list and costs must be non-negative numbers.
 - `POST /delivery/ship-order/:orderId` builds a parcel from the order and calls the carrier. The tracking number is saved on the order.
-- `POST /delivery/webhook/:provider` receives carrier events. It tries each connected merchant of that provider, parses the event, updates the order status, and sends a WhatsApp message on `shipped` and `delivered`.
+- `POST /delivery/webhook/:provider` receives carrier events. The webhook is only a hint: `back` reads the tracking number from it, then asks the carrier's API for the real status with the merchant's own token. Only Maystro is supported. The other carriers get 403, because we have no way to check their webhooks yet.
 - Nothing calls `shipOrder` when an order is confirmed. Shipping is manual.
 
 ### 4.12 Billing
@@ -452,7 +453,7 @@ Tests: pytest (see 12.5). Evals: Pydantic Evals in `turn_evals/` (dev only, `req
 
 ### 6.2 Process
 
-`server.py` builds the service, then starts a gRPC server with 10 threads on `0.0.0.0:50052`. At start it checks that an LLM API key is set (`GOOGLE_API_KEY` or `GROQ_API_KEY`) and that `DATABASE_URL` is set, and it creates the agent tables (`agent.sessions`, `agent.turn_results`). If one of these fails, the process exits and Docker restarts it.
+`server.py` builds the service, then starts a gRPC server with 10 threads on `0.0.0.0:50052`. At start it checks that an LLM API key is set (`GOOGLE_API_KEY` or `GROQ_API_KEY`) that `DATABASE_URL` is set and that `INTERNAL_API_KEY` is set and private, and it creates the agent tables (`agent.sessions`, `agent.turn_results`). If one of these fails, the process exits and Docker restarts it.
 
 `TURN_GEMINI_MODEL` sets the Gemini model (default `gemini-3.1-flash-lite`). It is not `GEMINI_MODEL`, which only `back` reads.
 
@@ -568,7 +569,7 @@ Two services, defined in `contracts/proto/`.
 | `AgentService` | `agent/v1/agent.proto` | agent | back | `agent:50052` |
 | `ToolService` | `tools/v1/tool.proto` | back | agent | `back:50051` |
 
-- **Auth.** Every RPC except `AgentService.Health` needs `authorization: Bearer <INTERNAL_API_KEY>`. Both sides use one shared key. Both sides fall back to `dev-internal-key` when it is missing.
+- **Auth.** Every RPC except `AgentService.Health` needs `authorization: Bearer <INTERNAL_API_KEY>`. Both sides use one shared key. Both sides refuse to start when it is missing or is the old public value.
 - **Transport.** Plain text (insecure channels). Safe only because the ports stay on the Compose network.
 - **Codegen.** The Python side uses generated stubs in `ecom_agent/grpc_gen/`, committed to git. The TypeScript side loads the `.proto` files at runtime with `@grpc/proto-loader`, so it has no generated code. See [grpc-ts-loading.md](grpc-ts-loading.md).
 - **Regenerate.** After a `.proto` change run `ecom_agent/scripts/gen_stubs.sh`. Commit the `.proto` and `grpc_gen/` together.
@@ -692,9 +693,10 @@ The agent reads the current order and sets its Session from it (see 6.5). It sen
 1. The merchant connects a carrier and calls `POST /delivery/ship-order/:orderId`.
 2. `back` creates the parcel and stores the tracking number.
 3. The carrier calls `POST /delivery/webhook/<provider>`.
-4. `back` maps the event to `SHIPPED`, `DELIVERED` or `CANCELLED`, updates the order, and messages the customer for `shipped` and `delivered`.
+4. `back` asks the carrier's API for the status, maps it to `SHIPPED`, `DELIVERED` or `CANCELLED`, updates the order, and messages the customer for `shipped` and `delivered`. The same event twice sends one message.
+5. If the carrier does not answer, the order does not change and the webhook gets 502.
 
-Three of the four drivers do not verify the webhook signature.
+Only Maystro works today. See 4.11.
 
 ### 8.6 Follow-up
 
@@ -775,7 +777,7 @@ There are three kinds of env file, and they are not interchangeable.
 
 | File | Read by | When |
 |---|---|---|
-| root `.env` (from `.env.example`) | Docker Compose (`env_file:`) for every service | Always with Compose |
+| root `.env` (from `.env.example`) | Docker Compose (`env_file:`) for every service except `front` and `openwa`, which get only the variables named in `docker-compose.yml` | Always with Compose |
 | `back/.env` | `back` when run with `pnpm dev` outside Docker | Local dev |
 | `ecom_agent/.env` | `ecom_agent/config.py` | Agent outside Docker only |
 
@@ -788,9 +790,11 @@ Variables by owner:
 | Database | `POSTGRES_*`, `DATABASE_URL` | postgres, back, agent |
 | Redis | `REDIS_URL`, `REDIS_HOST` | back |
 | Auth | `JWT_SECRET`, `JWT_EXPIRES_IN`, `REFRESH_TOKEN_TTL`, `GOOGLE_*` | back |
+| Encryption | `ENCRYPTION_KEY` (64 hex characters) | back |
 | Internal gRPC | `INTERNAL_API_KEY` | back and agent (must match) |
 | gRPC addresses | `AGENT_GRPC_ADDR` (back to agent), `TOOLS_GRPC_ADDR` (back bind), `BACK_TOOLS_GRPC_ADDR` (agent to back), `TOOLS_GRPC_ENABLED` | back and agent |
-| WhatsApp | `OPENWA_URL`, `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET`, `INTERNAL_URL` | back |
+| WhatsApp | `OPENWA_URL`, `OPENWA_API_KEY` (also openwa), `OPENWA_WEBHOOK_SECRET`, `INTERNAL_URL` | back |
+| Dashboard | `VITE_API_PROXY_TARGET`, `VITE_DEV_AUTH` | front |
 | LLM (agent) | `GROQ_API_KEY`, `GOOGLE_API_KEY`, `TURN_GEMINI_MODEL` | agent |
 | Turn lock | `TURN_LOCK_TIMEOUT_SECONDS` (default 10) | agent (how long a Turn waits) and back (its deadline). `back` does not start if it is not under 300, the time the message retries last |
 | LLM (back) | `GEMINI_API_KEY_1..6` | back media and catalog tools |
@@ -798,8 +802,10 @@ Variables by owner:
 | Billing | `CHARGILY_*` | back |
 | Email | `EMAIL_TRANSPORT` (optional), `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASSWORD`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, optional `EMAIL_PROVIDER_API_KEY` | back |
 
-`back/src/config/index.ts` throws at start if a required variable is missing. These have no fallback: `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CHARGILY_BASE_URL`, `CHARGILY_PUBLIC_KEY`, `CHARGILY_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. The Gemini client needs at least one Gemini key. Email is not required to start in development: the mail service logs messages when no SMTP or SendGrid credentials are set. Production requires either SMTP (`EMAIL_USER` and `EMAIL_PASSWORD`, optionally `EMAIL_HOST`/`EMAIL_PORT`) or `EMAIL_PROVIDER_API_KEY`.
-It has silent fallbacks for `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET` and `INTERNAL_API_KEY`, and `NODE_ENV` defaults to `development`.
+`back/src/config/index.ts` throws at start if a required variable is missing. These have no fallback: `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CHARGILY_BASE_URL`, `CHARGILY_PUBLIC_KEY`, `CHARGILY_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ENCRYPTION_KEY`, `INTERNAL_API_KEY`, `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET`. The Gemini client needs at least one Gemini key. Email is not required to start in development: the mail service logs messages when no SMTP or SendGrid credentials are set. Production requires either SMTP (`EMAIL_USER` and `EMAIL_PASSWORD`, optionally `EMAIL_HOST`/`EMAIL_PORT`) or `EMAIL_PROVIDER_API_KEY`.
+It also refuses the old public value of `INTERNAL_API_KEY`, and outside dev the ones of `OPENWA_API_KEY` and `OPENWA_WEBHOOK_SECRET`. `NODE_ENV` defaults to `development`, so set it on a server.
+
+The encryption key: `back/scripts/reencrypt-secrets.ts` saves old secrets again with `ENCRYPTION_KEY`. Run it once after the key is set. If the key is lost, merchants must connect their shop and carrier again.
 `.env.example` still lists `MESSAGE_HANDLER` and `LANGSMITH_*`, which no code reads.
 
 ---
@@ -812,7 +818,8 @@ It has silent fallbacks for `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET` and `INTER
 - HTTP routes take the merchant from the login token (`req.merchant.merchantId`).
 - gRPC tools take it from the `Conversation` row.
 - WhatsApp webhooks take it from the `WhatsAppSession` row.
-- Known holes: `POST /delivery/webhook/:provider` searches across merchants. The two no-login test routes accept any `merchantId` (dev only: 404 when `NODE_ENV` is not `development`).
+- The delivery webhook looks for the order across merchants, but asks the carrier with the token of the order's own merchant.
+- The two no-login test routes accept any `merchantId` (dev only: 404 when `NODE_ENV` is not `development`).
 
 ### 12.2 Security model today
 
@@ -823,8 +830,8 @@ Good:
 - Non-root user in the agent image.
 
 Weak (details in the report):
-- Hardcoded encryption key, plain text carrier credentials.
-- Public `dev-admin-key` on OpenWA, published database and cache ports.
+- OpenWA runs without `NODE_ENV=production`, so its own checks and its open Swagger page stay in dev mode. Redis has no password.
+- No TLS, no backups and no production images yet.
 - Public `/uploads`. Secrets and phone numbers in logs.
 - No `helmet`, open CORS, no request timeout.
 

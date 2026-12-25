@@ -9,6 +9,7 @@ import psycopg
 import pytest
 from pydantic_ai import models
 
+import config
 import server
 from grpc_gen.agent.v1 import agent_pb2
 from models.backend import BackendMessage
@@ -32,7 +33,7 @@ class FakeContext:
         self.details = ""
 
     def invocation_metadata(self):
-        return [("authorization", f"Bearer {server.INTERNAL_API_KEY}")]
+        return [("authorization", f"Bearer {config.INTERNAL_API_KEY}")]
 
     def set_code(self, code) -> None:
         self.code = code
@@ -86,6 +87,17 @@ def test_a_customer_message_gets_the_reply_of_run_turn(shop):
     assert "3andkom Nike?" in llm1.prompts[0]
     assert shop.calls == [{"name": "searchProducts", "args": {"product": "Nike"}}]
     assert [p.name for p in deps.store.load("c1").shown_products] == ["Nike Air Max"]
+
+
+def test_a_very_long_message_is_cut_before_the_turn(shop, monkeypatch):
+    text = "Nike " * 2000
+    monkeypatch.setattr(server, "get_message", lambda message_id: {"role": "customer", "text": text, "conversationId": "c1"})
+    llm1 = understands(search="Nike")
+
+    server.AgentService(make_deps(shop, llm1)).ProcessMessage(request(), FakeContext())
+
+    assert text[:4000] in llm1.prompts[0]
+    assert text[:4001] not in llm1.prompts[0]
 
 
 def test_the_merchant_settings_reach_the_turn(shop):
@@ -353,6 +365,7 @@ def start(monkeypatch):
     monkeypatch.setattr(server, "default_models", lambda: None)
     monkeypatch.setattr(server, "PostgresTurnResults", FakePostgresResults)
     monkeypatch.setattr(server, "PostgresSessionStore", FakePostgresSessions)
+    monkeypatch.setattr(config, "INTERNAL_API_KEY", "a-real-key")
     monkeypatch.setenv("DATABASE_URL", DATABASE_URL)
     # Set then delete, so monkeypatch also removes the value the server adds.
     monkeypatch.setenv("PYDANTIC_AI_NO_BANNER", "")
@@ -376,6 +389,14 @@ def test_the_agent_does_not_start_without_a_database(start, monkeypatch):
     monkeypatch.delenv("DATABASE_URL")
 
     with pytest.raises(RuntimeError, match="DATABASE_URL"):
+        start()
+
+
+@pytest.mark.parametrize("key", ["", "dev-internal-key"])
+def test_the_agent_does_not_start_without_its_own_internal_key(start, monkeypatch, key):
+    monkeypatch.setattr(config, "INTERNAL_API_KEY", key)
+
+    with pytest.raises(RuntimeError, match="INTERNAL_API_KEY"):
         start()
 
 

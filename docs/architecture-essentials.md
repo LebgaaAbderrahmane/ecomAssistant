@@ -123,7 +123,7 @@ Warning: this mode does not run the full loop.
 - To make the loop work you must publish 50051 and route `back` to your laptop. Do this only in a local `docker-compose.override.yml` that you never commit, and never publish these ports on a server. This setup is not tested in the repo.
 
 There are three env files and they are not the same:
-- root `.env` is read by Docker Compose for every service.
+- root `.env` is read by Docker Compose. `front` and `openwa` get only the few values they need.
 - `ecom_agent/.env` is read only when you run the agent outside Docker.
 - `back/.env` is read only when you run `back` outside Docker.
 Outside Docker, use `127.0.0.1` and not the names `postgres`, `redis`, `back`. Only Postgres (5432) is published for this.

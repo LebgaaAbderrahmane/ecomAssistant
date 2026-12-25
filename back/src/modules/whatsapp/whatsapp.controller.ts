@@ -765,7 +765,7 @@ const SEND_AGAIN_MS = 20_000;
 const MAX_ORDER_MESSAGE_FAILURES = 3;
 
 /** The order waits for the next connection, until the limit. A send that fails because WhatsApp is off does not count. */
-async function orderMessageFailed(id: string, merchantId: string, platformOrderId: string, sessionId: string) {
+async function orderMessageFailed(id: string, merchantId: string, orderNumber: string, sessionId: string) {
   const remote = await readRemoteStatus(sessionId).catch(() => null);
   if (!isWhatsAppConnected(remote?.status)) {
     await prisma.order.update({ where: { id }, data: { notifyPending: true } });
@@ -783,7 +783,7 @@ async function orderMessageFailed(id: string, merchantId: string, platformOrderI
     merchantId,
     "order_message_failed",
     "Message de commande non envoyé",
-    `Le message de la commande #${platformOrderId} n'a pas pu être envoyé après plusieurs essais. Contactez le client.`,
+    `Le message de la commande #${orderNumber} n'a pas pu être envoyé après plusieurs essais. Contactez le client.`,
     "/dashboard/orders",
   );
 }
@@ -855,7 +855,7 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
     }));
   } catch (err) {
     console.error(`[WhatsApp] Failed to send order confirmation for ${platformOrderId}:`, err);
-    await orderMessageFailed(id, merchantId, platformOrderId, waSession.sessionId);
+    await orderMessageFailed(id, merchantId, shownOrderNumber(order), waSession.sessionId);
     return;
   }
   console.log(`[WhatsApp] Order confirmation sent for order ${platformOrderId}`);
