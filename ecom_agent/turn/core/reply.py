@@ -183,12 +183,13 @@ class AskStreet(BaseModel):
 
 
 class Summary(BaseModel):
-    """delivery_cost and total are None when the shop has no price for the wilaya."""
+    """delivery_cost is None when the shop has no price for the wilaya; total is None when delivery_cost is None or currencies differ."""
 
     kind: Literal["summary"] = "summary"
     cart: list[CartItem]
     items_total: Decimal
     delivery_cost: Decimal | None = None
+    delivery_currency: str = "DZD"
     total: Decimal | None = None
     delivery_address: DeliveryAddress
 

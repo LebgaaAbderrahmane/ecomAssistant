@@ -1356,14 +1356,16 @@ def _next_question(session: Session) -> Reply:
     if missing:
         return missing
     items_total = sum((i.unit_price() * i.quantity for i in draft.cart), Decimal(0))
-    # Delivery is in DZD: back never adds it to a price in another currency.
-    known = session.delivery_quote if draft.cart[0].product.currency == "DZD" and not _needs_quote(session) else None
+    known = session.delivery_quote if not _needs_quote(session) else None
     cost = known.cost if known else None
+    # Delivery is in DZD: back never adds it to a price in another currency.
+    same_currency = draft.cart[0].product.currency == "DZD"
     return Summary(
         cart=_cart(session),
         items_total=items_total,
         delivery_cost=cost,
-        total=None if cost is None else items_total + cost,
+        delivery_currency="DZD",
+        total=items_total + cost if cost is not None and same_currency else None,
         delivery_address=session.delivery_address.model_copy(),
     )
 

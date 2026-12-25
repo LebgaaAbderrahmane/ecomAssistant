@@ -51,6 +51,43 @@ def test_the_summary_says_when_the_wilaya_has_no_delivery_price(make_deps, shop,
     assert store.load("c1").state == State.ORDERED
 
 
+def test_a_non_dzd_shop_shows_delivery_in_dzd_separately_in_the_summary(make_deps, shop, store):
+    shop.products[0]["currency"] = "EUR"
+    shop.products[0]["price"] = 50
+
+    sent = fill_draft(make_deps)
+
+    assert '"kind":"summary"' in sent
+    assert '"items_total":"100"' in sent
+    assert '"delivery_cost":"600"' in sent
+    assert '"delivery_currency":"DZD"' in sent
+    assert '"total":null' in sent
+    assert "different currencies" in sent
+    assert "delivery price is not known" not in sent
+    assert store.load("c1").state == State.SUMMARY_SENT
+
+    say(make_deps, "wah", answer="yes")
+    assert store.load("c1").state == State.ORDERED
+    created = shop.orders[shop.current_order_id]
+    assert created["currency"] == "EUR"
+    assert created["deliveryCost"] == 0
+    assert created["totalAmount"] == 100
+
+
+def test_a_non_dzd_shop_still_says_unknown_when_the_wilaya_has_no_delivery_price(make_deps, shop):
+    shop.products[0]["currency"] = "EUR"
+    shop.products[0]["price"] = 50
+    shop._calculateShipping = lambda entities, _key: json.dumps({"error": "none", "outcome": tool_pb2.ExecuteToolResponse.OUTCOME_NOT_FOUND})
+
+    sent = fill_draft(make_deps)
+
+    assert '"items_total":"100"' in sent
+    assert '"delivery_cost":null' in sent
+    assert '"total":null' in sent
+    assert "delivery price is not known" in sent
+    assert "different currencies" not in sent
+
+
 def test_a_new_wilaya_gets_its_own_delivery_price_before_the_yes_counts(make_deps, shop, store):
     fill_draft(make_deps)
     shop.calls.clear()

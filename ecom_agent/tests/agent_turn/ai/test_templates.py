@@ -213,6 +213,48 @@ def test_product_list_shows_price_from_and_option_prices():
     assert "13500 DZD" in single and "44" in single
 
 
+@pytest.mark.parametrize("language", get_args(Language))
+def test_mixed_currency_summary_shows_items_and_delivery_separately(language):
+    eur_nike = Product(id="p1", name="Nike Air Max", price=50, currency="EUR", stock_status="in_stock")
+    summary = Summary(
+        cart=[CartItem(product=eur_nike, quantity=2)],
+        items_total=Decimal("100"),
+        delivery_cost=Decimal("600"),
+        delivery_currency="DZD",
+        total=None,
+        delivery_address=DeliveryAddress(wilaya="Oran", commune="Es Senia", street="rue 5"),
+    )
+
+    text = template_reply(summary, language)
+
+    assert "100 EUR" in text
+    assert "600 DZD" in text
+    assert "700" not in text
+    assert "Total" not in text and "المجموع" not in text
+    assert not any(
+        phrase in text
+        for phrase in ("pas encore connu", "mazal ma 3andnach", "غير معروف", "مازال ما عندناش")
+    )
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_same_currency_summary_shows_delivery_and_total(language):
+    summary = Summary(
+        cart=[CartItem(product=NIKE, quantity=2)],
+        items_total=Decimal("24000"),
+        delivery_cost=Decimal("600"),
+        delivery_currency="DZD",
+        total=Decimal("24600"),
+        delivery_address=DeliveryAddress(wilaya="Oran", commune="Es Senia", street="rue 5"),
+    )
+
+    text = template_reply(summary, language)
+
+    assert "24000 DZD" in text
+    assert "600 DZD" in text
+    assert "24600 DZD" in text
+
+
 ORDER_STATUSES = ("PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED")
 
 

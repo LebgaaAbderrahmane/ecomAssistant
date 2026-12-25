@@ -76,6 +76,7 @@ class Shop(BaseModel):
     gone: list[str] = []
     out_of_stock: list[str] = []
     down: list[str] = []
+    currency: str = "DZD"
 
 
 class Chat(BaseModel):
@@ -145,7 +146,12 @@ def _run_chat(chat: Chat, model_name: str, quick_check: bool, fallback: str = ""
     # Like the agent's own models: the fallback answers only when the first model fails, so it needs no rate limit here.
     backup = [MODELS[fallback]()] if fallback else []
     llm1_backup = [_Counted(m) for m in backup]
-    shop = FakeShop(gone=set(chat.shop.gone), out_of_stock=set(chat.shop.out_of_stock), down=set(chat.shop.down))
+    shop = FakeShop(
+        gone=set(chat.shop.gone),
+        out_of_stock=set(chat.shop.out_of_stock),
+        down=set(chat.shop.down),
+        currency=chat.shop.currency,
+    )
     store = InMemorySessionStore()
     deps = TurnDeps(
         store=store,
@@ -200,7 +206,11 @@ def _merchant_step(step: str, shop: FakeShop, setup: Shop) -> bool:
     order = shop.orders.get(str(shop.current_order_id))
     if step == "@order_created":
         # Like POST /orders/simulate-order: back makes the order, then sends the trigger.
-        shop.add_order({**WEBSITE_ORDER, **setup.website_order})
+        default = {**WEBSITE_ORDER, "currency": setup.currency}
+        if setup.currency != "DZD":
+            default["deliveryCost"] = 0
+            default["totalAmount"] = sum(i["unitPrice"] * i["quantity"] for i in WEBSITE_ORDER["items"])
+        shop.add_order({**default, **setup.website_order})
         return False
     if step == "@shipped" and order:
         order.update(status="SHIPPED", trackingNumber="TRK1")

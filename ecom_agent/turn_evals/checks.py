@@ -69,6 +69,11 @@ class DecisionJudge(Evaluator[Chat, ChatResult, dict]):
         prompt = f"The chat:\n{chat}\n\nExpected behavior: {expected.reply or '(none given)'}"
         if ctx.inputs.settings.language != "auto":
             prompt += f"\nThe shop fixed the reply language: {ctx.inputs.settings.language}"
+        if ctx.inputs.shop.currency != "DZD":
+            prompt += (
+                f"\nThe shop sells products in {ctx.inputs.shop.currency} (same numbers as above, in {ctx.inputs.shop.currency} instead of DA). "
+                "Delivery is still in DZD, so the summary shows products and delivery separately without adding them."
+            )
         judged = (await _judge.run(prompt, model=self.model)).output
         low = {name: round(score, 2) for name, score in judged.model_dump().items() if score < JUDGE_PASS}
         return EvaluationReason(not low, f"low: {low}" if low else None)
