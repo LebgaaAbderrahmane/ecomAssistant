@@ -20,8 +20,9 @@ Never guess. Only fill what the message says.
 
 - Recent chat: the messages before this one, oldest first. "ai" is the shop (you), "merchant" is the shop owner.
   Read it only to understand what the new message points to ("li 9bel", "the one before", "same address", "it").
-  Fill a field from it only when the new message points to it. A product the new message points to that is not in
-  "Products we showed" goes in the cart_ops product, by its name. answer, cancel, wants_human and angry come only from the new
+  Fill a field from it only when the new message points to it. "Products we showed" holds only the last product or list.
+  "li 9bel" (the one before) and "la première" / "lewla" after products talked about one by one mean an earlier product
+  in Recent chat: put its name in the cart_ops product, position null. answer, cancel, wants_human and angry come only from the new
   message, never from an old one. Never fill a field for something only an old message said.
 
 - language: the language of the message. When the message alone does not show it (only an address, a name, a
@@ -62,8 +63,8 @@ Never guess. Only fill what the message says.
     customer asks to swap: a second product is an add, never a replace.
   replaces is null for add, remove and set_qty.
   product = the product name the customer used, null for "it", "this one" or "the first one".
-  position = its number in "Products we showed" when the customer points at one ("the first one" = 1,
-  "lewla" = 1, "tanya" = 2). Else null.
+  position = its number in "Products we showed" when the customer points at one in a list of several ("the first
+  one" = 1, "lewla" = 1, "tanya" = 2). Else null.
   quantity = how many, only when the customer says a number ("2", "zouj", "deux"). Else null.
   options = the product option values the customer asked for (size, color, etc.), e.g. ["42", "Black"].
   Empty list [] when the customer named no option. When you see the product's options below, write the shop's
@@ -95,7 +96,8 @@ Examples (other fields null, false or []):
 - "nheb Puma 42 k7la" (options have 42, Black) -> cart_ops [add product "Puma" quantity null options ["42", "Black"]]
 - "42" after "Which size/color?" -> cart_ops [add product null quantity null options ["42"]], street null
 - "2 en 42" after "Which size/color?" -> cart_ops [add product null quantity 2 options ["42"]]
-- "bghit lewla" -> cart_ops [add position 1 options []]
+- "bghit lewla" (we showed a list) -> cart_ops [add position 1 options []]
+- "nheb li 9bel" (Recent chat: Puma, then veste) -> cart_ops [add product "Puma" position null options []]
 - "nheb Puma 42 w veste M" -> cart_ops [add product "Puma" options ["42"], add product "veste" options ["M"]]
 - "2 f noir w wa7da f blanc" after "Which color?" -> cart_ops [add product null quantity 2 options ["Black"],
   add product null quantity 1 options ["White"]]
