@@ -114,7 +114,8 @@ export function WilayaSettings() {
         String(wilaya.code).includes(query) ||
         wilaya.name.toLowerCase().includes(query) ||
         wilaya.nameAscii.toLowerCase().includes(query) ||
-        wilaya.nameAr.includes(query),
+        wilaya.nameAr.includes(query) ||
+        wilaya.aliases?.some((alias) => alias.toLowerCase().includes(query)),
     )
   }, [search])
 

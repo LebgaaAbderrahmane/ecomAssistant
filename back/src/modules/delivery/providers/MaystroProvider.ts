@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { getWilayaCode } from '@ecomassistant/shared'
+import { toCarrierWilaya } from '@ecomassistant/shared'
 import { AbstractDeliveryProvider } from './AbstractDeliveryProvider.js'
 import type { ParcelInput, ParcelResult, TrackingStatus, FeeQuery, DeliveryWebhook, WebhookStatus } from './types.js'
 
@@ -67,7 +67,7 @@ export class MaystroProvider extends AbstractDeliveryProvider {
   }
 
   async createParcel(order: ParcelInput): Promise<ParcelResult> {
-    const wilaya = getWilayaCode(order.wilaya)
+    const wilaya = toCarrierWilaya(order.wilaya)?.code
     if (!wilaya) {
       throw new Error(`Maystro: unknown wilaya "${order.wilaya}"`)
     }

@@ -4,26 +4,29 @@ export interface WilayaInfo {
   nameAr: string
   nameAscii: string
   communeCount: number
+  // The 1–58 wilaya this new wilaya split from (Loi 26-06 / Décret 26-206).
+  parentCode?: number
+  aliases?: string[]
 }
 
 export const WILAYAS: WilayaInfo[] = [
   { code: 1, name: 'Adrar', nameAr: 'أدرار', nameAscii: 'Adrar', communeCount: 16 },
   { code: 2, name: 'Chlef', nameAr: 'الشلف', nameAscii: 'Chlef', communeCount: 35 },
-  { code: 3, name: 'Laghouat', nameAr: 'الأغواط', nameAscii: 'Laghouat', communeCount: 24 },
+  { code: 3, name: 'Laghouat', nameAr: 'الأغواط', nameAscii: 'Laghouat', communeCount: 12 },
   { code: 4, name: 'Oum El Bouaghi', nameAr: 'أم البواقي', nameAscii: 'Oum El Bouaghi', communeCount: 29 },
-  { code: 5, name: 'Batna', nameAr: 'باتنة', nameAscii: 'Batna', communeCount: 61 },
+  { code: 5, name: 'Batna', nameAr: 'باتنة', nameAscii: 'Batna', communeCount: 53 },
   { code: 6, name: 'Béjaïa', nameAr: 'بجاية', nameAscii: 'Bejaia', communeCount: 52 },
-  { code: 7, name: 'Biskra', nameAr: 'بسكرة', nameAscii: 'Biskra', communeCount: 27 },
+  { code: 7, name: 'Biskra', nameAr: 'بسكرة', nameAscii: 'Biskra', communeCount: 22 },
   { code: 8, name: 'Béchar', nameAr: 'بشار', nameAscii: 'Bechar', communeCount: 11 },
   { code: 9, name: 'Blida', nameAr: 'البليدة', nameAscii: 'Blida', communeCount: 25 },
   { code: 10, name: 'Bouira', nameAr: 'البويرة', nameAscii: 'Bouira', communeCount: 45 },
   { code: 11, name: 'Tamanrasset', nameAr: 'تمنراست', nameAscii: 'Tamanrasset', communeCount: 5 },
-  { code: 12, name: 'Tébessa', nameAr: 'تبسة', nameAscii: 'Tebessa', communeCount: 28 },
-  { code: 13, name: 'Tlemcen', nameAr: 'تلمسان', nameAscii: 'Tlemcen', communeCount: 53 },
-  { code: 14, name: 'Tiaret', nameAr: 'تيارت', nameAscii: 'Tiaret', communeCount: 42 },
+  { code: 12, name: 'Tébessa', nameAr: 'تبسة', nameAscii: 'Tebessa', communeCount: 24 },
+  { code: 13, name: 'Tlemcen', nameAr: 'تلمسان', nameAscii: 'Tlemcen', communeCount: 49 },
+  { code: 14, name: 'Tiaret', nameAr: 'تيارت', nameAscii: 'Tiaret', communeCount: 36 },
   { code: 15, name: 'Tizi Ouzou', nameAr: 'تيزي وزو', nameAscii: 'Tizi Ouzou', communeCount: 67 },
   { code: 16, name: 'Alger', nameAr: 'الجزائر', nameAscii: 'Alger', communeCount: 57 },
-  { code: 17, name: 'Djelfa', nameAr: 'الجلفة', nameAscii: 'Djelfa', communeCount: 36 },
+  { code: 17, name: 'Djelfa', nameAr: 'الجلفة', nameAscii: 'Djelfa', communeCount: 18 },
   { code: 18, name: 'Jijel', nameAr: 'جيجل', nameAscii: 'Jijel', communeCount: 28 },
   { code: 19, name: 'Sétif', nameAr: 'سطيف', nameAscii: 'Setif', communeCount: 60 },
   { code: 20, name: 'Saïda', nameAr: 'سعيدة', nameAscii: 'Saida', communeCount: 16 },
@@ -32,13 +35,13 @@ export const WILAYAS: WilayaInfo[] = [
   { code: 23, name: 'Annaba', nameAr: 'عنابة', nameAscii: 'Annaba', communeCount: 12 },
   { code: 24, name: 'Guelma', nameAr: 'قالمة', nameAscii: 'Guelma', communeCount: 34 },
   { code: 25, name: 'Constantine', nameAr: 'قسنطينة', nameAscii: 'Constantine', communeCount: 12 },
-  { code: 26, name: 'Médéa', nameAr: 'المدية', nameAscii: 'Medea', communeCount: 64 },
+  { code: 26, name: 'Médéa', nameAr: 'المدية', nameAscii: 'Medea', communeCount: 43 },
   { code: 27, name: 'Mostaganem', nameAr: 'مستغانم', nameAscii: 'Mostaganem', communeCount: 32 },
-  { code: 28, name: "M'Sila", nameAr: 'المسيلة', nameAscii: "M'Sila", communeCount: 47 },
+  { code: 28, name: "M'Sila", nameAr: 'المسيلة', nameAscii: "M'Sila", communeCount: 24 },
   { code: 29, name: 'Mascara', nameAr: 'معسكر', nameAscii: 'Mascara', communeCount: 47 },
   { code: 30, name: 'Ouargla', nameAr: 'ورقلة', nameAscii: 'Ouargla', communeCount: 8 },
   { code: 31, name: 'Oran', nameAr: 'وهران', nameAscii: 'Oran', communeCount: 26 },
-  { code: 32, name: 'El Bayadh', nameAr: 'البيض', nameAscii: 'El Bayadh', communeCount: 22 },
+  { code: 32, name: 'El Bayadh', nameAr: 'البيض', nameAscii: 'El Bayadh', communeCount: 15 },
   { code: 33, name: 'Illizi', nameAr: 'إليزي', nameAscii: 'Illizi', communeCount: 4 },
   { code: 34, name: 'Bordj Bou Arréridj', nameAr: 'برج بوعريريج', nameAscii: 'Bordj Bou Arreridj', communeCount: 34 },
   { code: 35, name: 'Boumerdès', nameAr: 'بومرداس', nameAscii: 'Boumerdes', communeCount: 32 },
@@ -65,6 +68,17 @@ export const WILAYAS: WilayaInfo[] = [
   { code: 56, name: 'Djanet', nameAr: 'جانت', nameAscii: 'Djanet', communeCount: 2 },
   { code: 57, name: "El M'Ghair", nameAr: 'المغير', nameAscii: "El M'Ghair", communeCount: 8 },
   { code: 58, name: 'El Meniaa', nameAr: 'المنيعة', nameAscii: 'El Meniaa', communeCount: 3 },
+  { code: 59, name: 'Aflou', nameAr: 'أفلو', nameAscii: 'Aflou', communeCount: 12, parentCode: 3 },
+  { code: 60, name: 'Barika', nameAr: 'بريكة', nameAscii: 'Barika', communeCount: 8, parentCode: 5 },
+  { code: 61, name: 'El Kantara', nameAr: 'القنطرة', nameAscii: 'El Kantara', communeCount: 5, parentCode: 7 },
+  { code: 62, name: 'Bir El Ater', nameAr: 'بئر العاتر', nameAscii: 'Bir El Ater', communeCount: 4, parentCode: 12 },
+  { code: 63, name: 'El Aricha', nameAr: 'العريشة', nameAscii: 'El Aricha', communeCount: 4, parentCode: 13 },
+  { code: 64, name: 'Ksar Chellala', nameAr: 'قصر الشلالة', nameAscii: 'Ksar Chellala', communeCount: 6, parentCode: 14 },
+  { code: 65, name: 'Aïn Ouessara', nameAr: 'عين وسارة', nameAscii: 'Ain Ouessara', communeCount: 10, parentCode: 17, aliases: ['Ain Oussera'] },
+  { code: 66, name: 'Messaad', nameAr: 'مسعد', nameAscii: 'Messaad', communeCount: 8, parentCode: 17 },
+  { code: 67, name: 'Ksar El Boukhari', nameAr: 'قصر البخاري', nameAscii: 'Ksar El Boukhari', communeCount: 21, parentCode: 26 },
+  { code: 68, name: 'Bou Saâda', nameAr: 'بوسعادة', nameAscii: 'Bou Saada', communeCount: 23, parentCode: 28, aliases: ['Boussaada'] },
+  { code: 69, name: 'El Abiodh Sidi Cheikh', nameAr: 'الأبيض سيدي الشيخ', nameAscii: 'El Abiodh Sidi Cheikh', communeCount: 7, parentCode: 32, aliases: ['Labiodh Sidi Cheikh'] },
 ]
 
 export interface CommuneInfo {
@@ -91,7 +105,30 @@ export function getWilayaName(code: number): string | undefined {
 export function getWilayaCode(name: string): number | undefined {
   const target = normalizeName(name)
   if (/^\d{1,2}$/.test(target)) return WILAYAS.find((w) => w.code === Number(target))?.code
-  return WILAYAS.find((w) => normalizeName(w.name) === target || normalizeName(w.nameAr) === target)?.code
+  return WILAYAS.find(
+    (w) =>
+      normalizeName(w.name) === target ||
+      normalizeName(w.nameAr) === target ||
+      w.aliases?.some((alias) => normalizeName(alias) === target),
+  )?.code
+}
+
+/** Parent 1–58 wilaya code for a 59–69 wilaya, or undefined for 1–58. */
+export function getParentWilayaCode(code: number): number | undefined {
+  return WILAYAS.find((w) => w.code === code)?.parentCode
+}
+
+/** Child 59–69 wilaya codes that split from a parent wilaya. */
+export function getChildWilayaCodes(parentCode: number): number[] {
+  return WILAYAS.filter((w) => w.parentCode === parentCode).map((w) => w.code)
+}
+
+/** Maps a 59–69 wilaya back to its 1–58 parent for carriers that still use 58 wilayas. */
+export function toCarrierWilaya(wilaya: string): { code: number; name: string } | undefined {
+  const code = getWilayaCode(wilaya)
+  if (!code) return undefined
+  const targetCode = getParentWilayaCode(code) ?? code
+  return { code: targetCode, name: getWilayaName(targetCode)! }
 }
 
 export function formatPrice(amount: number): string {
