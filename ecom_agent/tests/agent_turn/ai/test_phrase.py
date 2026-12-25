@@ -9,22 +9,35 @@ from turn.ai.phrase import check_reply, phrase
 from turn.ai.prompts.phrase import PHRASE, _GOALS, phrase_prompt
 from turn.ai.prompts.templates import template_text
 from turn.core.reply import (
+    AnythingElse,
     AskCodConfirm,
     AskOption,
     AskWilaya,
     CartChanged,
+    CartFull,
     ConfirmChange,
     DeliveryCost,
+    DeliveryUnknown,
+    DraftClosed,
+    Goodbye,
+    NoMatch,
+    NoOrder,
     OneMoment,
+    OnlyKept,
     OptionGroup,
+    OrderCancelled,
     OrderChanged,
+    OrderConfirmed,
+    OrderStatusInfo,
     PriceChange,
     PriceChanged,
     ProductDetails,
     ProductList,
+    ProductUnavailable,
     QuantityTooHigh,
     Reply,
     Summary,
+    TooLateToChange,
 )
 from turn.core.session import CartItem, DeliveryAddress, Option, Product
 from turn.core.shop_settings import ShopSettings
@@ -282,6 +295,21 @@ SAVED = OrderChanged(cart=[CartItem(product=NIKE, quantity=1)], total_amount=Dec
     "Badelt la commande, total 12600 DA. Mlih?",
     "تمت إضافة Nike Air Max، المجموع 12600 دج. هل هذا مناسب؟",
     "لقد عدلنا طلبك، المجموع 12600 دج. هل هذا مناسب؟",
+    "C'est modifié : Nike Air Max, total 12600 DA. Ça vous va ?",
+    "C'est enregistré : Nike Air Max, total 12600 DA. Autre chose ?",
+    "C'est noté : Nike Air Max, total 12600 DA. Ça vous convient ?",
+    "J'ai retiré l'ancien article, Nike Air Max total 12600 DA. C'est bon ?",
+    "L'article a été supprimé, total 12600 DA. On continue ?",
+    "Votre modification est enregistrée, total 12600 DA. Ça va ?",
+    "C'est bien pris en compte, total 12600 DA. Autre chose ?",
+    "Na7ina l'autre produit, Nike Air Max 12600 DA. Mlih?",
+    "Sejelna Nike Air Max, total 12600 DA. Mlih?",
+    "Tbedlet la commande, total 12600 DA. Mlih?",
+    "نحينا المنتج، المجموع 12600 دج. مليح؟",
+    "سجلنا التعديل، المجموع 12600 دج. مناسب؟",
+    "تم حذف المنتج، المجموع 12600 دج. هل هذا مناسب؟",
+    "تم تعديله، المجموع 12600 دج. هل هذا مناسب؟",
+    "تبدلت الكوموند، المجموع 12600 دج. مليح؟",
 ])
 def test_a_proposed_change_is_never_said_as_done(text):
     assert check_reply(text, [CHANGE])
@@ -300,11 +328,186 @@ def test_a_proposed_change_that_asks_is_right(text):
 def test_a_saved_change_asks_nothing():
     assert check_reply("Votre commande : Nike Air Max, 12600 DA. Vous confirmez ?", [SAVED])
     assert check_reply("Votre commande : Nike Air Max, 12600 DA. Merci de confirmer la commande.", [SAVED])
+    assert check_reply("Votre commande : Nike Air Max, 12600 DA. Merci de valider la commande.", [SAVED])
+    assert check_reply("Validez votre commande : Nike Air Max, 12600 DA.", [SAVED])
+    assert check_reply("تم تعديل طلبك: Nike Air Max، 12600 دج. يرجى أن تؤكد الطلب.", [SAVED])
+    assert check_reply("نؤكد الطلب: Nike Air Max، 12600 دج.", [SAVED])
+    assert check_reply("نأكد الطلب: Nike Air Max، 12600 دج.", [SAVED])
+    assert check_reply("يرجى تثبيت الطلب: Nike Air Max، 12600 دج.", [SAVED])
     assert check_reply("Votre commande est à jour : Nike Air Max, 12600 DA.", [SAVED]) is None
+    assert check_reply("C'est validé : Nike Air Max, 12600 DA.", [SAVED]) is None
     assert check_reply("Votre commande : Nike Air Max, 12600 DA. Vous confirmez ?", [SAVED, AskCodConfirm()]) is None
+    assert check_reply(
+        "On a gardé 1 Nike Air Max, total 12600 DA. Vous confirmez ?",
+        [OnlyKept(product_name="Nike Air Max", quantity=1), SAVED],
+    )
+    assert check_reply(
+        "Montre indisponible. Votre commande : Nike Air Max, 12600 DA. Autre chose ?",
+        [ProductUnavailable(product_name="Montre", ask_other=False), SAVED],
+    )
+    assert check_reply(
+        "Montre indisponible. Votre commande est à jour : Nike Air Max, 12600 DA.",
+        [ProductUnavailable(product_name="Montre", ask_other=False), SAVED],
+    ) is None
+
+
+def test_check_reply_rejects_more_than_one_question():
+    assert check_reply("Dans quelle wilaya êtes-vous ? Et quelle commune ?", [AskWilaya()]) == "ask at most one question in a message"
+    assert check_reply("واش من لون تحب؟ واش من طاي؟", [AskWilaya()]) == "ask at most one question in a message"
+    assert check_reply("Nike Air Max : 12 000 DA. Vous la voulez ? Quelle taille ?", [ProductList(query="Nike", products=[NIKE])]) is not None
+    assert check_reply("Dans quelle wilaya êtes-vous ??", [AskWilaya()]) is None
+    assert check_reply("Dans quelle wilaya êtes-vous ?", [AskWilaya()]) is None
+
+
+@pytest.mark.parametrize(("replies", "bad_text", "good_text"), [
+    (
+        [DeliveryCost(wilaya="Oran", cost=Decimal("600"))],
+        "La livraison vers Oran coûte 600 DA. Vous voulez compléter la commande ?",
+        "La livraison vers Oran coûte 600 DA.",
+    ),
+    (
+        [OrderConfirmed(product_name="Nike Air Max")],
+        "Votre commande est confirmée. Besoin d'autre chose ?",
+        "Votre commande est confirmée. Nous l'expédions très vite.",
+    ),
+    (
+        [OrderCancelled(product_name="Nike Air Max")],
+        "Votre commande est annulée. Voulez-vous autre chose ?",
+        "Votre commande est annulée.",
+    ),
+    (
+        [DeliveryUnknown(place="Tizi")],
+        "Je ne connais pas le prix vers Tizi. Autre chose ?",
+        "Je ne connais pas le prix de la livraison vers Tizi.",
+    ),
+    (
+        [OrderStatusInfo(status="CONFIRMED", product_name="Nike Air Max", quantity=1, tracking_number=None)],
+        "Votre commande est confirmée. Autre chose ?",
+        "Votre commande de Nike Air Max est confirmée.",
+    ),
+    (
+        [NoOrder()],
+        "Aucune commande à votre nom. Vous voulez commander ?",
+        "Nous n'avons aucune commande à votre nom.",
+    ),
+    (
+        [Goodbye()],
+        "Avec plaisir ! Besoin d'autre chose ?",
+        "Avec plaisir ! Je suis là si besoin.",
+    ),
+    (
+        [TooLateToChange()],
+        "Trop tard pour modifier. Autre chose ?",
+        "Désolé, cette commande ne peut plus être modifiée.",
+    ),
+    (
+        [DraftClosed()],
+        "D'accord, on laisse tomber. Autre chose ?",
+        "D'accord, on laisse la commande.",
+    ),
+    (
+        [CartFull(product_name="Montre", max_items=10)],
+        "Max 10 articles par commande. On continue ?",
+        "Max 10 articles par commande, Montre n'a pas été ajoutée.",
+    ),
+    (
+        [OnlyKept(product_name="Nike Air Max", quantity=1)],
+        "On a gardé 1 Nike Air Max. Ça vous va ?",
+        "La commande garde 1 Nike Air Max.",
+    ),
+    (
+        [PriceChanged(lines=[PriceChange(product_name="Nike Air Max", price=Decimal("13000"), currency="DZD")])],
+        "Le prix de Nike Air Max est passé à 13 000 DA. On continue ?",
+        "Désolé, Nike Air Max est maintenant à 13 000 DA.",
+    ),
+    (
+        [ProductDetails(product=NIKE, description="Coton", has_photo=False)],
+        "Nike Air Max à 12 000 DA, en coton. Vous la voulez ?",
+        "Nike Air Max à 12 000 DA, en coton.",
+    ),
+    (
+        [NoMatch(query="iPhone", ask_other=False)],
+        "Nous n'avons pas iPhone. Vous voulez autre chose ?",
+        "Nous n'avons pas iPhone.",
+    ),
+    (
+        [ProductUnavailable(product_name="Nike Air Max", ask_other=False)],
+        "Nike Air Max n'est plus disponible. Autre chose ?",
+        "Nike Air Max n'est plus disponible.",
+    ),
+])
+def test_pure_non_question_replies_reject_any_question(replies, bad_text, good_text):
+    assert check_reply(bad_text, replies) == "answer only what is in What to say; do not ask a question"
+    assert check_reply(good_text, replies) is None
+
+
+def test_ask_other_and_mixed_replies_still_allow_one_question():
+    assert check_reply("Nous n'avons pas iPhone. Autre chose ?", [NoMatch(query="iPhone", ask_other=True)]) is None
+    assert check_reply("Nike Air Max n'est plus disponible. Autre chose ?", [ProductUnavailable(product_name="Nike Air Max", ask_other=True)]) is None
+    assert check_reply(
+        "La livraison vers Oran coûte 600 DA. Quelle est votre wilaya ?",
+        [DeliveryCost(wilaya="Oran", cost=Decimal("600")), AskWilaya()],
+    ) is None
+
+
+def test_phrase_prompt_forbids_unsolicited_questions_and_saved_on_anything_else():
+    assert "at most ONE question" in PHRASE
+    assert "no question" in PHRASE.casefold()
+    assert "confirm the order is saved" not in _GOALS["anything_else"].casefold()
+    assert "saved" in _GOALS["anything_else"].casefold()
+
+
+@pytest.mark.parametrize("text", [
+    "Votre commande est enregistrée. Autre chose ?",
+    "Votre commande a bien été confirmée. Avez-vous besoin d'autre chose ?",
+    "Votre commande est bien prise en compte. Autre chose ?",
+    "C'est bien enregistré. Autre chose ?",
+    "La commande ta3ek msejla. Thab haja okhra?",
+    "La commande ta3ek confirmée. Thab haja okhra?",
+    "Sejelna la commande ta3ek. Thab haja okhra?",
+    "الكوموند تاعك مسجلة. تحب حاجة أخرى؟",
+    "الكوموند تاعك تأكدت. تحب حاجة أخرى؟",
+    "تم تسجيل طلبك. هل تحتاج شيئًا آخر؟",
+    "طلبك تم تسجيله. هل تحتاج شيئًا آخر؟",
+    "تم تأكيد طلبك. هل تحتاج شيئًا آخر؟",
+    "سجلنا طلبك. هل تحتاج شيئًا آخر؟",
+])
+def test_anything_else_rejects_claiming_order_was_saved(text):
+    assert check_reply(text, [AnythingElse()]) is not None
+
+
+@pytest.mark.parametrize("text", [
+    "Avez-vous besoin d'autre chose ?",
+    "Thab haja okhra?",
+    "تحب حاجة أخرى؟",
+    "هل تحتاج شيئًا آخر؟",
+    "Votre commande contient 1 Nike Air Max. Autre chose ?",
+])
+def test_anything_else_accepts_plain_question(text):
+    assert check_reply(text, [AnythingElse()]) is None
+
+
+def test_phrase_retries_on_extra_question_and_saved_claim():
+    delivery = [DeliveryCost(wilaya="Oran", cost=Decimal("600"))]
+    script = _ScriptModel([
+        "La livraison vers Oran coûte 600 DA. Vous voulez passer la commande ?",
+        "La livraison vers Oran coûte 600 DA.",
+    ])
+    assert phrase(delivery, "french", ShopSettings(), script.model) == "La livraison vers Oran coûte 600 DA."
+    assert len(script.prompts) == 2
+
+    hello = [AnythingElse()]
+    script2 = _ScriptModel([
+        "Votre commande est enregistrée. Autre chose ?",
+        "Avez-vous besoin d'autre chose ?",
+    ])
+    assert phrase(hello, "french", ShopSettings(), script2.model) == "Avez-vous besoin d'autre chose ?"
+    assert len(script2.prompts) == 2
 
 
 def test_a_template_passes_its_own_check():
     for language in get_args(Language):
         assert check_reply(template_text([CHANGE], language), [CHANGE]) is None, language
         assert check_reply(template_text([SAVED], language), [SAVED]) is None, language
+        assert check_reply(template_text([SAVED, OrderConfirmed(product_name="Nike Air Max")], language), [SAVED, OrderConfirmed(product_name="Nike Air Max")], language=language) is None, language
+        assert check_reply(template_text([AnythingElse()], language), [AnythingElse()], language=language) is None, language

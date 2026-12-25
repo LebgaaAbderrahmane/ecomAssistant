@@ -1,9 +1,11 @@
 """The eval tools themselves: the fake shop follows back's order rules, and the checks catch false writes."""
 import json
+from pathlib import Path
 
+from pydantic_evals import Dataset
 from pydantic_evals.evaluators import EvaluatorContext
 
-from turn_evals.chat import ChatResult, Expected, Turn
+from turn_evals.chat import Chat, ChatResult, Expected, Turn
 from turn_evals.checks import NoRepeatedReplies, OrderResults
 from turn_evals.fake_shop import FakeShop
 
@@ -103,3 +105,15 @@ def test_no_repeated_replies_catches_exact_and_near_duplicates():
         "La livraison vers Oran coûte 600 DA.",
     ]) is True
     assert _repeat_check(["Nike Air Max : 12 000 DA.", "Vous êtes de quelle wilaya ?"]) is True
+
+
+def test_normal_eval_cases_load_and_include_reply_wording_cases():
+    path = Path(__file__).resolve().parents[1] / "turn_evals" / "cases" / "normal.yaml"
+    dataset = Dataset[Chat, Expected, dict].from_file(path)
+    names = [case.name for case in dataset.cases]
+    assert len(names) == len(set(names))
+    assert {
+        "delivery_after_confirmed_no_extra_question",
+        "hello_after_confirmed_does_not_say_saved",
+        "change_confirmed_order_propose_then_save_no_reconfirm",
+    }.issubset(names)

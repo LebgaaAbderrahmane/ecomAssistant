@@ -10,7 +10,7 @@ from .test_chat_order import fill_draft, op, ordered, say
 from .test_recent_messages import chat, reads
 
 
-REMINDER = "Mazal m3ana? T'confirmi la commande?"
+REMINDER = "Mazal m3ana, t'confirmi la commande?"
 
 
 def remind(make_deps, shop=ShopSettings(), llm2=None):

@@ -461,3 +461,31 @@ cases:
     created_with: {productId: p4, variantId: p4-42-blk, optionLabel: "42 / Black", quantity: 1, totalAmount: 10100}
     reply: answers every side question (Oran 600 DA, Zara 7000/8500 DA, Puma options once without 44), keeps re-asks short and varied, summarizes 42 / Black at 9500 DA and confirms
   metadata: {lang: derdja_latin}
+
+# Reply wording and guards (#235, #236, #199)
+- name: delivery_after_confirmed_no_extra_question
+  inputs:
+    steps: ["Je veux Nike Air Max", "Oran, Es Senia, rue 5", "Oui", "C'est combien la livraison à Alger ?"]
+  expected_output:
+    results: [created, confirmed]
+    writes_before_last: true
+    reply: gives only the delivery price to Alger (400 DA), short, with no extra question and no offer to confirm or complete the order
+  metadata: {lang: french}
+
+- name: hello_after_confirmed_does_not_say_saved
+  inputs:
+    steps: ["nheb Nike wa7da", "Oran, Es Senia, rue 5", "wah", "salam"]
+  expected_output:
+    results: [created, confirmed]
+    writes_before_last: true
+    reply: asks briefly if the customer needs anything else, without saying an order was saved, created, or confirmed
+  metadata: {lang: derdja_latin}
+
+- name: change_confirmed_order_propose_then_save_no_reconfirm
+  inputs:
+    steps: ["Je veux Nike Air Max", "Oran, Es Senia, rue 5", "Oui", "Mets 2 Nike Air Max", "Oui"]
+  expected_output:
+    results: [created, confirmed, changed]
+    writes_before_last: true
+    reply: before the yes, only proposes 2 Nike Air Max at 24600 DA without saying the change was already made; after the yes, confirms the change is saved without asking to confirm the order again
+  metadata: {lang: french}

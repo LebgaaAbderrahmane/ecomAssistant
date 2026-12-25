@@ -199,3 +199,10 @@ def test_product_list_shows_price_from_and_option_prices():
     )
     assert "12000 DZD" in single and "42, 43" in single
     assert "13500 DZD" in single and "44" in single
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_anything_else_template_does_not_say_order_is_saved(language):
+    text = template_reply(AnythingElse(), language).casefold()
+    for forbidden in ("msejla", "enregistr", "confirm", "مسجلة", "تم تسجيل"):
+        assert forbidden not in text, f"{forbidden!r} found in {language}: {text}"

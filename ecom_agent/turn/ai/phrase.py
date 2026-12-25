@@ -11,23 +11,31 @@ from turn.ai.prompts.phrase import FACTS, PHRASE, phrase_prompt
 from turn.ai.prompts.templates import template_text
 from turn.ai.reply_language import LANGUAGE_NAMES, in_language
 from turn.core.reply import (
+    AnythingElse,
     AskWhich,
     CartChanged,
     CartFull,
     ConfirmChange,
     DeliveryCost,
     DeliveryUnknown,
+    DraftClosed,
+    Goodbye,
+    NoMatch,
+    NoOrder,
     OneMoment,
     OnlyKept,
+    OrderCancelled,
     OrderChanged,
     OrderConfirmed,
     OrderStatusInfo,
     PriceChanged,
     ProductDetails,
     ProductList,
+    ProductUnavailable,
     QuantityTooHigh,
     Reply,
     Summary,
+    TooLateToChange,
 )
 from turn.core.shop_settings import ShopSettings
 from turn.core.understood import Language
@@ -44,18 +52,68 @@ _CURRENCY_NUM_RE = re.compile(
     re.IGNORECASE,
 )
 _TWO_WORDS_RE = re.compile(r"\b(?:zouj|zoj|deux|زوج|اثنان|اثنين|اثنتين)\b", re.IGNORECASE)
+_QUESTION_RE = re.compile(r"[?؟]+")
 # Read on _norm_text: no accents, no punctuation.
 _SAID_DONE_RE = re.compile(
-    r"\b(?:sayi|c est fait|a (?:bien )?ete (?:bien )?(?:modifie|ajoute|change|mise? a jour)\w*"
-    r"|commande est (?:bien )?(?:modifie|changee?|mise a jour)\w*"
-    r"|(?:j ai|nous avons|on a) (?:bien )?(?:modifie|ajoute|change|mis a jour)"
-    r"|b[ae]d+[ae]l(?:na|t)\w*|z[ea]dna\w*|zedt\w*"
-    r"|(?:تم|تمت) (?:تعديل|تغيير|اضافة|تحديث|حفظ)|صايي|عدلنا\w*|عدلت\w*|غيرنا\w*|اضفنا\w*|بدلنا\w*|زدنا\w*|زدت\w*)\b",
+    r"\b(?:sayi"
+    r"|c est (?:bien )?(?:fait|modifiee?|changee?|ajoutee?|enregistree?|notee?|retiree?|enlevee?|supprimee?|remplacee?|mise? a jour)"
+    r"|a (?:bien )?ete (?:bien )?(?:modifie|ajoute|change|mise? a jour|retire|enleve|supprime|remplace|enregistre)\w*"
+    r"|commande est (?:bien )?(?:modifie|changee?|mise a jour|enregistree?)\w*"
+    r"|(?:j ai|nous avons|on a) (?:bien )?(?:modifie|ajoute|change|mis a jour|retire|enleve|supprime|remplace|mis|enregistre)"
+    r"|est (?:bien )?enregistree?|bien prise? en compte"
+    r"|b[ae]d+[ae]l(?:na|t)\w*|z[ea]dna\w*|z[ea]dt\w*|na[7h]i(?:na|t)\w*|s[ea]j+el(?:na|t)\w*"
+    r"|tbedl(?:et|at)\w*|tzad(?:et|at)\w*|tna[7h](?:at|et)\w*"
+    r"|(?:تم|تمت) (?:تعديل|تغيير|اضافة|تحديث|حفظ|حذف|ازالة|استبدال|تسجيل)\w*|صايي"
+    r"|عدلنا\w*|عدلت\w*|غيرنا\w*|غيرت\w*|اضفنا\w*|اضفت\w*|بدلنا\w*|بدلت\w*|زدنا\w*|زدت\w*"
+    r"|نحينا\w*|نحيت\w*|حذفنا\w*|حذفت\w*|سجلنا\w*|سجلت\w*|حفظنا\w*|حفظت\w*|استبدلنا\w*|استبدلت\w*"
+    r"|تبدلت\w*|تعدلت\w*|تغيرت\w*|تزادت\w*|تنحات\w*)\b",
 )
-_ASKS_CONFIRM_RE = re.compile(r"\b(?:confirme[rz]|t?confirmi|اكد|تاكد|تاكيد)\b")
+_ASKS_CONFIRM_RE = re.compile(
+    r"\b(?:confirme[rz]|t?confirmi|valide[rz]|valides|valide (?:la|votre|ta) commande"
+    r"|اكد|تاكد|(?<!تم )تاكيد|توكد|نوكد|ناكد|(?<!تم )تثبيت)\b",
+)
+_SAID_SAVED_RE = re.compile(
+    r"\b(?:commande (?:a (?:bien )?ete |est )?(?:bien )?"
+    r"(?:enregistree?|confirmee?|validee?|creee?|passee?|sauvegardee?|prise en compte)"
+    r"|(?:j ai|nous avons|on a) (?:bien )?(?:enregistre|confirme|valide|cree|passe|sauvegarde)"
+    r" (?:votre |la |ta |une )?commande"
+    r"|c est (?:bien )?(?:enregistre|confirme|valide|sauvegarde)"
+    r"|est (?:bien )?(?:enregistree?|sauvegardee?)"
+    r"|bien (?:enregistree?|confirmee?|validee?|sauvegardee?|prise? en compte)"
+    r"|commande (?:ta3ek |ta3kom )?(?:rah[ai]? )?"
+    r"(?:msejl\w*|msajl\w*|confirmee?|validee?|tconfirmat|enregistree?)"
+    r"|msejl\w*|msajl\w*|s[ea]j+el(?:na|t)\w*|confirmina|confirmit|tconfirmat"
+    r"|(?:derna|khdemna) (?:la )?commande"
+    r"|(?:تم|تمت) (?:تسجيل|تاكيد|حفظ|انشاء|تثبيت|اعتماد)\w*"
+    r"|مسجل\w*|متسجل\w*|تسجلت\w*|تاكدت\w*|تثبتت\w*"
+    r"|(?:سجلنا|سجلت|اكدنا|اكدت|حفظنا|حفظت|ثبتنا|ثبتت)\w*"
+    r"|(?:طلب\w*|كوموند) (?:تاعك |تاعكم )?(?:راهي |راه |راها )?(?:موكد\w*|محفوظ\w*))\b",
+)
 # Nothing in these replies needs an answer.
-_NO_QUESTION = (OrderChanged, OrderConfirmed, DeliveryCost, DeliveryUnknown, OrderStatusInfo)
+_NO_QUESTION = (
+    OrderChanged,
+    OrderConfirmed,
+    OrderCancelled,
+    DeliveryCost,
+    DeliveryUnknown,
+    OrderStatusInfo,
+    NoOrder,
+    Goodbye,
+    TooLateToChange,
+    DraftClosed,
+    CartFull,
+    OnlyKept,
+    PriceChanged,
+    ProductDetails,
+    OneMoment,
+)
 _NON_WORD_RE = re.compile(r"[^\w\s]+", re.UNICODE)
+
+
+def _is_no_question(reply: Reply) -> bool:
+    if isinstance(reply, NoMatch | ProductUnavailable):
+        return not reply.ask_other
+    return isinstance(reply, _NO_QUESTION)
 
 
 def _norm_text(text: str) -> str:
@@ -227,12 +285,24 @@ def check_reply(
     facts = FACTS.dump_json(replies).decode().replace("\\n", " ")
     if language and not in_language(text, language, f"{shop_name} {facts}"):
         return f"wrong language: write the whole reply in {LANGUAGE_NAMES[language]}"
-    asks = "?" in text or "؟" in text
+    question_count = len(_QUESTION_RE.findall(text))
+    asks = question_count > 0
+    all_no_question = bool(replies) and all(_is_no_question(r) for r in replies)
+    if all_no_question:
+        if any(isinstance(r, OrderChanged) for r in replies) and (asks or _ASKS_CONFIRM_RE.search(norm)):
+            return "the change is saved already: ask nothing, and do not ask to confirm"
+        if asks:
+            return "answer only what is in What to say; do not ask a question"
+    if question_count > 1:
+        return "ask at most one question in a message"
     if any(isinstance(r, ConfirmChange) for r in replies) and (not asks or _SAID_DONE_RE.search(norm)):
         return "the change is NOT made yet: only propose it, and end by asking if we should make it"
-    asks_again = asks or bool(_ASKS_CONFIRM_RE.search(norm))
-    if asks_again and any(isinstance(r, OrderChanged) for r in replies) and all(isinstance(r, _NO_QUESTION) for r in replies):
-        return "the change is saved already: ask nothing, and do not ask to confirm"
+    if (
+        any(isinstance(r, AnythingElse) for r in replies)
+        and not any(isinstance(r, OrderConfirmed | OrderChanged) for r in replies)
+        and _SAID_SAVED_RE.search(norm)
+    ):
+        return "nothing was saved for this message: do not say the order is saved, created, or confirmed"
 
     found = _extract_numbers(text)
     required_prices, allowed_prices, required_qtys = _required_and_allowed(replies)

@@ -324,10 +324,10 @@ _TEXT: dict[str, dict[Language, str]] = {
         "arabic": "عذرًا، «{product_name}» لم يعد متوفرًا.",
     },
     "anything_else": {
-        "derdja_latin": "La commande ta3ek msejla. Thab haja okhra?",
-        "derdja_arabic": "الكوموند تاعك مسجلة. تحب حاجة أخرى؟",
-        "french": "Votre commande est enregistrée. Autre chose ?",
-        "arabic": "تم تسجيل طلبك. هل تحتاج شيئًا آخر؟",
+        "derdja_latin": "Thab haja okhra?",
+        "derdja_arabic": "تحب حاجة أخرى؟",
+        "french": "Avez-vous besoin d'autre chose ?",
+        "arabic": "هل تحتاج شيئًا آخر؟",
     },
     "quantity_too_high": {
         "derdja_latin": "Max {max_quantity} f kol commande. Ch7al thab?",

@@ -35,11 +35,11 @@ def test_yes_confirms_the_order(make_deps, shop, store):
 
 def test_no_then_yes_asks_are_you_sure_then_confirms(make_deps, shop, store):
     run_turn(order_created(), make_deps(understands(), phrases("...")))
-    llm2 = phrases("Mt2akked? Nkhalliw la commande?")
+    llm2 = phrases("Mt2akked, nkhalliw la commande?")
 
     out = run_turn(customer_says("la"), make_deps(understands(answer="no"), llm2))
 
-    assert out.reply == "Mt2akked? Nkhalliw la commande?"
+    assert out.reply == "Mt2akked, nkhalliw la commande?"
     assert "ask_keep_order" in llm2.prompts[0]
     assert shop.calls == []
     assert store.load("c1").state == State.COD_PENDING
