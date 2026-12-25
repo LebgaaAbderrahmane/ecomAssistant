@@ -287,8 +287,8 @@ describe('WhatsApp reliability', { skip: !TEST_DATABASE_URL || !TEST_REDIS_URL }
 
         assert.equal((await webhook('message.received', data)).status, 200);
 
-        const { id } = await savedMessage(data.id);
-        assert.deepEqual((await load.messageQueue.getJob(id))?.data, { messageId: id });
+        const { id, conversationId } = await savedMessage(data.id);
+        assert.deepEqual((await load.messageQueue.getJob(id))?.data, { messageId: id, conversationId });
       });
     }
 
@@ -302,15 +302,35 @@ describe('WhatsApp reliability', { skip: !TEST_DATABASE_URL || !TEST_REDIS_URL }
     });
   });
 
-  it('a Follow-up job that runs late at night waits for the morning', async (t) => {
-    t.mock.timers.enable({ apis: ['Date'], now: new Date('2030-01-01T23:00:00Z') });
-    const { followUpWorker } = await import('../workers/followUp.worker');
+  it('a Follow-up job waits while a message of the same Conversation is first', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2030-01-01T12:00:00Z') });
+    const { takePlace } = await import('../queues/conversationLine');
+    await import('../workers/followUp.worker');
     const { enqueueFollowUp, followUpQueue } = await import('../queues/followUp.queue');
     const conversationId = randomUUID();
+    await takePlace(conversationId, load.messageQueue.toKey(randomUUID()));
     await enqueueFollowUp({ conversationId, plannedAt: 1, step: 0, steps: 1 }, 0);
     const job = () => followUpQueue.getJob(`${conversationId}-1-0`);
 
     for (let i = 0; i < 50 && !(await (await job())?.isDelayed()); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+
+    assert.equal(await (await job())?.isDelayed(), true);
+    assert.equal((await job())!.attemptsMade, 0);
+  });
+
+  it('a Follow-up job that runs late at night waits for the morning, and no message waits for it', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2030-01-01T23:00:00Z') });
+    const { followUpWorker } = await import('../workers/followUp.worker');
+    const { enqueueFollowUp, followUpQueue } = await import('../queues/followUp.queue');
+    const { takePlace } = await import('../queues/conversationLine');
+    const { redis } = await import('../config');
+    const conversationId = randomUUID();
+    await takePlace(conversationId, followUpQueue.toKey(`${conversationId}-1-0`));
+    await enqueueFollowUp({ conversationId, plannedAt: 1, step: 0, steps: 1 }, 0);
+    const job = () => followUpQueue.getJob(`${conversationId}-1-0`);
+
+    for (let i = 0; i < 50 && !(await (await job())?.isDelayed()); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(await redis.exists(`conversation-line:${conversationId}`), 0);
     await followUpWorker.close();
 
     const waiting = await job();

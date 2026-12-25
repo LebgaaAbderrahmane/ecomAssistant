@@ -4,6 +4,9 @@ export const MESSAGE_JOB_BACKOFF = { type: 'exponential' as const, delay: 20_000
 export const MESSAGE_JOB_REMOVE_ON_COMPLETE = 1000;
 export const MESSAGE_JOB_REMOVE_ON_FAIL = 5000;
 
+// A job can be active for a moment while it waits its turn, so more than one restart can hit it.
+export const MAX_STALLED_COUNT = 5;
+
 /** A message that waits for a busy conversation must still have a try left when the lock is free. */
 export const assertRetriesOutlastTurnLock = (lockSeconds: number): void => {
   const retriesMs = MESSAGE_JOB_BACKOFF.delay * (2 ** (MESSAGE_JOB_ATTEMPTS - 1) - 1);

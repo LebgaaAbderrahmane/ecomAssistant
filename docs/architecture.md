@@ -199,14 +199,27 @@ Metric definitions are in `docs/metrics/README.md`.
 
 | Queue | Producer | Worker | What it does | Attempts |
 |---|---|---|---|---|
-| `message` | WhatsApp webhook, fake messages; website orders, `bulk-hold` resume and escalation resolve (agent events) | `relay.worker.ts` (concurrency 5) | Calls the agent for one message (see section 8.1), or tells it about `order_created` / `handback` (8.2, 8.4). When the last try of a customer message fails, the customer is told a person will answer, and the chat goes to a human | 5, backoff 20 s exponential (the AI limits count per minute) |
+| `message` | WhatsApp webhook, fake messages; website orders, `bulk-hold` resume and escalation resolve (agent events) | `relay.worker.ts` (concurrency 5) | Calls the agent for one message (see section 8.1), or tells it about `order_created` / `handback` (8.2, 8.4). When the last try of a customer message fails, the customer is told a person will answer, and the chat goes to a human | 5, backoff 20 s exponential (the AI limits count per minute). One job at a time per Conversation, see 4.6.1 |
 | `order-confirmation` | `orders.service.ts::ingestOrder` | `order.worker.ts` (concurrency 5) | Sends the confirmation text for an order. It skips an order that is not `PENDING` | 3, backoff 2 s exponential |
 | `follow-up` | `followUps.plan.ts::planFollowUpsFor`, after every delivered agent reply or COD confirmation text | `followUp.worker.ts` (concurrency 5) | A delayed job per wait time. Sends one Follow-up (see section 8.6) | 3, backoff 5 s exponential |
 | `email` | auth service | `email.worker.ts` | Sends localized verification/reset emails through the configured mail transport (SMTP, SendGrid or dev log). Job payloads carry a short-lived Redis `codeRef`, never the plaintext code | with backoff |
 
 Queue names and options are in `back/src/queues/`.
-`follow-up` is the only queue with delayed jobs.
+`follow-up` is the only queue where jobs are planned for later. A `message` job is delayed too, when it waits its turn or its next try.
 `sessionCheck.worker.ts` has no queue: it is a one-minute timer inside `back` (see 5.2).
+
+#### 4.6.1 The line of a Conversation (`queues/conversationLine.ts`)
+
+The jobs of one Conversation reach the agent one at a time, in arrival order. Other Conversations run at the same time.
+
+- **The line.** A Redis sorted set `conversation-line:<conversationId>` holds the job keys. A customer message takes a place when its row is saved, so a voice note keeps its place while it is read. `order_created` and `handback` take it just before they are queued. A Follow-up takes it when it is due, not when it is planned.
+- **Arrival** is the moment the webhook reaches `back`. OpenWA sends webhooks in parallel, so `handleWebhook` saves the messages of one sender one after the other (in memory, for one `back` process). OpenWA downloads a file before it sends the webhook, so a photo can still arrive after a text that was written later.
+- **Who runs.** The `message` and `follow-up` workers first call `waitUntilFirst`. Only the first job of the line runs. Another job is delayed for 500 ms and checks again. This is not a failure and uses no try.
+- **No lock to free.** A place ends when BullMQ has finished its job (done, or failed for good). BullMQ's own job lock (30 s by default, longer than the longest agent call, renewed while the job runs) covers a crash: when `back` dies, the same job runs again, usually in 1 to 2 minutes, and still before the others. A message whose result the agent already saved gets no second Turn (6.2.1). The line is deleted 7 days after its last use.
+- **A failed job keeps its place.** The next message waits for its new try, so the order is never broken. The wait ends by itself: the tries stop after 5 minutes (plus the time of the calls), then the chat goes to a human and the messages behind it stay silent. An event that fails 5 times is dropped and the line goes on. So when the agent stays off, a message behind an event starts its own 5 minutes after the event's 5 minutes. The other choice was to let the next message pass, because the agent reads its unread messages first. It was not taken: when the agent was off or busy, it never saved the first message, so the second one would be answered before it.
+- **A place with no job** (a voice note still being read, a message that could not enter the queue) is kept for 60 s, then given up. The message then goes to the end of the line.
+- **Night.** A Follow-up that waits for the morning leaves the line.
+- **Logs.** `[line] ... waited N s` when a job waited more than 30 s before its first try. There are no metrics.
 
 Email delivery lives in `back/src/modules/mail/`. `resolveMailTransport` selects SMTP, SendGrid or the development log transport; SMTP uses Nodemailer with Gmail defaults (`smtp.gmail.com:465`, implicit TLS) and the `EMAIL_*` variables also used by `usthb-mosque-platform`. Templates are FR/EN/AR with escaped HTML and RTL Arabic; the auth service stores the OTP transiently in Redis (`mail-code:<ref>`, 15 min) and passes only `codeRef` to BullMQ.
 
@@ -421,7 +434,7 @@ Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOST
 5. Save media to disk. Map the WhatsApp type to `text`, `voice` or `image`.
 6. Create the `Message` row (`IN`, `CUSTOMER`) with the WhatsApp id in `whatsappMessageId`, and update `lastMessageAt`. A redelivered webhook (id already stored) is skipped.
 7. For voice, the text becomes the transcript. For images, it becomes the customer's own text, then `[Photo: <description>]` on a new line. When the file is missing or cannot be read, `Message.text` is empty, also when the customer wrote something with the photo, and `content` keeps their words or a placeholder for the Inbox. Skipped when the customer is blocked, or the agent is off or paused by the plan.
-8. Enqueue a `message` job. Its job id is the message id. If Redis fails or does not answer in 5 s, `Message.queueFailedAt` is set and the webhook answers 500. OpenWA sends it again (3 tries, about 15 s in total), and step 6 then queues the saved message instead of skipping it. After the last try the message stays in the Inbox with no answer from the agent.
+8. Enqueue a `message` job. Its job id is the message id. It runs in arrival order (4.6.1). If Redis fails or does not answer in 5 s, `Message.queueFailedAt` is set and the webhook answers 500. OpenWA sends it again (3 tries, about 15 s in total), and step 6 then queues the saved message instead of skipping it. After the last try the message stays in the Inbox with no answer from the agent.
 
 Not handled: groups and messages from the merchant's own number are not filtered out. Video, documents, locations and reactions become a placeholder or empty text.
 
@@ -486,7 +499,7 @@ How `run_turn()` is called:
 
 `back` sends the same message again when the call fails (BullMQ, up to 5 tries). The Turn must be safe to repeat.
 
-- **One Turn at a time per Conversation.** The guard takes a Postgres advisory lock on the `conversation_id` (`pg_advisory_lock(hashtextextended(...))`). It uses its own connection. Postgres frees the lock when the connection closes, so a crash cannot leave it stuck. Without `DATABASE_URL` (tests, evals) it uses a lock in the process instead.
+- **One Turn at a time per Conversation.** `back` already sends one call at a time (4.6.1), so this is a second safety. The guard takes a Postgres advisory lock on the `conversation_id` (`pg_advisory_lock(hashtextextended(...))`). It uses its own connection. Postgres frees the lock when the connection closes, so a crash cannot leave it stuck. Without `DATABASE_URL` (tests, evals) it uses a lock in the process instead.
 - **Wait limit.** A Turn waits up to `TURN_LOCK_TIMEOUT_SECONDS` (10). Then `ProcessMessage` answers the gRPC status `UNAVAILABLE`, and `back` retries later.
 - **One result per message.** After the lock is taken, the guard looks for a saved result for `message_id`. If there is one, it returns it and the Turn does not run. If not, it runs the Turn and saves the result (escalate, text, reason). `PostgresTurnResults` keeps it in `agent.turn_results` (primary key `conversation_id, message_id`); tests and evals use `InMemoryTurnResults`. Nothing deletes the rows yet. Each row is small. A call with an empty `message_id` (an event from `back`) takes the lock but saves and reuses nothing.
 - **Old tables.** `PostgresTurnResults` also drops the tables of the old LangGraph store (`agent.store`, `agent.store_migrations`) at start, with `DROP TABLE IF EXISTS`.
@@ -851,9 +864,9 @@ Weak (details in the report):
 
 ### 12.3 Reliability
 
-- Queue jobs retry with backoff. The agent side is safe to repeat: one Turn at a time per Conversation, one saved result per message, and one order per message (see 6.2.1). `back` still has no queue-level order per conversation.
+- Queue jobs retry with backoff. The agent side is safe to repeat: one Turn at a time per Conversation, one saved result per message, and one order per message (see 6.2.1). `back` sends the jobs of one Conversation one at a time and in order (4.6.1).
 - `back` gives the customer message call a 20 s deadline: 10 s for the turn lock, 8 s for the Turn and a margin. A longer call fails and BullMQ retries; the retry waits for the turn lock and gets the saved result. The agent does not stop a Turn when `back` cuts the call.
-- A Turn that waits for the conversation lock holds one of the 5 worker slots of `back` for up to 10 s. A customer who sends many quick messages can slow other merchants. If all 5 tries answer busy, the chat goes to a human. The real fix is an order per conversation in `back`'s queue.
+- A job that waits for its Conversation holds no worker slot of `back`. It only takes one for a moment, every 500 ms. Thousands of waiting jobs would slow the others. The agent's lock is only met when `back` runs a job again while the first call still runs.
 - The Sessions and the per-message results are saved in Postgres. Nothing deletes old `agent.turn_results` rows yet.
 - The webhook does slow work (transcription) before it answers OpenWA.
 - Outbound sends have no retry, except the first message of a website order.
@@ -867,7 +880,7 @@ Weak (details in the report):
 
 ### 12.5 Testing and delivery
 
-- `back` tests run with `npm test`. `src/__tests__/merchantSettings.test.ts` (settings from the API to the customer) and the other tests on real Postgres (like `*.postgres.test.ts`) are skipped unless `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set; use throwaway ones. `front`, `shared`, `contracts` have none.
+- `back` tests run with `npm test`. `src/__tests__/merchantSettings.test.ts` (settings from the API to the customer) `src/__tests__/messageOrder.test.ts` (order from the webhook to the agent), `src/queues/__tests__/conversationLine.test.ts` (Redis only) and the other tests on real Postgres (like `*.postgres.test.ts`) are skipped unless `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set; use throwaway ones. `front`, `shared`, `contracts` have none.
 - `ecom_agent` has pytest tests in `ecom_agent/tests/` and evals in `ecom_agent/turn_evals/`.
   - Tests: from `ecom_agent/`, `uv pip install -r requirements-dev.txt`, then `pytest`.
     `requirements-dev.txt` adds pytest and Pydantic Evals to `requirements.txt`; the Docker image installs only `requirements.txt`.

@@ -12,7 +12,7 @@ import { persistMerchantMessage } from "./merchantMessage.service";
 import { inboxEvents } from "../inbox/inboxEvents";
 import { notificationService } from "./notification.service";
 import { AuthenticatedRequest } from "../../middlwares/auth.middlware";
-import { enqueueMessageJob, enqueueOrderCreatedEvent } from "../../queues/message.queue";
+import { enqueueMessageJob, enqueueOrderCreatedEvent, holdMessagePlace } from "../../queues/message.queue";
 import { applyOrderLinePlaceholders, buildOrderMessage } from "./orderMessage";
 import { formatOrderItems, type OrderLineLike } from "../orders/orderItems";
 import { shownOrderNumber } from "../orders/orderNumber";
@@ -148,10 +148,10 @@ export async function handleWebhook(
         if (waMessageId) {
           const known = await prisma.message.findUnique({
             where: { whatsappMessageId: waMessageId },
-            select: { id: true, queueFailedAt: true },
+            select: { id: true, conversationId: true, queueFailedAt: true },
           });
           if (known?.queueFailedAt) {
-            await enqueueMessageJob(known.id);
+            await enqueueMessageJob(known.id, known.conversationId);
             await prisma.message.update({ where: { id: known.id }, data: { queueFailedAt: null } });
             return res.status(200).json({ status: "received" });
           }
@@ -274,6 +274,13 @@ export async function handleWebhook(
 
         console.log(`[WhatsApp] Message saved to conversation ${conversation.id} (type=${messageType})`);
 
+        // Reading a voice note takes seconds. A message sent after it must not go first. Not awaited: Redis can be off.
+        if (messageType !== "text") {
+          holdMessagePlace(savedMessage.id, conversation.id).catch((err) => {
+            console.error(`[WhatsApp] No place held for message ${savedMessage.id}:`, err);
+          });
+        }
+
         // A failed check must not lose the message: it is saved, so a second webhook would be skipped.
         const readMedia = messageType !== "text" && (await mayMessageCustomer(conversation).catch(() => true));
 
@@ -308,7 +315,7 @@ export async function handleWebhook(
         });
 
         try {
-          await enqueueMessageJob(savedMessage.id);
+          await enqueueMessageJob(savedMessage.id, conversation.id);
         } catch (err) {
           // Not a 200: OpenWA sends the webhook again, and the mark says this message still has no job.
           await prisma.message.update({ where: { id: savedMessage.id }, data: { queueFailedAt: new Date() } });

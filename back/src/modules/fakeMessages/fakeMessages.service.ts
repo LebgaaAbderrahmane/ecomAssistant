@@ -31,7 +31,7 @@ export const ingestFakeMessage = async (input: FakeMessageInput) => {
   });
 
   await clearNoAnswer(conversation.id);
-  await enqueueMessageJob(message.id);
+  await enqueueMessageJob(message.id, conversation.id);
 
   return { messageId: message.id, conversationId: conversation.id };
 };

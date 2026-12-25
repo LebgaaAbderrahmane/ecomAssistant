@@ -239,7 +239,7 @@ The two event triggers (`ORDER_CREATED`, `HANDBACK`):
 - Are skipped while a human owns the Conversation.
 - Carry no order id. The agent reads the current order with `GetConversationContext`.
 - Have a 10 s deadline. A customer message call has 20 s: 10 s for the turn lock, 8 s for the Turn and a margin (`back/src/grpc/agentDeadline.ts`). On a deadline the job fails and is retried.
-- Are not ordered against customer messages in the queue.
+- Keep their place between the customer messages of the Conversation ([architecture.md](architecture.md) section 4.6.1).
 
 The agent runs a Turn for `TRIGGER_ORDER_CREATED` and for `TRIGGER_HANDBACK` and answers an empty response for both. For a handback the Turn reads the current order with `GetConversationContext` (the conversation identity, a deadline of the time left in the Turn) and sets its Session from it. If that read fails or the Turn has no time left, nothing is saved or counted and the agent answers the gRPC status `UNAVAILABLE`. `back` rejects the call (`agent.client.ts`), the job fails and the `message` queue sends it again: `MESSAGE_JOB_ATTEMPTS` = 5 with an exponential backoff of 20 s (`back/src/queues/messageQueueOptions.ts`). After the 5th failure the job is dropped, so the Session stays as it was until the customer's next message. It still ignores `TRIGGER_FOLLOW_UP`.
 
