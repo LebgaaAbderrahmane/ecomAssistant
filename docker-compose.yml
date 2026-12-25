@@ -55,6 +55,8 @@ services:
     build:
       context: ./ecom_agent
     restart: unless-stopped
+    # On stop, a running Turn may end first: lock wait 10 s + Turn 8 s + 2 s (ecom_agent/server.py).
+    stop_grace_period: 30s
     # Internal only — no host port. The backend reaches it as `agent:50052`
     # over the default Compose network (see AGENT_GRPC_ADDR / TOOLS_GRPC_ADDR).
     env_file: .env

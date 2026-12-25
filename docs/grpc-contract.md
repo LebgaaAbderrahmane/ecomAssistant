@@ -34,7 +34,7 @@ Health is a single unary RPC on both services:
 ### AgentService.Health
 
 - **No auth required.**
-- Returns `STATUS_SERVING` unconditionally once the gRPC server is bound.
+- Returns `STATUS_SERVING` when the agent's Postgres answers, else `STATUS_NOT_SERVING`. It checks no LLM and not `back`.
 - Probed by `ecom_agent/healthcheck.py` (docker healthcheck) every 30s.
 
 ### ToolService.Health

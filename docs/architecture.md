@@ -97,7 +97,7 @@ Defined in `docker-compose.yml`.
 | `postgres` | `postgres:16.15-alpine` | 5432 | none | `pg_isready` |
 | `redis` | `redis:7.4.7-alpine`, append-only file on | 6379 | none | `redis-cli ping` |
 | `back` | `back/Dockerfile` (Node 22) | 3000 | postgres, redis (healthy) | none |
-| `agent` | `ecom_agent/Dockerfile` (Python 3.12) | none | postgres, redis (healthy), back (started) | gRPC `Health` call every 30 s |
+| `agent` | `ecom_agent/Dockerfile` (Python 3.12) | none | postgres, redis (healthy), back (started) | gRPC `Health` call every 30 s (database only) |
 | `front` | `front/Dockerfile` (Node 22) | 5173 | back | none |
 | `openwa` | `OpenWA/Dockerfile` | 2785 | none | HTTP `/api/health/ready` |
 
@@ -108,6 +108,7 @@ Facts to know:
 - `back` runs `prisma db push` at every start, then `tsx watch`. The `front` container runs the Vite dev server. There are no production images yet.
 - The `agent` image copies its code in. It has no bind mount, so you rebuild after a change.
 - Because 50051 and 50052 are not published, an agent run outside Docker cannot use tools, and `back` cannot reach it. See the local run notes in [architecture-essentials.md](architecture-essentials.md#6-run-it-locally).
+- On stop, the agent gets 30 s (`stop_grace_period`): a running Turn ends first (see 6.2).
 - Volumes: `postgres_data`, `redis_data`, `openwa_data` (WhatsApp session credentials live here).
 - `openwa` gets its admin key from `OPENWA_API_KEY`, only when it has no key yet. To change it later, make a new key in OpenWA, put it in `.env`, then revoke the old one.
 
@@ -467,10 +468,14 @@ Tests: pytest (see 12.5). Evals: Pydantic Evals in `turn_evals/` (dev only, `req
 `TURN_GEMINI_MODEL` sets the Gemini model (default `gemini-3.1-flash-lite`). It is not `GEMINI_MODEL`, which only `back` reads.
 
 It has two RPCs.
-- `Health`: no auth. It always says `SERVING`.
+- `Health`: no auth. It says `SERVING` when Postgres answers `SELECT 1`, and `NOT_SERVING` when it does not. It does not call an LLM (the keys are checked at start) and it does not check `back`. Docker does not restart an unhealthy container, so a database outage starts no restart loop.
 - `ProcessMessage(message_id, conversation_id, merchant_id, customer_id, trigger, settings)`: checks the bearer key. The shop name, tone, default language and failed turn limit in `settings` become `TurnInput.shop` (`ShopSettings`). An unknown tone or language uses the default.
-  - A customer message: it loads the `Message` row with `db.py::get_message`. A voice note or a photo with no text is one `back` could not read: the fixed reply asks the customer to send it again or write it, in their language, and no LLM runs (`templates.py::media_not_read`). If the message is not from a customer, or has no text, it replies with a fixed greeting (`server.py::GREETINGS`, by the language setting). Otherwise it runs `run_turn()`.
+  - A customer message: it loads the `Message` row with `db.py::get_message`. If the database fails here, the call fails and `back` sends it again. A voice note or a photo with no text is one `back` could not read: the fixed reply asks the customer to send it again or write it, in their language, and no LLM runs (`templates.py::media_not_read`). If the message is not from a customer, or has no text, it replies with a fixed greeting (`server.py::GREETINGS`, by the language setting). Otherwise it runs `run_turn()`.
   - `order_created` and `handback` run `run_turn()` with no message and no text. `follow_up` runs `run_turn()` too (see Follow-up below). A trigger number the stubs do not know is logged and gets an empty response.
+
+Stop: on `SIGTERM` the server refuses new calls and lets the running ones end, for at most the turn lock wait + the 8 s Turn + 2 s (20 s by default). `stop_grace_period` in `docker-compose.yml` is 30 s: raise it too if you set `TURN_LOCK_TIMEOUT_SECONDS` to 20 or more.
+
+`db.py` reads the `Message` row on one connection per server thread. A broken connection is opened again in the same read. The Turn lock, the Session store and the turn results still open a connection per use.
 
 How `run_turn()` is called:
 1. It builds a `TurnInput` from the four ids, the trigger and the message text, and calls `run_turn()` with the Postgres session store, the real `back` tools and the turn guard.
@@ -849,7 +854,6 @@ Weak (details in the report):
 - Queue jobs retry with backoff. The agent side is safe to repeat: one Turn at a time per Conversation, one saved result per message, and one order per message (see 6.2.1). `back` still has no queue-level order per conversation.
 - `back` gives the customer message call a 20 s deadline: 10 s for the turn lock, 8 s for the Turn and a margin. A longer call fails and BullMQ retries; the retry waits for the turn lock and gets the saved result. The agent does not stop a Turn when `back` cuts the call.
 - A Turn that waits for the conversation lock holds one of the 5 worker slots of `back` for up to 10 s. A customer who sends many quick messages can slow other merchants. If all 5 tries answer busy, the chat goes to a human. The real fix is an order per conversation in `back`'s queue.
-- No graceful shutdown on the agent, and `Health` only says the process is alive.
 - The Sessions and the per-message results are saved in Postgres. Nothing deletes old `agent.turn_results` rows yet.
 - The webhook does slow work (transcription) before it answers OpenWA.
 - Outbound sends have no retry, except the first message of a website order.
@@ -859,7 +863,7 @@ Weak (details in the report):
 - `back`: `console.log` almost everywhere. pino for gRPC only.
 - `agent`: Python `logging` at INFO. The full state and message text are logged.
 - No metrics, no tracing, no error reporting.
-- Health: `GET /health` on `back`, gRPC `Health` on the agent. Neither checks its dependencies.
+- Health: `GET /health` on `back` checks no dependency. gRPC `Health` on the agent checks Postgres only.
 
 ### 12.5 Testing and delivery
 
@@ -869,7 +873,7 @@ Weak (details in the report):
     `requirements-dev.txt` adds pytest and Pydantic Evals to `requirements.txt`; the Docker image installs only `requirements.txt`.
     The tests use fake models only (`models.ALLOW_MODEL_REQUESTS = False`), so they need no key and no network.
     The retry tests (`test_turn_guard.py`, `test_retry_settings.py`) need no database. The Postgres cases in `test_turn_guard.py` are skipped unless `TEST_DATABASE_URL` is set. They call `pg_advisory_lock`, and one test writes to `agent.turn_results`. The Postgres cases in `tests/agent_turn/test_session_saving.py` need the same variable. They create `agent.sessions` and leave their rows there, so use a test database.
-    `tests/agent_turn/test_side_questions.py` and `test_handback.py` run `run_turn()` for the side question, cancel, second order, COD change and handback cases; the fake shop (`turn_evals/fake_shop.py`, one `FakeShop` per test) also fakes `GetConversationContext` (`fake_get_context`). `test_server_turn.py` covers how `serve()` builds the service and `ProcessMessage` with `run_turn()`, with fake models and the fake shop. `tests/agent_turn/test_threads.py` runs Turns on 10 threads against a fake LLM server on localhost. Neither needs a database or a key.
+    `tests/agent_turn/test_side_questions.py` and `test_handback.py` run `run_turn()` for the side question, cancel, second order, COD change and handback cases; the fake shop (`turn_evals/fake_shop.py`, one `FakeShop` per test) also fakes `GetConversationContext` (`fake_get_context`). `test_server_turn.py` covers how `serve()` builds the service and `ProcessMessage` with `run_turn()`, with fake models and the fake shop. `tests/agent_turn/test_threads.py` runs Turns on 10 threads against a fake LLM server on localhost. Neither needs a database or a key. `test_reliability.py` covers the stop on `SIGTERM`, the kept connection and `Health`; its one Postgres case needs `TEST_DATABASE_URL` and ends the connections named `ecom_agent_read`.
   - The agent's evals are in `ecom_agent/turn_evals/` (Pydantic Evals, `requirements-dev.txt`). Each case is a short
     chat in `turn_evals/cases/*.yaml`, run through the real `run_turn()` with one real model and a `FakeShop`.
     - Run: from `ecom_agent/`, `python -m turn_evals.run --model gemini` (or `groq`). Options: `--cases`, `--only`,
