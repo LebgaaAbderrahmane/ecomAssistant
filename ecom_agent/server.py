@@ -103,7 +103,6 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
         self.deps = deps
 
     # No auth on Health, so the Docker healthcheck works without the key.
-    # Only what the agent itself needs: the LLM keys are checked at start, and back being down is not our fault.
     def Health(self, request, context):
         status = agent_pb2.HealthResponse.STATUS_SERVING if db.ping() else agent_pb2.HealthResponse.STATUS_NOT_SERVING
         return agent_pb2.HealthResponse(status=status)

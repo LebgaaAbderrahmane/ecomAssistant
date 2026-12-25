@@ -17,6 +17,7 @@ APPLICATION_NAME = "ecom_agent_read"
 CONNECT_TIMEOUT_SECONDS = 3
 
 _per_thread = threading.local()
+_ping_lock = threading.Lock()
 
 
 def close() -> None:
@@ -42,6 +43,9 @@ def _fetch_one(database_url: str, query: str, params: tuple = ()) -> dict | None
         connect_timeout=CONNECT_TIMEOUT_SECONDS, application_name=APPLICATION_NAME,
         # A network that dies without a word must not hang a read for minutes.
         tcp_user_timeout=CONNECT_TIMEOUT_SECONDS * 1000,
+        options=f"-c statement_timeout={CONNECT_TIMEOUT_SECONDS * 1000}",
+        # A prepared query fails for good after `prisma db push` changes a column type.
+        prepare_threshold=None,
     )
     return conn.execute(query, params).fetchone()
 
@@ -51,11 +55,16 @@ def ping() -> bool:
     database_url = os.environ.get("DATABASE_URL")
     if not database_url:
         return False
+    # One at a time: a frozen Postgres must not take every server thread.
+    if not _ping_lock.acquire(blocking=False):
+        return False
     try:
         _fetch_one(database_url, "SELECT 1")
     except psycopg.Error as exc:
         log.warning("Postgres does not answer: %s", exc)
         return False
+    finally:
+        _ping_lock.release()
     return True
 
 

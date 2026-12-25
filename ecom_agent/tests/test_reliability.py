@@ -3,6 +3,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -106,6 +107,41 @@ def test_ping_is_false_without_a_reachable_database(monkeypatch, url):
     monkeypatch.setenv("DATABASE_URL", url)
 
     assert db.ping() is False
+
+
+def test_the_kept_connection_has_a_time_limit_and_no_prepared_query(monkeypatch):
+    asked = {}
+
+    def connect(url, **kwargs):
+        asked.update(kwargs)
+        return FakeConnection()
+
+    monkeypatch.setattr(psycopg, "connect", connect)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://agent@db/ecom")
+    db.ping()
+
+    assert "statement_timeout" in asked["options"]
+    # A prepared query fails for good after a column type changes.
+    assert asked["prepare_threshold"] is None
+
+
+def test_a_hung_health_check_does_not_take_a_second_thread(monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+
+    def hang(*args):
+        entered.set()
+        release.wait(5)
+
+    monkeypatch.setattr(db, "_fetch_one", hang)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://agent@db/ecom")
+    first = threading.Thread(target=db.ping)
+    first.start()
+    try:
+        assert entered.wait(5)
+        assert db.ping() is False
+    finally:
+        release.set()
+        first.join()
 
 
 # A real process: a signal handler only works in the main thread.
