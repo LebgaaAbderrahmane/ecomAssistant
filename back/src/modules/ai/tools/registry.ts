@@ -244,6 +244,9 @@ const checkCommune: ToolHandler = async (entities) => {
   return place ? { success: true, data: { ...place } } : unknownCommune(commune, wilaya);
 };
 
+// A missing conversation is P2025 too, but it says nothing about the order.
+const orderChanged = (err: any): boolean => err?.code === 'P2025' && err.meta?.modelName !== 'Conversation';
+
 // The guarded write found no row: the order changed after the read. Look again to say why.
 const refusedAfterRace = async (
   mine: { id: string; merchantId: string; customerId: string },
@@ -283,26 +286,27 @@ const confirmOrder: ToolHandler = async (entities) => {
 
   // Already CONFIRMED: the customer's yes is repeated, so it succeeds and writes nothing.
   let order = existing;
-  if (verdict === 'allowed') {
-    try {
-      // The status is in the filter: an order that was cancelled since the read is not confirmed.
-      order = await prisma.order.update({
-        where: { ...mine, status: 'PENDING' },
-        data: { status: 'CONFIRMED' },
-        include: ORDER_ITEMS_INCLUDE,
-      });
-    } catch (err: any) {
-      if (err?.code === 'P2025') {
-        return refusedAfterRace(mine, 'Order can no longer be confirmed');
+  try {
+    await prisma.$transaction(async (tx) => {
+      if (verdict === 'allowed') {
+        // The status is in the filter: an order that was cancelled since the read is not confirmed.
+        order = await tx.order.update({
+          where: { ...mine, status: 'PENDING' },
+          data: { status: 'CONFIRMED' },
+          include: ORDER_ITEMS_INCLUDE,
+        });
       }
-      throw err;
+      await tx.conversation.update({
+        where: { id: parsedArgs.data.conversationId },
+        data: { state: TOOL_STATE_TRANSITIONS.confirmOrder! },
+      });
+    });
+  } catch (err: any) {
+    if (orderChanged(err)) {
+      return refusedAfterRace(mine, 'Order can no longer be confirmed');
     }
+    throw err;
   }
-
-  await prisma.conversation.update({
-    where: { id: parsedArgs.data.conversationId },
-    data: { state: TOOL_STATE_TRANSITIONS.confirmOrder! },
-  });
 
   return {
     success: true,
@@ -341,18 +345,19 @@ const cancelOrder: ToolHandler = async (entities) => {
       return { success: false, errorCode: 'NO_PENDING_ORDER', error: 'Order can no longer be cancelled' };
     }
 
-    // The same rule is in the filter: an order that ships between the read and the write is not cancelled.
-    const order = await prisma.order.update({
-      where: { ...mine, ...CHANGEABLE_ORDER_FILTER },
-      data: {
-        status: 'CANCELLED',
-      },
-      include: ORDER_ITEMS_INCLUDE,
-    });
-
-    await prisma.conversation.update({
-      where: { id: parsedArgs.data.conversationId },
-      data: { state: TOOL_STATE_TRANSITIONS.cancelOrder! },
+    // One transaction: a retry is refused as "already cancelled", so it could not repair the conversation.
+    const order = await prisma.$transaction(async (tx) => {
+      // The same rule is in the filter: an order that ships between the read and the write is not cancelled.
+      const cancelled = await tx.order.update({
+        where: { ...mine, ...CHANGEABLE_ORDER_FILTER },
+        data: { status: 'CANCELLED' },
+        include: ORDER_ITEMS_INCLUDE,
+      });
+      await tx.conversation.update({
+        where: { id: parsedArgs.data.conversationId },
+        data: { state: TOOL_STATE_TRANSITIONS.cancelOrder! },
+      });
+      return cancelled;
     });
 
     return {
@@ -364,7 +369,7 @@ const cancelOrder: ToolHandler = async (entities) => {
       },
     };
   } catch (err: any) {
-    if (err?.code === 'P2025') {
+    if (orderChanged(err)) {
       return refusedAfterRace(mine, 'Order can no longer be cancelled');
     }
 
@@ -999,24 +1004,21 @@ const escalateConversation: ToolHandler = async (entities) => {
     return { success: false, errorCode: 'NOT_FOUND', error: 'Conversation not found' };
   }
 
-  // Idempotent — one escalation per conversation.
-  if (conversation.takenOverByHuman) {
-    return { success: true, data: { escalated: false } };
-  }
+  // One transaction: a retry of a chat already taken over does nothing, so the merchant would never be told.
+  return prisma.$transaction(async (tx): Promise<ToolResult> => {
+    // The takeover check sits in the write, so two calls at once make one escalation.
+    const { count } = await tx.conversation.updateMany({
+      where: { id: conversationId, takenOverByHuman: false },
+      // A chat resolved before must show on the Escalations page again.
+      data: { takenOverByHuman: true, escalatedAt: new Date(), status: 'ACTIVE', escalationReason: reason },
+    });
+    if (count === 0) return { success: true, data: { escalated: false } };
 
-  await prisma.conversation.update({
-    where: { id: conversationId },
-    // A chat resolved before must show on the Escalations page again.
-    data: { takenOverByHuman: true, escalatedAt: new Date(), status: 'ACTIVE', escalationReason: reason },
-  });
-
-  const customer = await prisma.customer.findUnique({
-    where: { id: customerId },
-    select: { name: true, phone: true },
-  });
-
-  try {
-    await prisma.notification.create({
+    const customer = await tx.customer.findUnique({
+      where: { id: customerId },
+      select: { name: true, phone: true },
+    });
+    await tx.notification.create({
       data: {
         merchantId,
         type: 'escalation',
@@ -1025,11 +1027,8 @@ const escalateConversation: ToolHandler = async (entities) => {
         link: '/dashboard/escalations',
       },
     });
-  } catch (err) {
-    console.error('[tools] Failed to create escalation notification:', err);
-  }
-
-  return { success: true, data: { escalated: true, reason } };
+    return { success: true, data: { escalated: true, reason } };
+  });
 };
 
 // Read tools have no business side-effects (orders/customer/takeover untouched;
