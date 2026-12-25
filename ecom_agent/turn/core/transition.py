@@ -536,11 +536,11 @@ def _after_option_refresh(
 
 
 def _no_match(session: Session, found: SearchResult) -> Say:
-    if found.similar:
-        session.shown_products = found.similar
-    return Say(reply=NoMatch(
-        query=found.request.query, similar=found.similar, price_from=_price_from_map(found.similar),
-    ))
+    # A waiting op still names its own product: a close one must not answer for it.
+    similar = [] if session.waiting_ops else found.similar
+    if similar:
+        session.shown_products = similar
+    return Say(reply=NoMatch(query=found.request.query, similar=similar, price_from=_price_from_map(similar)))
 
 
 def _found_answer(session: Session, found: SearchResult) -> Say:

@@ -5,7 +5,7 @@ import json
 from pydantic import TypeAdapter
 
 from turn.ai.reply_language import LANGUAGE_NAMES
-from turn.core.reply import NoMatch, ProductDetails, ProductList, ProductUnavailable, Reply, Summary
+from turn.core.reply import NoMatch, ProductList, ProductUnavailable, Reply, Summary, is_one_search
 from turn.core.shop_settings import ShopSettings
 from turn.core.understood import Language
 
@@ -141,14 +141,14 @@ def _goal_lines(replies: list[Reply]) -> list[str]:
     lines: list[str] = []
     for reply in replies:
         goal = _GOALS[reply.kind]
-        if isinstance(reply, ProductList) and reply.more:
-            goal += " Say the shop has more."
-        elif isinstance(reply, ProductDetails) or isinstance(reply, ProductList) and reply.query:
-            goal += _ONE_SEARCH
         if isinstance(reply, NoMatch) and reply.similar:
             goal += _OFFER_SIMILAR + (" Ask if one of them suits them." if reply.ask_other else "")
         elif isinstance(reply, NoMatch | ProductUnavailable) and reply.ask_other:
             goal = f"{goal[:-1]} and ask if they want something else."
+        elif isinstance(reply, ProductList) and reply.more:
+            goal += " Say the shop has more."
+        elif is_one_search(reply):
+            goal += _ONE_SEARCH
         if isinstance(reply, Summary):
             if reply.delivery_cost is None:
                 goal += " The delivery price is not known: say clearly that it is not in the total, and that the shop will tell them."

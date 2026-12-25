@@ -38,6 +38,7 @@ from turn.core.reply import (
     StillThere,
     Summary,
     TooLateToChange,
+    is_one_search,
 )
 from turn.core.shop_settings import ShopSettings
 from turn.core.understood import Language
@@ -107,9 +108,11 @@ _ASKS_KEEP_RE = re.compile(
     r"|(?:ن|ت)?خل[يو]\w*|الاحتفاظ|[اتن]حتفظ\w*|الابقاء|ابقاء|[تن]بقي\w*)\b",
 )
 _ONLY_ONE_RE = re.compile(
-    r"\b(?:l(?:e|a|es) seule?s?(?! (?:taille|pointure|couleur|option))|avons (?:uniquement|seulement) (?:ce|cette|ces|une?)"
-    r"|n avons que|c est tout ce qu|(?:pas|aucune?|rien) (?:d )?autres?"
-    r"|(?:ma ?3[ae]nd\w*|makan\w*) (?:\w+ )?(?:o?khr\w*|akh\w*r\w*)|3[ae]ndna ghir|ghir had\w*|l ?wa[h7]ida?"
+    r"\b(?:(?:l(?:e|a|es)|notre|nos) seule?s?(?! (?:taille|pointure|couleur|coloris|option))"
+    r"|avons (?:uniquement|seulement) (?:ce|cette|ces|une?)"
+    r"|n (?:avons|(?:y )?a) que(?! l(?:e|a|es) (?:taille|pointure|couleur|coloris|option))"
+    r"|c est tout ce qu|(?:pas|aucune?|rien) (?:d )?autres?"
+    r"|(?:ma ?3[ae]nd\w*|maka(?:n|ch)\w*) (?:\w+ )?(?:o?khr\w*|akho?r\w*)|3[ae]ndna ghir|ghir had\w*|l ?wa[h7]ida"
     r"|الوحيد\w*|(?:ما ?عندناش|ماكانش|ليس لدينا|لا يوجد) (?:\w+ )?(?:اخر\w*|وخر\w*|غير\w*)|عندنا غير)\b",
 )
 # Nothing in these replies needs an answer.
@@ -366,10 +369,7 @@ def check_reply(
     ):
         return "nothing was saved for this message: do not say the order is saved, created, or confirmed"
 
-    # An empty query lists the whole shop. Any other answer is what one search found.
-    if _ONLY_ONE_RE.search(norm) and any(
-        isinstance(r, ProductDetails) or isinstance(r, ProductList) and r.query for r in replies
-    ):
+    if _ONLY_ONE_RE.search(norm) and any(is_one_search(r) for r in replies):
         return "we do not know what else the shop has: never say it is the only one, or that there is nothing else"
 
     found = _extract_numbers(text)

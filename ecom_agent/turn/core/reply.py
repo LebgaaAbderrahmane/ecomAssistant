@@ -57,6 +57,17 @@ class NoMatch(BaseModel):
     ask_other: bool = True
 
 
+def is_one_search(reply: "Reply") -> bool:
+    """It shows what one search found, not all the shop has."""
+    match reply:
+        case ProductList(query=query, more=more):
+            return bool(query) or more
+        case NoMatch(similar=similar):
+            return bool(similar)
+        case _:
+            return isinstance(reply, ProductDetails)
+
+
 class AskProduct(BaseModel):
     kind: Literal["ask_product"] = "ask_product"
 
