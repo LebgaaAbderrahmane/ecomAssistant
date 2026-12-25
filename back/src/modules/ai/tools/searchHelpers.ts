@@ -91,7 +91,10 @@ export async function matchProductsWithLLM(
   photo?: string,
 ): Promise<{ ids: string[]; similarIds: string[]; isReference: boolean }> {
   const photoLine = photo ? `\nPhoto description (for "similar" only): ${photo}` : '';
-  const userMessage = `Catalog:\n${JSON.stringify(catalog)}\n\nSearch query: ${query}${photoLine}`;
+  // Short numbers stand for the real ids: Gemini is slow to write long ones.
+  const numbered = catalog.map((product, i) => ({ ...product, id: String(i + 1) }));
+  const realIds = (numbers: string[]) => numbers.flatMap((n) => catalog[Number(n) - 1]?.id ?? []);
+  const userMessage = `Catalog:\n${JSON.stringify(numbered)}\n\nSearch query: ${query}${photoLine}`;
 
   const raw = await callLLM({
     systemPrompt: PRODUCT_MATCH_SYSTEM_PROMPT,
@@ -109,10 +112,8 @@ export async function matchProductsWithLLM(
   }
 
   return {
-    ids: parsed.matches
-      .sort((a, b) => b.confidence - a.confidence)
-      .map((m) => m.id),
-    similarIds: parsed.similar,
+    ids: realIds(parsed.matches.sort((a, b) => b.confidence - a.confidence).map((m) => m.id)),
+    similarIds: realIds(parsed.similar),
     isReference: parsed.isReference,
   };
 }

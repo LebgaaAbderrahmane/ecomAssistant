@@ -30,13 +30,19 @@ const shopSells = (products: ShopProduct[]) => {
   });
 };
 
-// Gemini at the network edge, so a test also counts the real calls.
+// Gemini at the network edge, so a test also counts the real calls. It answers with the ids it was sent, found by product name.
 let geminiRequests: string[] = [];
 const geminiAnswers = (answer: { matches?: string[]; similar?: string[] }) => {
-  const ranked = (ids: string[] = []) => ids.map((id, i) => ({ id, confidence: 0.9 - i / 10 }));
-  const text = JSON.stringify({ matches: ranked(answer.matches), similar: answer.similar ?? [], isReference: false });
   globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
-    geminiRequests.push(String(init.body));
+    const prompt: string = JSON.parse(String(init.body)).contents[0].parts[0].text;
+    geminiRequests.push(prompt);
+    const catalog = JSON.parse(prompt.split('\n')[1]) as Array<{ id: string; name: string }>;
+    const sentId = (name: string) => catalog.find((p) => p.name === name)?.id ?? name;
+    const text = JSON.stringify({
+      matches: (answer.matches ?? []).map((name, i) => ({ id: sentId(name), confidence: 0.9 - i / 10 })),
+      similar: (answer.similar ?? []).map(sentId),
+      isReference: false,
+    });
     return Response.json({ candidates: [{ content: { role: 'model', parts: [{ text }] } }] });
   }) as typeof fetch;
 };
@@ -58,7 +64,7 @@ afterEach(() => {
 describe('searchProducts with no match', () => {
   it('sends the close products, with one Gemini call', async () => {
     shopSells([{ id: 'p1', name: 'Adidas Runner' }, { id: 'p2', name: 'Casio Watch' }]);
-    geminiAnswers({ similar: ['p1'] });
+    geminiAnswers({ similar: ['Adidas Runner'] });
 
     const result = await search('Nike');
 
@@ -76,7 +82,7 @@ describe('searchProducts with no match', () => {
       { id: 'c', name: 'Fila Runner' },
       { id: 'd', name: 'Kappa Runner' },
     ]);
-    geminiAnswers({ similar: ['gone', 'a', 'b', 'c', 'd'] });
+    geminiAnswers({ similar: ['Puma Runner', 'Adidas Runner', 'Reebok Runner', 'Fila Runner', 'Kappa Runner'] });
 
     const result = await search('Nike');
 
@@ -85,12 +91,35 @@ describe('searchProducts with no match', () => {
 
   it('gives Gemini the photo text, so it knows the kind of product', async () => {
     shopSells([{ id: 'p1', name: 'Adidas Runner' }]);
-    geminiAnswers({ similar: ['p1'] });
+    geminiAnswers({ similar: ['Adidas Runner'] });
 
     await search('Nike', { photo: 'a black running shoe with a white sole' });
 
     assert.equal(geminiRequests.length, 1);
     assert.match(geminiRequests[0], /a black running shoe with a white sole/);
+  });
+});
+
+describe('the ids Gemini writes', () => {
+  // Gemini writes about 15 tokens for a real id, and that alone made the search seconds slower.
+  it('are short numbers, not the real product ids', async () => {
+    shopSells([{ id: 'cm4x8k2q0001308jv3h2e5abc', name: 'Adidas Runner' }]);
+    geminiAnswers({ similar: ['Adidas Runner'] });
+
+    const result = await search('Nike');
+
+    assert.deepEqual(idsOf(result.data?.similar), ['cm4x8k2q0001308jv3h2e5abc']);
+    assert.doesNotMatch(geminiRequests[0], /cm4x8k2q0001308jv3h2e5abc/);
+  });
+
+  it('are ignored when no product has them', async () => {
+    shopSells([{ id: 'p1', name: 'Adidas Runner' }]);
+    geminiAnswers({ matches: ['99'], similar: ['98', 'Adidas Runner'] });
+
+    const result = await search('Nike');
+
+    assert.equal(result.outcome, 'NOT_FOUND');
+    assert.deepEqual(idsOf(result.data?.similar), ['p1']);
   });
 });
 
@@ -110,7 +139,7 @@ describe('searchProducts with matches', () => {
 
   it('says there are more when the Gemini matches are cut at 5', async () => {
     shopSells(six);
-    geminiAnswers({ matches: ['1', '2', '3', '4', '5', '6'] });
+    geminiAnswers({ matches: six.map((p) => p.name) });
 
     const result = await search('chemise');
 
