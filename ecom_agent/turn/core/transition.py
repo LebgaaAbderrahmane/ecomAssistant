@@ -4,7 +4,7 @@ from typing import Literal, assert_never
 
 from turn.core import address, cart, options, orders
 from turn.core.reply import (
-    AnythingElse, AskCodConfirm, AskCommune, AskDeliveryPlace, AskKeepOrder, AskOption,
+    AnythingElse, AskCancelOrder, AskCodConfirm, AskCommune, AskDeliveryPlace, AskOption,
     AskWhatToChange, ConfirmChange as ConfirmChangeReply, DeliveryCost, DeliveryUnknown, DraftClosed, Goodbye, HowCanIHelp, NoOrder,
     NotUnderstood, OptionNotFound as OptionNotFoundReply, OptionSoldOut as OptionSoldOutReply, OrderChanged,
     OnlyKept, OrderStatusInfo, ProductUnavailable, TooLateToChange, UnknownCommune, AskProduct, AskStreet, AskWhich, AskWilaya,
@@ -13,7 +13,7 @@ from turn.core.reply import (
     QuantityTooHigh, Reply, StillThere, Summary,
 )
 from turn.core.session import (
-    AnythingElseQuestion, CartItem, ConfirmChange, ConfirmCodOrder, ConfirmSummary, DeliveryAddress, DeliveryQuote, KeepCodOrder,
+    AnythingElseQuestion, CancelCodOrder, CartItem, ConfirmChange, ConfirmCodOrder, ConfirmSummary, DeliveryAddress, DeliveryQuote,
     OrderEdit, PickLine, PickOption, PickProduct, PlacedOrder, Product, OpenQuestion, SearchRest, Session, State,
 )
 from turn.core.understood import CartOp, Understood
@@ -310,7 +310,7 @@ def _follow_up(session: Session) -> list[Effect]:
             question: Reply = AskCodConfirm()
         case ConfirmChange() if session.edit and session.state == State.COD_PENDING:
             question = _confirm_change_reply(session)
-        case KeepCodOrder():
+        case CancelCodOrder():
             return []
         case _ if session.draft and session.state in (State.COLLECTING, State.SUMMARY_SENT):
             # A copy: a PickProduct question resets shown_products. Only a Summary with no delivery price yet reads one.
@@ -1489,8 +1489,8 @@ def _with_open_order_question(session: Session, answer: list[Effect]) -> list[Ef
     match session.open_question:
         case ConfirmCodOrder():
             return answer + [Say(reply=AskCodConfirm())]
-        case KeepCodOrder():
-            return answer + [Say(reply=AskKeepOrder())]
+        case CancelCodOrder():
+            return answer + [Say(reply=AskCancelOrder())]
         case ConfirmChange() if session.edit:
             return answer + [Say(reply=_confirm_change_reply(session))]
         case PickProduct() | PickLine() | PickOption() | SearchRest() if session.edit:
@@ -1510,7 +1510,7 @@ def _cancelled(session: Session, product_name: str | None) -> list[Effect]:
     return [Say(reply=OrderCancelled(product_name=product_name))]
 
 
-def _drop_edit(session: Session) -> Literal["confirm", "keep"] | None:
+def _drop_edit(session: Session) -> Literal["confirm", "cancel"] | None:
     cod_q = session.edit.cod_question if session.edit else None
     session.edit = None
     session.waiting_ops = []
@@ -1531,10 +1531,11 @@ def _continue_edit(session: Session, msg: Understood) -> list[Effect]:
     edit = session.edit
     assert edit is not None and session.order is not None
     if msg.cancel:
+        already_confirmed = session.order.confirmed
         _drop_edit(session)
         session.state = State.COD_PENDING
-        session.open_question = KeepCodOrder()
-        return [Say(reply=AskKeepOrder())]
+        session.open_question = CancelCodOrder(already_confirmed=already_confirmed)
+        return [Say(reply=AskCancelOrder())]
     if _heard_nothing(msg):
         q = _current_edit_question(session)
         return [Say(reply=NotUnderstood()), Say(reply=q)] if q else [Say(reply=NotUnderstood())]
@@ -1547,8 +1548,11 @@ def _continue_edit(session: Session, msg: Understood) -> list[Effect]:
     ):
         cod_q = _drop_edit(session)
         if session.state == State.COD_PENDING:
-            session.open_question = KeepCodOrder() if cod_q == "keep" else ConfirmCodOrder()
-            return [Say(reply=AskKeepOrder() if cod_q == "keep" else AskCodConfirm())]
+            session.open_question = (
+                CancelCodOrder(already_confirmed=bool(session.order and session.order.confirmed))
+                if cod_q == "cancel" else ConfirmCodOrder()
+            )
+            return [Say(reply=AskCancelOrder() if cod_q == "cancel" else AskCodConfirm())]
         session.open_question = AnythingElseQuestion()
         return [Say(reply=AnythingElse())]
     before = _order_lines(edit.cart), session.delivery_address.model_copy()
@@ -1604,7 +1608,7 @@ def _apply_edit_address(session: Session, msg: Understood) -> None:
 
 
 def _start_edit(
-    session: Session, msg: Understood, *, confirm_after: bool, cod_question: Literal["confirm", "keep"] | None,
+    session: Session, msg: Understood, *, confirm_after: bool, cod_question: Literal["confirm", "cancel"] | None,
 ) -> list[Effect]:
     assert session.order is not None
     session.edit = OrderEdit(
@@ -1644,15 +1648,19 @@ def _finish_edit(session: Session, effects: list[Effect]) -> list[Effect]:
         return effects + [Say(reply=cart_q)]
     if not edit.cart:
         # Removing the last line asks if they want to cancel the order.
+        already_confirmed = order.confirmed
         _drop_edit(session)
         session.state = State.COD_PENDING
-        session.open_question = KeepCodOrder()
-        return effects + [Say(reply=AskKeepOrder())]
+        session.open_question = CancelCodOrder(already_confirmed=already_confirmed)
+        return effects + [Say(reply=AskCancelOrder())]
     if edit.delivery_address is not None:
         missing = address.next_reply(edit.delivery_address)
         if missing:
             if session.state == State.COD_PENDING:
-                session.open_question = KeepCodOrder() if edit.cod_question == "keep" else ConfirmCodOrder()
+                session.open_question = (
+                    CancelCodOrder(already_confirmed=order.confirmed)
+                    if edit.cod_question == "cancel" else ConfirmCodOrder()
+                )
             return effects + [Say(reply=missing)]
     lines_changed = _line_specs(edit.cart) != _line_specs(order.cart)
     addr_changed = edit.delivery_address is not None and edit.delivery_address != order.delivery_address
@@ -1663,8 +1671,14 @@ def _finish_edit(session: Session, effects: list[Effect]) -> list[Effect]:
             session.open_question = None
             return effects + [ConfirmOrder()]
         if session.state == State.COD_PENDING:
-            session.open_question = KeepCodOrder() if cod_q == "keep" else ConfirmCodOrder()
-            return _with_open_order_question(session, effects) if effects else [Say(reply=AskKeepOrder() if cod_q == "keep" else AskCodConfirm())]
+            session.open_question = (
+                CancelCodOrder(already_confirmed=order.confirmed)
+                if cod_q == "cancel" else ConfirmCodOrder()
+            )
+            return (
+                _with_open_order_question(session, effects)
+                if effects else [Say(reply=AskCancelOrder() if cod_q == "cancel" else AskCodConfirm())]
+            )
         if effects:
             return effects
         session.open_question = AnythingElseQuestion()
@@ -1744,7 +1758,6 @@ def _after_modify(session: Session, request: ModifyOrder, res: ModifyResult) -> 
         if res.delivery_cost is not None and res.items:
             order.delivery_cost = res.delivery_cost
         session.delivery_address = order.delivery_address.model_copy()
-    cod_q = session.edit.cod_question if session.edit else None
     session.edit = None
     session.waiting_ops = []
     if request.confirm_after:
@@ -1753,7 +1766,8 @@ def _after_modify(session: Session, request: ModifyOrder, res: ModifyResult) -> 
             return [ConfirmOrder()]
         return [Say(reply=_order_changed_reply(session, request, res)), ConfirmOrder()]
     if session.state == State.COD_PENDING and not (order and order.confirmed):
-        session.open_question = KeepCodOrder() if cod_q == "keep" else ConfirmCodOrder()
+        # A saved edit means the customer kept the order: ask to confirm it, never to cancel.
+        session.open_question = ConfirmCodOrder()
     else:
         # A confirmed order the customer changes is one they keep: nothing is left to ask.
         _cod_done(session)
@@ -1772,34 +1786,69 @@ def _order_changed_reply(session: Session, request: ModifyOrder, res: ModifyResu
 
 
 def _cod_answer(session: Session, msg: Understood, *, order_fresh: bool = False) -> list[Effect]:
-    asked_to_keep = isinstance(session.open_question, KeepCodOrder)
+    cancel_q = session.open_question if isinstance(session.open_question, CancelCodOrder) else None
     # A no that comes with a change ("la, zid wa7ed") is a change request, not an answer to the question.
     changes_asked = bool(msg.cart_ops or msg.wilaya or msg.commune or msg.street)
+    if cancel_q is not None:
+        return _cancel_answer(session, cancel_q, msg, changes_asked=changes_asked, order_fresh=order_fresh)
     # Cancel wins over a yes ("wah, annuliha"). One message never cancels an order.
     if msg.cancel or (msg.answer == "no" and not changes_asked):
-        if asked_to_keep:
-            return [CancelOrder()]
-        session.open_question = KeepCodOrder()
-        return [Say(reply=AskKeepOrder())]
+        session.open_question = CancelCodOrder(already_confirmed=bool(session.order and session.order.confirmed))
+        return [Say(reply=AskCancelOrder())]
     if changes_asked and not order_fresh and (session.order is None or session.order.total_amount is None):
         return [ReadOrder(purpose="order", msg=msg)]
     if changes_asked and session.order is not None:
-        return _start_edit(
-            session, msg, confirm_after=(msg.answer == "yes"), cod_question="keep" if asked_to_keep else "confirm",
-        )
+        return _start_edit(session, msg, confirm_after=(msg.answer == "yes"), cod_question="confirm")
     effects = [e for e in _asked_effects(session, msg) if not (isinstance(e, Say) and isinstance(e.reply, AskProduct))]
     if msg.answer == "yes":
         session.open_question = None
         return effects + [ConfirmOrder()]
-    return effects or [Say(reply=AskKeepOrder() if asked_to_keep else AskCodConfirm())]
+    return effects or [Say(reply=AskCodConfirm())]
+
+
+def _cancel_answer(
+    session: Session, cancel_q: CancelCodOrder, msg: Understood, *, changes_asked: bool, order_fresh: bool,
+) -> list[Effect]:
+    """Answers to "do you want to cancel?". Never confirms an order."""
+    # Cancel wins ("wah annuliha", "annuli" again). A plain yes cancels too.
+    if msg.cancel or (msg.answer == "yes" and not changes_asked):
+        effects = [e for e in _asked_effects(session, msg) if not (isinstance(e, Say) and isinstance(e.reply, AskProduct))]
+        session.open_question = None
+        return effects + [CancelOrder()]
+    # "yes" to cancel with a change ("wah, dir 3") is contradictory: ask again.
+    if msg.answer == "yes" and changes_asked:
+        return [Say(reply=AskCancelOrder())]
+    already_confirmed = cancel_q.already_confirmed or bool(session.order and session.order.confirmed)
+    if changes_asked:
+        if not order_fresh and (session.order is None or session.order.total_amount is None):
+            return [ReadOrder(purpose="order", msg=msg)]
+        if session.order is not None:
+            if msg.answer == "no" and already_confirmed:
+                session.state = State.ORDERED
+                return _start_edit(session, msg, confirm_after=False, cod_question=None)
+            cod_q: Literal["confirm", "cancel"] = "confirm" if msg.answer == "no" else "cancel"
+            return _start_edit(session, msg, confirm_after=False, cod_question=cod_q)
+    effects = [e for e in _asked_effects(session, msg) if not (isinstance(e, Say) and isinstance(e.reply, AskProduct))]
+    if msg.answer == "no":
+        if already_confirmed:
+            session.state = State.ORDERED
+            if effects:
+                session.open_question = None
+                return effects
+            session.open_question = AnythingElseQuestion()
+            return [Say(reply=AnythingElse())]
+        session.open_question = ConfirmCodOrder()
+        return effects or [Say(reply=AskCodConfirm())]
+    return effects or [Say(reply=AskCancelOrder())]
 
 
 def _after_order(session: Session, msg: Understood, *, order_fresh: bool = False) -> list[Effect]:
     if msg.cancel:
-        # One message never cancels an order: the COD "are you sure?" asks first.
+        # One message never cancels an order: ask if they want to cancel first.
+        already_confirmed = not (session.order is not None and not session.order.confirmed)
         session.state = State.COD_PENDING
-        session.open_question = KeepCodOrder()
-        return [Say(reply=AskKeepOrder())]
+        session.open_question = CancelCodOrder(already_confirmed=already_confirmed)
+        return [Say(reply=AskCancelOrder())]
     changes_asked = bool(msg.cart_ops or msg.wilaya or msg.commune or msg.street)
     if changes_asked and not order_fresh:
         # It may have shipped since.

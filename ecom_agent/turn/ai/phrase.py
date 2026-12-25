@@ -11,6 +11,7 @@ from turn.ai.prompts.phrase import FACTS, PHRASE, phrase_prompt
 from turn.ai.prompts.templates import template_text
 from turn.ai.reply_language import LANGUAGE_NAMES, in_language
 from turn.core.reply import (
+    AskCancelOrder,
     AskWhich,
     CartChanged,
     CartFull,
@@ -54,6 +55,10 @@ _SAID_DONE_RE = re.compile(
     r"|(?:تم|تمت) (?:تعديل|تغيير|اضافة|تحديث|حفظ)|صايي|عدلنا\w*|عدلت\w*|غيرنا\w*|اضفنا\w*|بدلنا\w*|زدنا\w*|زدت\w*)\b",
 )
 _ASKS_CONFIRM_RE = re.compile(r"\b(?:confirme[rz]|t?confirmi|اكد|تاكد|تاكيد)\b")
+_ASKS_KEEP_RE = re.compile(
+    r"\b(?:garde[rz]?|garder\w*|mainten\w*|conserv\w*|[nt]?kh[ae]l+i\w*|keep"
+    r"|(?:ن|ت)?خل[يو]\w*|الاحتفاظ|[اتن]حتفظ\w*|الابقاء|ابقاء|[تن]بقي\w*)\b",
+)
 # Nothing in these replies needs an answer.
 _NO_QUESTION = (OrderChanged, OrderConfirmed, DeliveryCost, DeliveryUnknown, OrderStatusInfo)
 _NON_WORD_RE = re.compile(r"[^\w\s]+", re.UNICODE)
@@ -261,6 +266,10 @@ def check_reply(
     if language and not in_language(text, language, f"{shop_name} {facts}"):
         return f"wrong language: write the whole reply in {LANGUAGE_NAMES[language]}"
     asks = "?" in text or "؟" in text
+    if any(isinstance(r, AskCancelOrder) for r in replies) and (
+        not asks or (not any(isinstance(r, OnlyKept) for r in replies) and _ASKS_KEEP_RE.search(norm))
+    ):
+        return "ask only ONE short question: do they want to cancel the order? Never ask if they want to keep it"
     if any(isinstance(r, ConfirmChange) for r in replies) and (not asks or _SAID_DONE_RE.search(norm)):
         return "the change is NOT made yet: only propose it, and end by asking if we should make it"
     asks_again = asks or bool(_ASKS_CONFIRM_RE.search(norm))

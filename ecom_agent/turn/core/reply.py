@@ -73,8 +73,8 @@ class AskCodConfirm(BaseModel):
     kind: Literal["ask_cod_confirm"] = "ask_cod_confirm"
 
 
-class AskKeepOrder(BaseModel):
-    kind: Literal["ask_keep_order"] = "ask_keep_order"
+class AskCancelOrder(BaseModel):
+    kind: Literal["ask_cancel_order"] = "ask_cancel_order"
 
 
 class OrderConfirmed(BaseModel):
@@ -288,7 +288,7 @@ class StillThere(BaseModel):
 
 
 Reply = (
-    ProductList | ProductDetails | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
+    ProductList | ProductDetails | NoMatch | AskProduct | AskCodConfirm | AskCancelOrder | OrderConfirmed | OrderCancelled
     | AskWhich | AskOption | OptionSoldOut | OptionNotFound | CartChanged | AskWhichLine | CartFull
     | SearchRest | PriceChanged | AskWilaya | AskCommune | AskStreet
     | UnknownCommune | Summary | AskWhatToChange | OrderChanged | ConfirmChange | TooLateToChange | AnythingElse

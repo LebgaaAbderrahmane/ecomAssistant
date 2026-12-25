@@ -134,7 +134,7 @@ def test_a_cancel_of_an_order_that_can_no_longer_change_says_it_is_too_late(make
     cod_pending(make_deps)
     say(make_deps, "la", answer="no")
 
-    sent = say_with(make_deps, refusing(shop, "cancelOrder", NO_PENDING_ORDER), "la", answer="no")
+    sent = say_with(make_deps, refusing(shop, "cancelOrder", NO_PENDING_ORDER), "wah", answer="yes")
 
     assert "too_late_to_change" in sent
     assert store.load("c1").state == State.ORDERED
@@ -145,7 +145,7 @@ def test_a_cancel_of_an_order_that_is_cancelled_already_is_a_cancel(make_deps, s
     cod_pending(make_deps)
     say(make_deps, "la", answer="no")
 
-    sent = say_with(make_deps, refusing(shop, "cancelOrder", ALREADY_CANCELLED), "la", answer="no")
+    sent = say_with(make_deps, refusing(shop, "cancelOrder", ALREADY_CANCELLED), "wah", answer="yes")
 
     assert "order_cancelled" in sent
     assert store.load("c1").state == State.BROWSING

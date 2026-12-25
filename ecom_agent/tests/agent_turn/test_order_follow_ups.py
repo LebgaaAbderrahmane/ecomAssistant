@@ -2,7 +2,7 @@
 from decimal import Decimal
 
 from tools import grpc as tool_grpc
-from turn.core.session import ConfirmChange, ConfirmCodOrder, DeliveryAddress, KeepCodOrder, State
+from turn.core.session import CancelCodOrder, ConfirmChange, ConfirmCodOrder, DeliveryAddress, State
 from turn.infra.back import BackTools
 from turn.run import run_turn
 
@@ -27,7 +27,7 @@ def test_a_yes_with_a_side_question_answers_both_and_does_not_ask_the_cod_questi
 
     assert called(shop) == ["calculateShipping", "confirmOrder"]
     assert "delivery_cost" in sent and "order_confirmed" in sent
-    assert "ask_cod_confirm" not in sent and "ask_keep_order" not in sent
+    assert "ask_cod_confirm" not in sent and "ask_cancel_order" not in sent
     session = store.load("c1")
     assert (session.state, session.open_question) == (State.ORDERED, None)
 
@@ -177,15 +177,15 @@ def test_a_new_product_in_cod_pending_adds_it_and_asks_confirm_change(make_deps,
     assert session.draft is None
 
 
-def test_no_to_confirm_change_after_keep_order_returns_to_keep_order(make_deps, shop, store):
+def test_no_to_confirm_change_after_cancel_question_returns_to_cancel_question(make_deps, shop, store):
     website_order(make_deps)
     say(make_deps, "la", answer="no")
     say(make_deps, "nheb montre", cart_ops=[op("add", "montre", 1)])
 
     sent = say(make_deps, "la", answer="no")[1]
 
-    assert "ask_keep_order" in sent
-    assert store.load("c1").open_question == KeepCodOrder()
+    assert "ask_cancel_order" in sent
+    assert store.load("c1").open_question == CancelCodOrder()
 
 
 def test_a_no_with_a_change_in_cod_pending_asks_the_new_total_not_cancel(make_deps, shop, store):
@@ -195,7 +195,7 @@ def test_a_no_with_a_change_in_cod_pending_asks_the_new_total_not_cancel(make_de
     sent = say(make_deps, "la, zid wa7ed f commande ta3i", answer="no", cart_ops=[op("add", None, 1)])[1]
 
     assert "cancelOrder" not in called(shop)
-    assert "ask_keep_order" not in sent
+    assert "ask_cancel_order" not in sent
     assert "confirm_change" in sent
     assert store.load("c1").state == State.COD_PENDING
 
@@ -204,7 +204,7 @@ def test_a_no_with_a_change_in_cod_pending_asks_the_new_total_not_cancel(make_de
     assert store.load("c1").order.cart[0].quantity == 2
 
 
-def test_a_no_with_a_change_after_are_you_sure_restores_keep_order_after_confirm_change(make_deps, shop, store):
+def test_a_no_with_a_change_after_cancel_question_asks_to_confirm_after_saving(make_deps, shop, store):
     website_order(make_deps)
     say(make_deps, "la", answer="no")
     shop.calls.clear()
@@ -213,10 +213,27 @@ def test_a_no_with_a_change_after_are_you_sure_restores_keep_order_after_confirm
     assert "cancelOrder" not in called(shop) and "confirm_change" in sent
 
     sent = say(make_deps, "wah", answer="yes")[1]
-    assert "order_changed" in sent and "ask_keep_order" in sent
+    assert "order_changed" in sent and "ask_cod_confirm" in sent and "ask_cancel_order" not in sent
+    assert "confirmOrder" not in called(shop)
     session = store.load("c1")
-    assert (session.state, session.open_question) == (State.COD_PENDING, KeepCodOrder())
+    assert (session.state, session.open_question) == (State.COD_PENDING, ConfirmCodOrder())
     assert session.order.cart[0].quantity == 2
+
+
+def test_a_no_with_a_change_after_cancel_question_on_confirmed_order_keeps_it_ordered(make_deps, shop, store):
+    second_order_ready(make_deps, shop)
+    say(make_deps, "annuli", cancel=True)
+    shop.calls.clear()
+
+    sent = say(make_deps, "la, dir 3", answer="no", cart_ops=[op("set_qty", quantity=3)])[1]
+    assert "cancelOrder" not in called(shop) and "confirm_change" in sent
+
+    sent = say(make_deps, "wah", answer="yes")[1]
+    assert "order_changed" in sent and "ask_cod_confirm" not in sent and "ask_cancel_order" not in sent
+    assert "confirmOrder" not in called(shop)
+    session = store.load("c1")
+    assert (session.state, session.open_question) == (State.ORDERED, None)
+    assert session.order.cart[0].quantity == 3
 
 
 def test_a_cancel_during_cod_edit_asks_are_you_sure_and_cancels_nothing(make_deps, shop, store):
@@ -226,7 +243,7 @@ def test_a_cancel_during_cod_edit_asks_are_you_sure_and_cancels_nothing(make_dep
 
     sent = say(make_deps, "khlas", cancel=True)[1]
 
-    assert "ask_keep_order" in sent
+    assert "ask_cancel_order" in sent
     assert "cancelOrder" not in called(shop)
     assert store.load("c1").state == State.COD_PENDING
     assert store.load("c1").edit is None
@@ -290,7 +307,7 @@ def test_a_no_to_confirm_change_keeps_the_order_and_does_not_cancel_it(make_deps
 
     sent = say(make_deps, "la", answer="no")[1]
 
-    assert "ask_keep_order" not in sent and "anything_else" in sent
+    assert "ask_cancel_order" not in sent and "anything_else" in sent
     assert shop.calls == []
     session = store.load("c1")
     assert (session.state, session.open_question.kind) == (State.ORDERED, "anything_else")
@@ -307,7 +324,7 @@ def test_a_no_with_a_quantity_to_confirm_change_replaces_the_pending_change(make
 
     sent = say(make_deps, "wah", answer="yes")[1]
     assert [c["name"] for c in shop.calls] == ["modifyOrder"]
-    assert "order_changed" in sent and "ask_keep_order" not in sent
+    assert "order_changed" in sent and "ask_cancel_order" not in sent
     assert store.load("c1").order.cart[0].quantity == 3
     assert store.load("c1").draft is None
 
