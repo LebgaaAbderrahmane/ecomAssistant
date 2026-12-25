@@ -16,6 +16,10 @@ const outcomeOf = (result: ToolResult): ExecuteToolResponse['outcome'] => {
   return 'OUTCOME_UNSPECIFIED';
 };
 
+/** Tool errors put every value in double quotes, and a value can be the customer's own words. */
+export const logReason = (error: string | undefined): string | undefined =>
+  error ? error.replace(/".*"/s, '"..."').slice(0, 200) : undefined;
+
 // A failed tool is still an OK gRPC status: the failure is described in the body.
 export const toToolResponse = (result: ToolResult): ExecuteToolResponse => ({
   success: result.success,

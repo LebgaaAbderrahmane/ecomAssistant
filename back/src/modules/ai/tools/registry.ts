@@ -48,7 +48,7 @@ import {
 const unknownCommune = (commune: string, wilaya: string): ToolResult & { success: false } => ({
   success: false,
   errorCode: 'UNKNOWN_COMMUNE',
-  error: `No commune "${commune}" in the wilaya ${wilaya}`,
+  error: `No commune "${commune}" in the wilaya "${wilaya}"`,
 });
 
 // Outcome refines `success`. It lets downstream code treat two very different
@@ -1069,7 +1069,8 @@ export const executeTool = async (
   const parsed = toolSchemas[toolName].safeParse(entities);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    return { success: false, errorCode: 'INVALID_ARGUMENT', error: issue?.message ?? 'Invalid tool arguments' };
+    // The field name too: a missing one only says "Required".
+    return { success: false, errorCode: 'INVALID_ARGUMENT', error: [issue.path.join('.'), issue.message].filter(Boolean).join(': ') };
   }
   try {
     return await toolRegistry[toolName](parsed.data as ToolEntities, ctx);

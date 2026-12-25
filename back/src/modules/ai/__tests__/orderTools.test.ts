@@ -664,6 +664,14 @@ describe('searchProducts', () => {
   });
 });
 
+describe('bad arguments', () => {
+  it('the error names the field', async () => {
+    const result = await executeTool('createOrder', { ...ids, items: [{ productId: 'p1', quantity: 'two' }], wilaya: 'Oran', commune: 'Oran', address: 'x' });
+    assert.equal(result.errorCode, 'INVALID_ARGUMENT');
+    assert.match(result.error ?? '', /^items\.0\.quantity: /);
+  });
+});
+
 describe('modifyOrder', () => {
   const args = { orderId: 'o1', merchantId: 'm1', customerId: 'c1', items: [{ productId: 'p1', quantity: 3 }] };
 

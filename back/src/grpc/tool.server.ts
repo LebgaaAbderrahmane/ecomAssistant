@@ -20,7 +20,7 @@ import {
   type InjectedToolEntities,
 } from '../modules/ai/toolContext';
 import type { ConversationMemory } from '../modules/ai/memory.types';
-import { toToolResponse, type ExecuteToolResponse } from './toolResponse';
+import { logReason, toToolResponse, type ExecuteToolResponse } from './toolResponse';
 
 export interface HealthRequest {}
 
@@ -181,6 +181,7 @@ async function executeToolHandler(
         success: response?.success,
         outcome: response?.outcome ?? 'OK',
         errorCode: response?.errorCode,
+        reason: logReason(response?.error),
       },
       'tool request handled'
     );
