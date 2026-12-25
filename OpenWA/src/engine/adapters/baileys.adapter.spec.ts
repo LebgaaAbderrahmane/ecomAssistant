@@ -582,6 +582,28 @@ describe('BaileysAdapter messaging', () => {
     expect(fakeSock.sendPresenceUpdate).toHaveBeenCalledWith('composing', '628111@s.whatsapp.net');
   });
 
+  describe('the "no LID" answer', () => {
+    const PHONE = '628111@s.whatsapp.net';
+    const noLid = [{ jid: PHONE, exists: true }];
+
+    beforeEach(() => {
+      fakeSock.onWhatsApp.mockReset().mockResolvedValue(noLid);
+      fakeSock.sendMessage.mockResolvedValue({ key: { id: 'OUT' }, messageTimestamp: 1 });
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+      fakeSock.onWhatsApp.mockReset();
+    });
+
+    it('is remembered, so the next send does not ask again', async () => {
+      const adapter = await readyAdapter();
+      await adapter.sendTextMessage(PHONE, 'a');
+      await adapter.sendTextMessage(PHONE, 'b');
+      expect(fakeSock.onWhatsApp).toHaveBeenCalledTimes(1);
+      expect(fakeSock.sendMessage).toHaveBeenLastCalledWith(PHONE, { text: 'b' });
+    });
+  });
+
   it('messaging methods throw EngineNotReadyError before the connection is open', async () => {
     const adapter = newAdapter();
     await adapter.initialize({});

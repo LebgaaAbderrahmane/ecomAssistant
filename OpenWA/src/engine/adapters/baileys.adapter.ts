@@ -109,6 +109,8 @@ function createBaileysLogger(): BaileysLogger {
 
 export class BaileysAdapter implements IWhatsAppEngine {
   private static readonly MAX_RECONNECT_ATTEMPTS = 5;
+  private static readonly NO_LID_TTL_MS = 60 * 60 * 1000;
+  private static readonly NO_LID_MAX = 1000;
 
   private readonly logger = createLogger('BaileysAdapter');
   // Bound concurrent inbound media downloads: each materialises a full decrypted buffer in heap, so an
@@ -117,6 +119,8 @@ export class BaileysAdapter implements IWhatsAppEngine {
   private readonly authPath: string;
   private readonly sessionStore: BaileysSessionStore;
   private sock: WASocket | null = null;
+  /** phone -> until when WhatsApp's "this contact has no LID" answer is trusted. */
+  private readonly noLidUntil = new Map<string, number>();
   private status: EngineStatus = EngineStatus.DISCONNECTED;
   private qrCode: string | null = null;
   private phoneNumber: string | null = null;
@@ -1284,11 +1288,17 @@ export class BaileysAdapter implements IWhatsAppEngine {
     }
     try {
       const phone = userPart(resolved);
+      if ((this.noLidUntil.get(phone) ?? 0) > Date.now()) {
+        return resolved;
+      }
       const hit = (await this.sock!.onWhatsApp(phone))?.[0];
       const lid = (hit as { lid?: unknown } | undefined)?.lid;
       if (hit?.exists && typeof lid === 'string' && hit.jid) {
         this.sessionStore.addLidMappings([{ lid, pn: hit.jid }]);
         return `${userPart(lid)}@lid`;
+      }
+      if (hit?.exists) {
+        this.noLidUntil.set(phone, Date.now() + BaileysAdapter.NO_LID_TTL_MS);
       }
     } catch (err) {
       this.logger.debug('LID lookup for outbound chat failed; using phone JID', {
