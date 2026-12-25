@@ -310,6 +310,11 @@ SAVED = OrderChanged(cart=[CartItem(product=NIKE, quantity=1)], total_amount=Dec
     "تم حذف المنتج، المجموع 12600 دج. هل هذا مناسب؟",
     "تم تعديله، المجموع 12600 دج. هل هذا مناسب؟",
     "تبدلت الكوموند، المجموع 12600 دج. مليح؟",
+    "لقد قمت بتعديل الكمية، المجموع الجديد 12600 دج. هل نعتمد هذا التعديل؟",
+    "قمنا بتغيير الطلب، المجموع 12600 دج. هل نعتمد التعديل؟",
+    "قمت بإضافة Nike Air Max، المجموع 12600 دج. هل هذا مناسب؟",
+    "قمت بتحديث الطلب، المجموع 12600 دج. هل نعتمد التعديل؟",
+    "قمت بحذف المنتج، المجموع 12600 دج. هل هذا مناسب؟",
 ])
 def test_a_proposed_change_is_never_said_as_done(text):
     assert check_reply(text, [CHANGE])
@@ -471,6 +476,9 @@ def test_phrase_prompt_forbids_unsolicited_questions_and_saved_on_anything_else(
     "طلبك تم تسجيله. هل تحتاج شيئًا آخر؟",
     "تم تأكيد طلبك. هل تحتاج شيئًا آخر؟",
     "سجلنا طلبك. هل تحتاج شيئًا آخر؟",
+    "لقد قمت بتسجيل طلبك. هل تحتاج شيئًا آخر؟",
+    "قمنا بحفظ طلبك. هل تحتاج شيئًا آخر؟",
+    "قمت بتأكيد طلبك. هل تحتاج شيئًا آخر؟",
 ])
 def test_anything_else_rejects_claiming_order_was_saved(text):
     assert check_reply(text, [AnythingElse()]) is not None
