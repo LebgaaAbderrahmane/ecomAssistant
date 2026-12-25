@@ -74,10 +74,13 @@ def test_a_broken_connection_is_replaced_in_the_same_read(connections):
     assert len(connections) == 2
 
 
-def test_a_database_that_is_down_gives_none(monkeypatch):
+def test_a_message_read_from_a_down_database_fails_the_call_so_back_retries(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", DOWN_URL)
+    monkeypatch.setattr(server, "_authorized", lambda metadata: True)
+    context = type("Context", (), {"invocation_metadata": lambda self: []})()
 
-    assert db.get_message("m1") is None
+    with pytest.raises(psycopg.OperationalError):
+        server.AgentService(None).ProcessMessage(agent_pb2.ProcessMessageRequest(message_id="m1"), context)
 
 
 @pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL is not set")

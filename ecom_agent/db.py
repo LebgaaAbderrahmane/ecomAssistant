@@ -69,13 +69,9 @@ def ping() -> bool:
 
 
 def get_message(message_id: str) -> dict | None:
-    """Read one message row from the shared Postgres by its cuid id."""
+    """Read one message row by its cuid id. A database error is raised, so back sends the message again."""
     database_url = os.environ.get("DATABASE_URL")
     if not database_url:
         log.warning("DATABASE_URL not set; cannot read message %s", message_id)
         return None
-    try:
-        return _fetch_one(database_url, MESSAGE_SELECT, (message_id,))
-    except psycopg.Error as exc:
-        log.warning("failed to read message %s: %s", message_id, exc)
-        return None
+    return _fetch_one(database_url, MESSAGE_SELECT, (message_id,))
