@@ -1,5 +1,5 @@
 // Writes that change an order and its conversation together. Needs a throwaway database (`prisma db push`): TEST_DATABASE_URL.
-import { after, before, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { OrderStatus } from '@prisma/client';
@@ -10,6 +10,10 @@ describe('order and conversation writes on real Postgres', { skip: !TEST_DATABAS
   const loadBack = async () => ({
     prisma: (await import('../../../config/db.config')).default,
     ...(await import('../../ai/tools/registry')),
+    ...(await import('../orders.service')),
+    ...(await import('../../fakeMessages/fakeMessages.service')),
+    ...(await import('../../../queues/message.queue')),
+    ...(await import('../../../queues/order.queue')),
   });
   let back: Awaited<ReturnType<typeof loadBack>>;
   let ids: { merchantId: string; customerId: string; conversationId: string; orderId: string };
@@ -71,5 +75,70 @@ describe('order and conversation writes on real Postgres', { skip: !TEST_DATABAS
     assert.deepEqual(results.map((r) => r.data?.escalated).sort(), [false, true]);
     assert.equal((await saved()).conversation.takenOverByHuman, true);
     assert.equal(await back.prisma.notification.count({ where: { merchantId: ids.merchantId } }), 1);
+  });
+
+  for (const [status, state] of [
+    ['PENDING', 'WAITING_CONFIRMATION'],
+    ['CONFIRMED', 'CONFIRMED'],
+    ['SHIPPED', 'SHIPPING'],
+    ['DELIVERED', 'FINISHED'],
+    ['CANCELLED', 'CANCELLED'],
+  ] as const) {
+    it(`bulkUpdateStatus ${status}: the conversation follows, and the customer can still ask about the order`, async () => {
+      assert.equal(await back.bulkUpdateStatus(ids.merchantId, [ids.orderId], status), 1);
+
+      const { order, conversation } = await saved();
+      assert.deepEqual([order.status, conversation.state], [status, state]);
+      assert.equal(conversation.currentOrderId, ids.orderId);
+      // A planned reminder would still ask the customer to confirm.
+      assert.equal(conversation.followUpPlannedAt === null, status !== 'PENDING');
+      const answer = await back.executeTool('getOrderStatus', { ...ids, orderId: conversation.currentOrderId });
+      assert.equal(answer.data?.status, status);
+    });
+  }
+
+  it('bulkUpdateStatus keeps the reminders of a customer who confirmed: they are about something else, like a new order', async () => {
+    const confirmed = await makeShop('CONFIRMED');
+    await back.bulkUpdateStatus(confirmed.merchantId, [confirmed.orderId], 'CANCELLED');
+    assert.ok((await saved(confirmed)).conversation.followUpPlannedAt);
+  });
+
+  it("bulkUpdateStatus never touches another shop's order or conversation", async () => {
+    const other = await makeShop();
+    assert.equal(await back.bulkUpdateStatus(ids.merchantId, [other.orderId], 'CANCELLED'), 0);
+
+    const { order, conversation } = await saved(other);
+    assert.deepEqual([order.status, conversation.state], ['PENDING', 'WAITING_CONFIRMATION']);
+    assert.ok(conversation.followUpPlannedAt);
+  });
+
+  it('a customer whose order ended can write and order again: they keep their one conversation', async () => {
+    mock.method(back.messageQueue, 'add', async () => ({}));
+    mock.method(back.orderQueue, 'add', async () => ({}));
+    const { merchantId, orderId, conversationId } = ids;
+    const product = await back.prisma.product.create({
+      data: { merchantId, platformProductId: '1', name: 'Shoes', price: 100, images: [], variants: [] },
+    });
+    const who = { merchantId, customerPhone: 'fake-phone' };
+
+    for (const status of ['DELIVERED', 'CANCELLED'] as const) {
+      await back.bulkUpdateStatus(merchantId, [orderId], status);
+      assert.equal((await back.ingestFakeMessage({ ...who, text: 'hi' })).conversationId, conversationId);
+      await back.bulkUpdateStatus(merchantId, [orderId], status);
+      const made = await back.ingestOrder({ ...who, productId: product.id, quantity: 1, wilaya: 'Oran', address: 'x', platformOrderId: status });
+      assert.equal(made.conversationId, conversationId);
+      await back.prisma.conversation.update({ where: { id: conversationId }, data: { currentOrderId: orderId } });
+    }
+  });
+
+  it('a list page past the last row is empty, not an error', async () => {
+    const cursor = Buffer.from(JSON.stringify({ createdAt: '2000-01-01T00:00:00.000Z', id: 'a' })).toString('base64url');
+    const { getCustomers } = await import('../../customers/customers.service');
+    const { getProducts } = await import('../../products/products.service');
+    const { getEscalations } = await import('../../escalations/escalations.service');
+    for (const list of [back.getOrders, getCustomers, getProducts, getEscalations]) {
+      const page = await list({ merchantId: ids.merchantId, cursor });
+      assert.deepEqual([page.data, page.pagination.prevCursor], [[], null]);
+    }
   });
 });

@@ -12,7 +12,7 @@ export const ingestFakeMessage = async (input: FakeMessageInput) => {
   });
 
   let conversation = await prisma.conversation.findFirst({
-    where: { merchantId: input.merchantId, customerId: customer.id, state: { not: 'FINISHED' } },
+    where: { merchantId: input.merchantId, customerId: customer.id },
   });
   if (!conversation) {
     await assertUsageLimit(input.merchantId, 'conversations');

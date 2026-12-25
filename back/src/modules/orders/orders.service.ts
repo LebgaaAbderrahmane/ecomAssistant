@@ -3,10 +3,11 @@ import { findDeliveryCost } from '../ai/tools/places';
 import prisma  from '../../config/db.config';
 import { PaginatedResult } from '../../types/pagination.types';
 import { encodeCursor, decodeCursor } from '../../lib/cursor';
-import { Order } from '@prisma/client';
+import { Order, OrderStatus } from '@prisma/client';
 import { enqueueOrderJob } from '../../queues/order.queue';
 import { enqueueOrderCreatedEvent } from '../../queues/message.queue';
 import { handBackDeps } from '../escalations/handBack.deps';
+import { ORDER_CONVERSATION_STATE } from '../ai/conversationState';
 import { ordersWhere } from './ordersWhere';
 import { nextChatOrderNumber } from './orderNumber';
 import { orderInclude, serializeOrder, type OrderWithRelations } from './serializeOrder';
@@ -209,7 +210,7 @@ export const ingestOrder = async (input: FakeOrderInput) => {
   // helper once its exported function name is confirmed.
   const conversation =
     (await prisma.conversation.findFirst({
-      where: { merchantId: input.merchantId, customerId: customer.id, state: { notIn: ['FINISHED', 'CANCELLED'] } },
+      where: { merchantId: input.merchantId, customerId: customer.id },
     })) ??
     (await prisma.conversation.create({
       data: { merchantId: input.merchantId, customerId: customer.id },
@@ -255,13 +256,26 @@ export const offOrderCreated = (listener: (data: OrderCreatedEvent) => void) => 
 export const bulkUpdateStatus = async (
   merchantId: string,
   orderIds: string[],
-  status: string,
+  status: OrderStatus,
 ): Promise<number> => {
-  const result = await prisma.order.updateMany({
-    where: { merchantId, id: { in: orderIds } },
-    data: { status: status as any },
+  // `currentOrderId` stays when the order ends: the agent reads the order through it to answer "where is my order?".
+  return prisma.$transaction(async (tx) => {
+    const mine = { merchantId, currentOrderId: { in: orderIds } };
+    const unconfirmed = await tx.conversation.findMany({
+      where: { ...mine, currentOrder: { is: { status: 'PENDING' } } },
+      select: { id: true },
+    });
+    const { count } = await tx.order.updateMany({ where: { merchantId, id: { in: orderIds } }, data: { status } });
+    await tx.conversation.updateMany({ where: mine, data: { state: ORDER_CONVERSATION_STATE[status] } });
+    if (status !== 'PENDING') {
+      // A planned reminder would still ask to confirm. After that, a plan is about something else, so it stays.
+      await tx.conversation.updateMany({
+        where: { id: { in: unconfirmed.map((c) => c.id) } },
+        data: { followUpPlannedAt: null },
+      });
+    }
+    return count;
   });
-  return result.count;
 };
 
 export const bulkHoldAgent = async (
