@@ -9,6 +9,7 @@ const { TEST_DATABASE_URL } = process.env;
 describe('order and conversation writes on real Postgres', { skip: !TEST_DATABASE_URL }, () => {
   const loadBack = async () => ({
     prisma: (await import('../../../config/db.config')).default,
+    redis: (await import('../../../config')).redis,
     ...(await import('../../ai/tools/registry')),
     ...(await import('../orders.service')),
     ...(await import('../../fakeMessages/fakeMessages.service')),
@@ -113,6 +114,8 @@ describe('order and conversation writes on real Postgres', { skip: !TEST_DATABAS
   });
 
   it('a customer whose order ended can write and order again: they keep their one conversation', async () => {
+    // No Redis here: the queues are fake, and so is the place in the line of a conversation.
+    mock.method(back.redis, 'eval', async () => 0);
     mock.method(back.messageQueue, 'add', async () => ({}));
     mock.method(back.orderQueue, 'add', async () => ({}));
     const { merchantId, orderId, conversationId } = ids;
