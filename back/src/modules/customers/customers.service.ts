@@ -64,7 +64,7 @@ export const getCustomers = async (
 
   const [customers, total] = await Promise.all([
     prisma.customer.findMany({
-      where: { ...where, ...cursorWhere },
+      where: { AND: [where, cursorWhere] },
       include: {
         _count: { select: { orders: true } },
       },

@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { api, type ApiError } from "./api.js";
+import { queryClient } from "./queryClient.js";
 import i18n from "../i18n/index.js";
 
 function normalizeLanguage(language?: string | null): "fr" | "en" | "ar" | null {
@@ -191,22 +192,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(updated);
   }, []);
 
-  const logout = useCallback(() => {
-    api.post("/auth/logout", {}).catch(() => {});
+  // The next merchant on this browser must not see the data of this one.
+  const endSession = useCallback(() => {
     localStorage.removeItem("user");
+    queryClient.clear();
     setUser(null);
     setIsAuthenticated(false);
   }, []);
 
+  const logout = useCallback(() => {
+    api.post("/auth/logout", {}).catch(() => {});
+    endSession();
+  }, [endSession]);
+
   useEffect(() => {
-    const handler = () => {
-      localStorage.removeItem("user");
-      setUser(null);
-      setIsAuthenticated(false);
-    };
-    window.addEventListener("auth:expired", handler);
-    return () => window.removeEventListener("auth:expired", handler);
-  }, []);
+    window.addEventListener("auth:expired", endSession);
+    return () => window.removeEventListener("auth:expired", endSession);
+  }, [endSession]);
 
   useEffect(() => {
     if (import.meta.env.VITE_DEV_AUTH === "true") {
@@ -234,11 +236,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .catch((err) => {
         if (cancelled) return;
-        if (isApiError(err) && err.status === 401) {
-          localStorage.removeItem("user");
-          setUser(null);
-          setIsAuthenticated(false);
-        }
+        if (isApiError(err) && err.status === 401) endSession();
       })
       .finally(() => {
         if (cancelled) return;
@@ -247,7 +245,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [endSession]);
 
   return (
       <AuthContext.Provider

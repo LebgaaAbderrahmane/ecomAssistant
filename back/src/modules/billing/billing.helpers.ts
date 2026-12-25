@@ -54,8 +54,15 @@ export function billingPeriodFor(
       countRangeEnd: subscription.trialEndsAt < now ? subscription.trialEndsAt : now,
     }
   }
-  const periodStart = subscription.currentPeriodStart ?? trialStart
-  const displayPeriodEnd = subscription.currentPeriodEnd ?? now
+  let periodStart = subscription.currentPeriodStart ?? trialStart
+  const periodEnd = subscription.currentPeriodEnd ?? now
+  // Limits are per month, and an early renewal makes the paid time longer than one month.
+  let monthEnd = addMonths(periodStart, 1)
+  while (monthEnd <= now && monthEnd < periodEnd) {
+    periodStart = monthEnd
+    monthEnd = addMonths(periodStart, 1)
+  }
+  const displayPeriodEnd = monthEnd < periodEnd ? monthEnd : periodEnd
   return {
     periodStart,
     displayPeriodEnd,

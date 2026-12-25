@@ -202,24 +202,32 @@ export const billingService = {
     await ensureSubscription(event.merchantId);
 
     if (event.kind === "paid") {
-      const subscription = await prisma.subscription.update({
-        where: { merchantId: event.merchantId },
-        data: {
-          status: "active",
-          planKey: event.plan,
-          pendingPlanKey: null,
-          providerCheckoutId: event.checkoutId,
-          currentPeriodStart: now,
-          currentPeriodEnd: addMonths(now, 1),
-          cancelAtPeriodEnd: false,
-        },
-      });
-      const existing = await prisma.invoice.findFirst({
-        where: { providerInvoiceId: event.checkoutId },
-      });
-      if (!existing) {
+      await prisma.$transaction(async (tx) => {
+        // One payment at a time, so the same event sent twice, or two payments, count right.
+        await tx.$queryRaw`SELECT 1 FROM "Subscription" WHERE "merchantId" = ${event.merchantId} FOR UPDATE`;
+        const counted = await tx.invoice.findUnique({ where: { providerInvoiceId: event.checkoutId } });
+        if (counted) return;
+
+        const current = await tx.subscription.findUniqueOrThrow({ where: { merchantId: event.merchantId } });
+        // The same plan paid early goes on from its end. Another plan starts now.
+        const renewedEnd =
+          effectiveSubscriptionStatus(current, now) === "active" && current.planKey === event.plan
+            ? current.currentPeriodEnd
+            : null;
+        const subscription = await tx.subscription.update({
+          where: { merchantId: event.merchantId },
+          data: {
+            status: "active",
+            planKey: event.plan,
+            pendingPlanKey: null,
+            providerCheckoutId: event.checkoutId,
+            ...(renewedEnd ? {} : { currentPeriodStart: now }),
+            currentPeriodEnd: addMonths(renewedEnd ?? now, 1),
+            cancelAtPeriodEnd: false,
+          },
+        });
         const suffix = event.checkoutId.replace(/[^a-zA-Z0-9]/g, "").slice(-10).toUpperCase();
-        await prisma.invoice.create({
+        await tx.invoice.create({
           data: {
             merchantId: event.merchantId,
             subscriptionId: subscription.id,
@@ -234,7 +242,7 @@ export const billingService = {
             paidAt: now,
           },
         });
-      }
+      });
       return { received: true, activated: true, plan: event.plan };
     }
 

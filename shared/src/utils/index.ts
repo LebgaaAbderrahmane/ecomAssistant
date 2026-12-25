@@ -74,19 +74,23 @@ export interface CommuneInfo {
   wilayaCode: number
 }
 
-/** "Béjaïa" = "bejaia", "Bir Touta" = "Birtouta", "M'Sila" = "Msila". */
+/** "Béjaïa" = "bejaia", "Bir Touta" = "Birtouta", "M'Sila" = "Msila", "بجاية" = "بجايه", "الدفلى" = "الدفلي". */
 export const normalizeName = (name: string): string =>
   name
     .toLowerCase()
     .normalize('NFD')
     .replace(/[^\p{L}\p{N}]/gu, '')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
 
 export function getWilayaName(code: number): string | undefined {
   return WILAYAS.find((w) => w.code === code)?.name
 }
 
+/** From a name or a number: "Alger", "الجزائر", "16", "06". */
 export function getWilayaCode(name: string): number | undefined {
   const target = normalizeName(name)
+  if (/^\d{1,2}$/.test(target)) return WILAYAS.find((w) => w.code === Number(target))?.code
   return WILAYAS.find((w) => normalizeName(w.name) === target || normalizeName(w.nameAr) === target)?.code
 }
 

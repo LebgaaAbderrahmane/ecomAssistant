@@ -90,7 +90,8 @@ export const getOrders = async (
 
   const [rawOrders, total] = await Promise.all([
     prisma.order.findMany({
-      where: { ...where, ...cursorWhere },
+      // Both can hold an `OR`, so a spread would drop the search.
+      where: { AND: [where, cursorWhere] },
       include: orderInclude,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,

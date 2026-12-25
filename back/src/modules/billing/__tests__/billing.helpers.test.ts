@@ -117,6 +117,23 @@ describe('billing lifecycle helpers', () => {
     assert.equal(paid.countRangeEnd.toISOString(), now.toISOString())
   })
 
+  it('counts the usage month by month when the plan is paid several months ahead', () => {
+    const sub = {
+      trialEndsAt,
+      currentPeriodStart: new Date('2026-12-01T10:00:00.000Z'),
+      currentPeriodEnd: new Date('2027-03-01T10:00:00.000Z'),
+    }
+    const month = (at: string) => {
+      const { periodStart, displayPeriodEnd, countRangeEnd } = billingPeriodFor(sub, 'active', new Date(at))
+      return [periodStart, displayPeriodEnd, countRangeEnd].map((date) => date.toISOString().slice(0, 10))
+    }
+    assert.deepEqual(month('2026-12-18T10:00:00.000Z'), ['2026-12-01', '2027-01-01', '2026-12-18'])
+    assert.deepEqual(month('2027-01-01T10:00:00.000Z'), ['2027-01-01', '2027-02-01', '2027-01-01'])
+    assert.deepEqual(month('2027-02-20T10:00:00.000Z'), ['2027-02-01', '2027-03-01', '2027-02-20'])
+    // After the end, the last paid month stays on the page.
+    assert.deepEqual(month('2027-05-01T10:00:00.000Z'), ['2027-02-01', '2027-03-01', '2027-03-01'])
+  })
+
   it('resolves trial limits from Base and active limits from the plan', () => {
     assert.deepEqual(planLimitsFor('trialing', null), { ordersPerMonth: 300, conversationsPerMonth: 1000 })
     assert.deepEqual(planLimitsFor('active', 'max'), { ordersPerMonth: 1500, conversationsPerMonth: 5000 })
