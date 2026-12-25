@@ -86,8 +86,10 @@ class ConfirmCodOrder(BaseModel):
     kind: Literal["confirm_cod_order"] = "confirm_cod_order"
 
 
-class KeepCodOrder(BaseModel):
-    kind: Literal["keep_cod_order"] = "keep_cod_order"
+class CancelCodOrder(BaseModel):
+    kind: Literal["cancel_cod_order"] = "cancel_cod_order"
+    # True when the order was already confirmed before the customer asked to cancel.
+    already_confirmed: bool = False
 
 
 def _coerce_chosen(value: Any) -> dict[int, str]:
@@ -146,7 +148,7 @@ class AnythingElseQuestion(BaseModel):
 
 
 OpenQuestion = Annotated[
-    ConfirmCodOrder | KeepCodOrder | PickProduct | PickOption | PickLine | SearchRest | ConfirmSummary
+    ConfirmCodOrder | CancelCodOrder | PickProduct | PickOption | PickLine | SearchRest | ConfirmSummary
     | ConfirmChange | AnythingElseQuestion,
     Field(discriminator="kind"),
 ]
@@ -173,8 +175,8 @@ class OrderEdit(BaseModel):
     # The delivery cost of the new wilaya, once back said it.
     priced_wilaya: str | None = None
     delivery_cost: Decimal = Decimal(0)
-    # COD_PENDING: which COD question to restore if the edit finishes or is dropped without confirming.
-    cod_question: Literal["confirm", "keep"] | None = None
+    # COD_PENDING: which COD question to restore if the edit is dropped without saving.
+    cod_question: Literal["confirm", "cancel"] | None = None
 
 
 class UnreadMessage(BaseModel):
@@ -220,10 +222,18 @@ class Session(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _old_rows(cls, data: Any) -> Any:
-        """Rows saved when a Cart held one product."""
-        question = data.get("open_question") if isinstance(data, dict) else None
+        """Rows saved before recent Session changes."""
+        if not isinstance(data, dict):
+            return data
+        edit = data.get("edit")
+        if isinstance(edit, dict) and edit.get("cod_question") == "keep":
+            data = {**data, "edit": {**edit, "cod_question": "cancel"}}
+        question = data.get("open_question")
         if not isinstance(question, dict):
             return data
+        if question.get("kind") == "keep_cod_order":
+            confirmed = bool((data.get("order") or {}).get("confirmed"))
+            return {**data, "open_question": {"kind": "cancel_cod_order", "already_confirmed": confirmed}}
         if question.get("kind") in ("replace_item", "new_order"):
             return {**data, "open_question": None}
         cart = (data.get("draft") or {}).get("cart") or []

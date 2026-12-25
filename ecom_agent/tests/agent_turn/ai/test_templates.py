@@ -13,7 +13,7 @@ from turn.core.reply import (
     OptionSoldOut, StillThere, DeliveryCost, DeliveryUnknown, DraftClosed, NoOrder, OrderStatusInfo,
     AnythingElse, AskCodConfirm, AskWhatToChange, Goodbye, OrderChanged, ProductUnavailable,
     Summary, TooLateToChange,
-    UnknownCommune, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
+    UnknownCommune, AskCancelOrder, AskCommune, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
     AskWhichLine, CartFull, NoMatch, OneMoment, OrderCancelled, OrderConfirmed, PriceChange, PriceChanged, ProductDetails,
     OnlyKept, ProductList, QuantityTooHigh, Reply, SearchRest,
 )
@@ -30,7 +30,7 @@ ONE_OF_EACH = {
     NoMatch: NoMatch(query="iPhone"),
     AskProduct: AskProduct(),
     AskCodConfirm: AskCodConfirm(),
-    AskKeepOrder: AskKeepOrder(),
+    AskCancelOrder: AskCancelOrder(),
     OrderConfirmed: OrderConfirmed(product_name="Nike Air Max"),
     OrderCancelled: OrderCancelled(product_name="Nike Air Max"),
     OneMoment: OneMoment(),
@@ -95,6 +95,15 @@ def test_confirm_change_shows_old_and_new_totals_in_every_language():
     for language in get_args(Language):
         text = template_reply(ONE_OF_EACH[ConfirmChange], language)
         assert "12600" in text and "24600" in text and "Nike Air Max" in text
+
+
+def test_ask_cancel_order_templates_ask_to_cancel_not_keep():
+    keep_words = ("nkhalliw", "نخليو", "garder", "الاحتفاظ")
+    for language in get_args(Language):
+        text = template_reply(AskCancelOrder(), language)
+        assert "?" in text or "؟" in text
+        low = text.casefold()
+        assert not any(w in low for w in keep_words), f"keep wording in {language}: {text}"
 
 
 def test_every_reply_kind_has_a_sample():

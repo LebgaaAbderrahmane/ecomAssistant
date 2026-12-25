@@ -5,7 +5,7 @@ import pytest
 
 from tools.grpc import ToolCallError
 from turn.core.orders import recalculate_total
-from turn.core.session import CartItem, ConfirmChange, ConfirmCodOrder, KeepCodOrder, Product, State
+from turn.core.session import CancelCodOrder, CartItem, ConfirmChange, ConfirmCodOrder, Product, State
 from turn.infra.back import BackTools
 from turn.run import run_turn
 
@@ -116,20 +116,31 @@ def test_remove_one_of_two_lines_asks_new_total_then_saves(make_deps, shop, stor
     assert shop.orders[shop.current_order_id]["totalAmount"] == 12600
 
 
-# 6. Remove the last line -> asks "keep the order?", "la" cancels.
-def test_remove_the_last_line_asks_keep_order_then_cancels(make_deps, shop, store):
+# 6. Remove the last line -> asks "cancel the order?", "wah" cancels.
+def test_remove_the_last_line_asks_cancel_order_then_cancels(make_deps, shop, store):
     place_order(make_deps, shop, [op("add", "Nike", 1)])
 
     reply = say(make_deps, "na7i Nike", cart_ops=[op("remove", "Nike")])
 
-    assert "Nkhalliw la commande" in reply
+    assert "t'annuli" in reply
     assert shop.calls == []
     assert store.load("c1").state == State.COD_PENDING
-    assert store.load("c1").open_question == KeepCodOrder()
+    assert store.load("c1").open_question == CancelCodOrder(already_confirmed=True)
 
-    say(make_deps, "la", answer="no")
+    say(make_deps, "wah", answer="yes")
     assert [c["name"] for c in shop.calls] == ["cancelOrder"]
     assert store.load("c1").state == State.BROWSING
+
+
+def test_remove_the_last_line_then_no_keeps_the_confirmed_order(make_deps, shop, store):
+    place_order(make_deps, shop, [op("add", "Nike", 1)])
+
+    say(make_deps, "na7i Nike", cart_ops=[op("remove", "Nike")])
+    reply = say(make_deps, "la la khaliha", answer="no")
+
+    assert shop.calls == []
+    assert "T'confirmi" not in reply
+    assert store.load("c1").state == State.ORDERED
 
 
 # 7. "la" to the new total -> drops change, order stays as it was.

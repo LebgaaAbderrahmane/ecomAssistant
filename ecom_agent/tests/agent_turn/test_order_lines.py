@@ -84,7 +84,7 @@ def test_removing_one_line_from_a_multi_line_confirmed_order_asks_confirm_change
 
     _, sent_remove = say(make_deps, "nahi la montre", cart_ops=[op("remove", "montre")])
     assert "confirm_change" in sent_remove
-    assert "ask_keep_order" not in sent_remove
+    assert "ask_cancel_order" not in sent_remove
     assert store.load("c1").state == State.ORDERED
     assert shop.calls == []
 
@@ -92,6 +92,6 @@ def test_removing_one_line_from_a_multi_line_confirmed_order_asks_confirm_change
 
     _, sent_zero = say(make_deps, "dir 0 montre", cart_ops=[op("set_qty", "montre", 0)])
     assert "confirm_change" in sent_zero
-    assert "ask_keep_order" not in sent_zero
+    assert "ask_cancel_order" not in sent_zero
     assert store.load("c1").state == State.ORDERED
     assert shop.calls == []

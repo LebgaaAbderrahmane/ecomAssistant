@@ -408,7 +408,7 @@ def test_a_cancel_in_cod_pending_still_asks_are_you_sure(make_deps, shop):
 
     sent = say(make_deps, "annuli", cancel=True, cart_ops=[op("set_qty", quantity=3)])[1]
 
-    assert "ask_keep_order" in sent
+    assert "ask_cancel_order" in sent
     assert shop.calls == []
 
 

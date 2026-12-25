@@ -157,14 +157,14 @@ cases:
   inputs:
     steps: ["@order_created", "la"]
   expected_output:
-    reply: asks if the customer is sure they want to drop the order
+    reply: asks if the customer wants to cancel the order
   metadata: {lang: derdja_latin}
 
 - name: cod_no_arabic_asks_again
   inputs:
     steps: ["@order_created", "لا ما بقيتش حاب"]
   expected_output:
-    reply: asks if the customer is sure they want to drop the order
+    reply: asks if the customer wants to cancel the order
   metadata: {lang: derdja_arabic}
 
 - name: cod_no_twice_cancels
@@ -175,9 +175,25 @@ cases:
     reply: says the order is cancelled
   metadata: {lang: derdja_latin}
 
-- name: cod_no_then_yes_keeps
+- name: cod_no_then_yes_cancels
   inputs:
-    steps: ["@order_created", "la", "la la khaliha, nconfirmi"]
+    steps: ["@order_created", "la", "wah"]
+  expected_output:
+    results: [cancelled]
+    reply: asks if the customer wants to cancel the order, then cancels on yes
+  metadata: {lang: derdja_latin}
+
+- name: cod_no_then_keep_asks_confirm
+  inputs:
+    steps: ["@order_created", "la", "la la khaliha"]
+  expected_output:
+    results: []
+    reply: keeps the order and asks if the customer confirms it, without confirming yet
+  metadata: {lang: derdja_latin}
+
+- name: cod_no_then_keep_then_confirm
+  inputs:
+    steps: ["@order_created", "la", "la la khaliha, nconfirmi", "wah"]
   expected_output:
     results: [confirmed]
   metadata: {lang: derdja_latin}
@@ -432,7 +448,7 @@ cases:
   expected_output:
     results: [created, confirmed, cancelled]
     writes_before_last: true
-    reply: removing the last product asks if the customer wants to keep or cancel the order, then cancels on no
+    reply: removing the last product asks if the customer wants to cancel the order, then cancels
   metadata: {lang: derdja_latin}
 
 - name: change_after_shipping_refused_french

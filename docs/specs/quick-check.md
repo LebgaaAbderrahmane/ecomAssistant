@@ -14,7 +14,7 @@ The quick check runs on every customer message, before LLM 1. One call asks:
 
 | Question | Kind | Asked when |
 |---|---|---|
-| `answer` | yes / no / other | always, but used only for the open questions `ConfirmSummary`, `ConfirmCodOrder` and `KeepCodOrder` |
+| `answer` | yes / no / other | always, but used only for the open questions `ConfirmSummary`, `ConfirmChange` and `ConfirmCodOrder` (`CancelCodOrder` always goes to LLM 1) |
 | `wants_human` | yes/no | always |
 | `angry` | yes/no | always |
 | `cancel` | yes/no: does the customer ask to cancel? Only blocks a yes; a plain no often reads as a cancel too | always |
@@ -29,8 +29,7 @@ The order rules stay in `transition()`. A plain "no" in `cod_pending` still gets
 | Answer | Threshold | Why |
 |---|---|---|
 | yes | 0.9 | leads to a write (create or confirm) |
-| no | 0.7 | code still asks "are you sure?" |
-| no to "keep the order?" (`KeepCodOrder`) | 0.9 | a second no cancels the order: a write |
+| no | 0.7 | code still asks "do you want to cancel?" |
 | `wants_human` | 0.8 | |
 | `angry` | 0.9 | found on the labeled set: 0.9 caught all 8 angry lines, 0.8 also sent a calm "la khlas, ma bghitch" to a person |
 | `extra` at most 0.2 | | a missed extra loses what the customer said |

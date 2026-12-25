@@ -358,14 +358,25 @@ def test_cancel_after_the_order_asks_are_you_sure_first(make_deps, shop, store):
     _, sent = say(make_deps, "annuli", cancel=True)
 
     assert shop.calls == []
-    assert "ask_keep_order" in sent
+    assert "ask_cancel_order" in sent
 
-    say(make_deps, "la", answer="no")
+    say(make_deps, "wah", answer="yes")
 
     assert [c["name"] for c in shop.calls] == ["cancelOrder"]
     session = store.load("c1")
     assert session.state == State.BROWSING
     assert session.order is None
+
+
+def test_cancel_after_the_order_then_no_keeps_it_without_asking_to_confirm(make_deps, shop, store):
+    ordered(make_deps, shop)
+
+    say(make_deps, "annuli", cancel=True)
+    _, sent = say(make_deps, "la", answer="no")
+
+    assert shop.calls == []
+    assert "anything_else" in sent and "ask_cod_confirm" not in sent
+    assert store.load("c1").state == State.ORDERED
 
 
 def test_a_change_after_shipping_says_it_is_too_late(make_deps, shop, store):

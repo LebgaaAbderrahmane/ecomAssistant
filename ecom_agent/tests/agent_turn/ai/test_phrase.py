@@ -9,6 +9,7 @@ from turn.ai.phrase import check_reply, phrase
 from turn.ai.prompts.phrase import PHRASE, _GOALS, phrase_prompt
 from turn.ai.prompts.templates import template_text
 from turn.core.reply import (
+    AskCancelOrder,
     AskCodConfirm,
     AskOption,
     AskWilaya,
@@ -308,3 +309,33 @@ def test_a_template_passes_its_own_check():
     for language in get_args(Language):
         assert check_reply(template_text([CHANGE], language), [CHANGE]) is None, language
         assert check_reply(template_text([SAVED], language), [SAVED]) is None, language
+        assert check_reply(template_text([AskCancelOrder()], language), [AskCancelOrder()]) is None, language
+
+
+@pytest.mark.parametrize("text", [
+    "Nkhalliw la commande ta3ek?",
+    "Nkhelliw la commande ta3ek?",
+    "Thab t'annuliha wela nkhalliha?",
+    "Voulez-vous quand même garder votre commande ?",
+    "Voulez-vous maintenir votre commande ?",
+    "Voulez-vous conserver votre commande ?",
+    "هل تريد الاحتفاظ بطلبك؟",
+    "هل نحتفظ بطلبك؟",
+    "هل تريد الإبقاء على طلبك؟",
+    "نخليو الكوموند تاعك؟",
+    "نخلو الكوموند تاعك؟",
+    "Thab t'annuli la commande.",
+])
+def test_ask_cancel_order_rejects_keep_wording_or_missing_question(text):
+    assert check_reply(text, [AskCancelOrder()]) is not None
+
+
+@pytest.mark.parametrize("text", [
+    "Met2akked thab t'annuli la commande?",
+    "Thab n'annuliw la commande ta3ek?",
+    "Voulez-vous vraiment annuler votre commande ?",
+    "هل تريد إلغاء طلبك؟",
+    "راك متأكد تحب تلغي الكوموند؟",
+])
+def test_ask_cancel_order_accepts_natural_cancel_questions(text):
+    assert check_reply(text, [AskCancelOrder()]) is None
