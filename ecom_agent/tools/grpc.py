@@ -6,6 +6,7 @@ from contextvars import ContextVar
 
 import grpc
 
+import config
 from grpc_gen.tools.v1 import tool_pb2, tool_pb2_grpc
 from models.backend import BackendContext, BackendCustomer, BackendMessage, BackendOrder, BackendOrderLine, BackendProduct
 
@@ -13,7 +14,6 @@ logger = logging.getLogger(__name__)
 
 # Not TOOLS_GRPC_ADDR: that one is back's own bind address.
 BACK_TOOLS_GRPC_ADDR = os.environ.get("BACK_TOOLS_GRPC_ADDR", "back:50051")
-INTERNAL_API_KEY = os.environ.get("INTERNAL_API_KEY", "dev-internal-key")
 # Product search calls an LLM inside back, so the limit leaves room for it.
 TOOL_TIMEOUT_SECONDS = 15
 
@@ -30,7 +30,7 @@ def _get_stub() -> tool_pb2_grpc.ToolServiceStub:
 
 
 def _auth_metadata() -> tuple[tuple[str, str], ...]:
-    return (("authorization", f"Bearer {INTERNAL_API_KEY}"),)
+    return (("authorization", f"Bearer {config.INTERNAL_API_KEY}"),)
 
 
 @contextmanager
@@ -168,7 +168,7 @@ def fetch_conversation_context(limit: int = 20, timeout: float = 5) -> BackendCo
             product_id=p.product_id, name=p.name, price=p.price, currency=p.currency, stock_status=p.stock_status,
         ) if r.HasField("current_product") else None,
         messages=[
-            BackendMessage(sender=_SENDERS[m.sender], text=m.text, created_at=m.created_at or None)
+            BackendMessage(sender=_SENDERS[m.sender], text=m.text[: config.MAX_MESSAGE_CHARS], created_at=m.created_at or None)
             for m in r.messages
             if m.sender in _SENDERS and m.text.strip()
         ],

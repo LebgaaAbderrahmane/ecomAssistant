@@ -1,7 +1,8 @@
 import bcrypt from "bcrypt";
+import { randomInt } from "crypto";
 
 export const generateOTP = (): string => {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return randomInt(100000, 1000000).toString();
 };
 
 export const hashOTP = (otp: string) => bcrypt.hash(otp, 10);

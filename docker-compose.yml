@@ -1,3 +1,4 @@
+# Every port is open on this machine only. On a server, a reverse proxy with TLS goes in front of back and front.
 services:
   postgres:
     image: postgres:16.15-alpine
@@ -5,7 +6,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     env_file: .env
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
@@ -17,7 +18,7 @@ services:
     image: redis:7.4.7-alpine
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redis_data:/data
@@ -33,8 +34,7 @@ services:
       dockerfile: back/Dockerfile
     restart: unless-stopped
     ports:
-      - "3000:3000"
-      - "5555:5555"
+      - "127.0.0.1:3000:3000"
     # Internal only — the ToolService gRPC server (50051) is NOT published to
     # the host; only the agent reaches it as `back:50051` over the Compose
     # network. Do not add it to the ports list above.
@@ -84,11 +84,14 @@ services:
       dockerfile: front/Dockerfile
     restart: unless-stopped
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
+    # Not the whole repo and not env_file: this container must not see the secrets.
     volumes:
-      - .:/app
-      - /app/node_modules
-    env_file: .env
+      - ./front:/app/front
+      - ./shared:/app/shared
+    environment:
+      VITE_API_PROXY_TARGET: ${VITE_API_PROXY_TARGET:-http://back:3000}
+      VITE_DEV_AUTH: ${VITE_DEV_AUTH:-}
     depends_on:
       - back
 
@@ -98,10 +101,11 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     ports:
-      - "2785:2785"
+      - "127.0.0.1:2785:2785"
     environment:
       - QUEUE_ENABLED=false
-      - ALLOW_DEV_API_KEY=true
+      # Only used when OpenWA has no key yet. An old key stays valid until you revoke it in OpenWA.
+      - API_MASTER_KEY=${OPENWA_API_KEY:?set OPENWA_API_KEY in .env}
       - ENGINE_TYPE=baileys
       - SSRF_ALLOWED_HOSTS=back,host.docker.internal
       - RESOLVE_LID_TO_PHONE=true

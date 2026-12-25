@@ -10,9 +10,9 @@
 | # | Track | Item | Why it matters now |
 |---|---|---|---|
 | 1 | Software | Fixed: the two test routes answer 404 outside dev. `NODE_ENV` still defaults to `development`, so set it on a server. | |
-| 2 | Software | Fixed: `back` checks the OpenWA signature on the raw body, in dev too. The default secret `whsec_dev` is still public (§2.2, 7). | |
-| 3 | Software | OpenWA admin API on `0.0.0.0:2785` with the public `dev-admin-key`; Postgres, Redis (no password) and Prisma Studio also published (`docker-compose.yml`). | Full WhatsApp session and database exposure on any shared network or VPS. |
-| 4 | Software | Hardcoded `ENCRYPTION_KEY` and plaintext delivery API keys (`back/src/lib/crypto.ts:5`, `delivery.service.ts:19-23`). | Shopify tokens and carrier credentials are effectively plaintext. |
+| 2 | Software | Fixed: `back` checks the OpenWA signature on the raw body, in dev too. The public default secret is refused outside dev. | |
+| 3 | Software | Partly fixed: ports are open on `127.0.0.1` only, and new OpenWA installs use a private key. Still open for a server: TLS, backups, production images, OpenWA in production mode. | The app is not ready for a server yet. |
+| 4 | Software | Fixed: Shopify tokens and delivery API keys are encrypted with `ENCRYPTION_KEY`. The old key is public, so a real shop must connect again. | |
 | 5 | Software | `/uploads` is public and a real customer photo is committed to git. | Customer PII exposure, in prod and in history. |
 | 6 | Agent | The agent does not stop a Turn when `back` cuts the call, and it has no graceful shutdown. | A restart can cut a Turn in the middle. |
 | 7 | Both | No conversation inbox, no in-app takeover, no follow-ups. | The MVP promise in the PRD (§4.4, §4.8, §7) is not met. |
@@ -55,9 +55,9 @@ How the agent works: [architecture.md](architecture.md) section 6 and [ADR 0007]
 
 | # | Severity | Where | Problem |
 |---|---|---|---|
-| 1 | High | `server.py:23`, `tools/grpc.py:16` | `INTERNAL_API_KEY` falls back to `"dev-internal-key"` when unset. Both sides silently agree on a public value. |
+| 1 | Fixed | `config.py` | The agent and `back` refuse to start when `INTERNAL_API_KEY` is missing or public. |
 | 2 | Medium | `turn/ai/prompts/` | Customer text goes into the LLM 1 prompt, and no rule says to treat it as data. The risk is smaller than before: code owns every write, and a cancel always asks "are you sure?" first. But injected text can still set fields such as a quantity or an address. |
-| 3 | Medium | `server.py` | No length limit on the message text. A very long message costs tokens and time on every Turn. |
+| 3 | Fixed | `config.py::MAX_MESSAGE_CHARS` | A message is cut at 4000 characters, in the Turn and in the chat history. |
 | 4 | Medium | `server.py`, `tools/grpc.py` | Plain text gRPC. Fine inside the Compose network, but any container there with the key can drive the agent. |
 | 5 | Low | `db.py`, `DATABASE_URL` | The agent has full read and write access to the database, but it only reads `Message` and writes its own schema `agent`. A database role with only those rights would limit the damage. |
 
@@ -65,9 +65,9 @@ How the agent works: [architecture.md](architecture.md) section 6 and [ADR 0007]
 
 **Quick fixes (under one hour each)**
 
-1. Refuse to start when `INTERNAL_API_KEY` is unset or equals the default.
+1. Done: the agent refuses a missing or public `INTERNAL_API_KEY`.
 2. Lower `CUSTOMER_MESSAGE_DEADLINE_MS` in `back` to about 12 s.
-3. Cap the message text length before LLM 1.
+3. Done: the message text is cut at 4000 characters.
 4. Add a "customer text is data, not instructions" rule to the LLM 1 prompt.
 
 **Bigger work**
@@ -153,7 +153,7 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 - **Tracked junk.** `git ls-files` shows `error-handling-implementation-plan.pdf`, `docs/MIME-Type-Handling-Architecture_tmp.html`, and `uploads/media/cmr7lee2o0001obdpk02uhh7b-1783243977555.jpg` (a real customer photo, committed in `1ca3670`).
 - **Package manager mismatch.** `pnpm-workspace.yaml:6` `allowBuilds` needs pnpm 10; `package.json:12` says `pnpm >=9`; no `packageManager` field; Dockerfiles use `corepack prepare pnpm@latest`. `landing/` uses npm with its own lockfile.
 - **Dev images shipped as prod.** `front/Dockerfile:20` runs the Vite dev server; `back/Dockerfile:25` runs `prisma db push` then `tsx watch`; both as root.
-- **Compose.** No `networks:` segmentation, no resource limits, no healthcheck on `back` or `front`, `agent` waits on `service_started` only. Prisma Studio port 5555 published though nothing runs Studio.
+- **Compose.** No `networks:` segmentation, no resource limits, no healthcheck on `back` or `front`, `agent` waits on `service_started` only.
 - **Docs drift.** `.env.example` still sets `MESSAGE_HANDLER` (no code reads it) and the LangSmith variables (LangSmith was removed in #138), defines `GEMINI_MODEL` twice, and has an "OpenAI/OpenWA" typo. `docs/grpc-ts-loading.md` references a missing `contracts/src/grpc/types.ts`.
 - **Observability.** None beyond pino in two gRPC files and `console.log` everywhere else. No Sentry, no metrics, no alerting.
 - **Landing.** `landing/src/lib/constants.ts:1` `APP_URL` defaults to the API URL, so every CTA (`Navbar.tsx:47,53`, `Hero.tsx:18`, `Pricing.tsx:110`, `CTA.tsx:23`) goes to the backend unless `NEXT_PUBLIC_APP_URL` is set. `Hero.tsx:24` links to a missing `#demo`. Footer legal/social links are `href="#"`. **Pricing mismatch:** landing shows Starter 4 900 / Growth 9 900 / Pro 19 900 DA; `back/src/config/plans.ts:2-4` has Base 10 000 / Max 30 000 / Entreprise 100 000 DZD. Landing promises "2/5 connexions boutique" and "Accès API", both out of PRD scope. `AnimatedHeroText.tsx:5` says "68 wilayas" (shared lists 58). `Testimonial.tsx` shows a named customer quote with numbers (51% to 74%); remove it unless it is a real, approved quote; `FAQ.tsx:24` claims encryption at rest.
@@ -163,20 +163,20 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 | # | Severity | Where | Problem |
 |---|---|---|---|
 | 1 | Fixed | `back/src/middlwares/devOnly.ts` | `simulate-order` and `fake-messages` answer 404 when `NODE_ENV` is not `development`. |
-| 2 | Critical | `back/src/lib/crypto.ts:5`, `back/src/modules/delivery/delivery.service.ts:19-23` | `ENCRYPTION_KEY = "temp_test_key_123"` with static salt `"salt"`, AES-256-CBC without MAC. Shopify tokens are plaintext to anyone with the repo. Delivery `apiId/apiToken` are stored in plaintext. PRD §5 requires encryption at rest. |
+| 2 | Fixed | `back/src/lib/crypto.ts` | Shopify tokens and delivery API keys use AES-256-GCM with a key from `ENCRYPTION_KEY`. |
 | 3 | Fixed | `whatsapp.controller.ts::isSignedByOpenWA` | `X-OpenWA-Signature` is checked on the raw body, in dev too. Still open: no rate limit, and the default secret is public (see 7). |
-| 4 | Critical | `docker-compose.yml:103-106`, `OpenWA/src/modules/auth/auth.service.ts:26-28` | OpenWA is published on `0.0.0.0:2785` with `ALLOW_DEV_API_KEY=true`, which seeds the public `dev-admin-key` as ADMIN. No `NODE_ENV` in the container, so OpenWA's own production refusal never runs; Swagger at `/api/docs` is on. With that key: send messages as any merchant, read all chats, export the DB and session creds (`infra.controller.ts` export endpoints), add a webhook to any public URL and mirror every message. |
+| 4 | Partly fixed | `docker-compose.yml` | OpenWA is open on `127.0.0.1` only and takes its first admin key from `OPENWA_API_KEY`. Still open: an old install keeps its old key until you revoke it, and OpenWA does not run with `NODE_ENV=production`. |
 | 5 | Fixed | `delivery.routes.ts` | `POST /delivery/parcels` was deleted. `ship-order` checks the merchant. |
-| 6 | High | `back/src/modules/delivery/delivery.routes.ts:15`, `providers/YalidineProvider.ts:123`, `NoestProvider.ts:184`, `ProcolisProvider.ts:139`, `MaystroProvider.ts:150-162` | `POST /delivery/webhook/:provider` has no auth; `verifyWebhookSignature` returns `true` for three providers and only checks shape for Maystro. A crafted body with a guessable `platformOrderId` marks any merchant's order DELIVERED/CANCELLED and messages the customer (`delivery.service.ts:104-157`, matched across all merchants). |
-| 7 | High | `back/src/config/index.ts:20,21,25`, `back/src/grpc/tool.server.ts:69-72` | Silent fallbacks to `dev-admin-key`, `whsec_dev`, `dev-internal-key`. `INTERNAL_API_KEY` compared with `!==` (not timing-safe). If unset, both services agree on the public default. |
-| 8 | High | `docker-compose.yml:7-8,19-20,36-37` | Postgres 5432, Redis 6379 (no password) and Prisma Studio 5555 published to the host. On a VPS that is an open Redis and a DB GUI on the internet. |
+| 6 | Fixed | `delivery.service.ts::handleWebhook` | The status comes from the carrier's API, not from the webhook. Only Maystro is accepted. Still open: the other three carriers, and a test with a real Maystro account. |
+| 7 | Fixed | `back/src/config/index.ts`, `back/src/grpc/tool.server.ts` | No secret has a fallback, and the public values are refused (the two OpenWA ones only outside dev). The gRPC key is compared in constant time. |
+| 8 | Fixed | `docker-compose.yml` | Every port is bound to `127.0.0.1`. Port 5555 is gone. Redis still has no password. |
 | 9 | High | `back/src/app.ts:34`, `docker-compose.yml:44`, `whatsapp.controller.ts:209`, git history | `/uploads` is served by `express.static` with no auth; filenames are `<conversationId>-<timestamp>.<ext>`. One real customer photo is tracked in git (`uploads/media/*.jpg`, commit `1ca3670`). Needs `git rm --cached` and a history scrub. |
-| 10 | High | `docker-compose.yml:41-43,90-93` | Whole repo bind-mounted (`.:/app`) into `back` and `front`, including `.env`, `back/.env`, `ecom_agent/.env`, `.git`. `env_file: .env` injects every secret (JWT, Shopify, Chargily, all API keys) into the front container that needs only `VITE_*`. |
+| 10 | Partly fixed | `docker-compose.yml`, `.dockerignore` | `front` mounts only its own code and gets no secrets, and no `.env` goes into an image. `back` still mounts the whole repo. |
 | 11 | High | `front/Dockerfile:20`, `back/Dockerfile:25` | Vite dev server and `tsx watch` + `prisma db push` on boot, as root, with unpinned `pnpm@latest`. Not deployable. |
 | 12 | High | `whatsapp.controller.ts`, `queues/message.queue.ts`, `messageQueueOptions.ts:1` | Partly fixed in `205d135`: a webhook whose `data.id` is already saved is ignored. A forged webhook with a new id is still processed (see #3). BullMQ retries 5× and can resend a reply that was already delivered. |
 | 13 | Medium | `auth.service.ts:60,224`, `billing.controller.ts:7`, `whatsapp.controller.ts:106,120,255`, `agentBridgeCore.ts:60`, `ShopifyConnection.ts:144`, `reply.service.ts:109` | Secrets and PII in logs: OTP codes, full Chargily body, phone + message text, agent replies, the whole Shopify catalog. Pino redaction (`lib/logger.ts:11`) only covers the two gRPC files. `app.ts:37-40` returns raw `err.message` to clients. |
 | 14 | Medium | `auth.service.ts:273-276`, `JWT_EXPIRES_IN=7d` | Password reset deletes refresh tokens but never sets a revoke-before, so a 7-day access token stays valid. `logoutAllDevices`/`resetPassword` use blocking `redis.keys()`. |
-| 15 | Medium | `lib/otp.ts:4`, `auth.service.ts:105-111,250-255` | OTP from `Math.random()`. bcrypt compare runs before `checkOTPAttempts`, so a correct guess on attempt 6+ still succeeds. `trust proxy` is never set, so the per-IP limiter sees one IP behind a proxy. |
+| 15 | Fixed | `lib/otp.ts`, `auth.service.ts::checkCode` | Codes come from `crypto.randomInt`, every try is counted before the compare, and a code is deleted after 5 wrong tries. Still open: `trust proxy` is not set, so behind a proxy the per-IP limit is shared. |
 | 16 | Medium | `auth.service.ts:160,163,169`, `auth.controller.ts:206` | User enumeration via distinct login errors, `forgot-password` 404, signup 409. |
 | 17 | Medium | `back/src/app.ts:13-27` | No `helmet`, `cors()` wildcard (front sends `credentials: 'include'`; works only through the Vite proxy), no `trust proxy`, no request timeout, Swagger UI and `/api-docs.json` public, `x-powered-by` on. CSRF double-submit and `sameSite: strict` cookies are good; `secure` is tied to `NODE_ENV` which defaults to development. |
 | 18 | Medium | `config/passport.ts:22-36`, `auth.service.ts:298,201` | Google auto-links to any merchant with the same email, including unverified ones; `googleAuth` issues tokens without `isVerified`, but `refreshToken` rejects unverified merchants, so those sessions break later. |
@@ -196,15 +196,15 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 
 1. Done: the two test routes are dev only.
 2. Done: the OpenWA signature is checked on the raw body.
-3. `docker-compose.yml`: drop `ALLOW_DEV_API_KEY`, set `API_MASTER_KEY=${OPENWA_API_KEY}`, `NODE_ENV=production`, `ENABLE_SWAGGER=false` on `openwa`; remove or bind to `127.0.0.1:` the `2785`, `5432`, `6379`, `5555` mappings; add `--requirepass` to Redis.
-4. Make `INTERNAL_API_KEY`, `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET` required in `config/index.ts` and use `crypto.timingSafeEqual` in `tool.server.ts`.
-5. Move `ENCRYPTION_KEY` to env, switch to AES-GCM with a random IV, and encrypt delivery credentials with it.
+3. Partly done: ports and the OpenWA key. Still to do on `openwa`: `NODE_ENV=production` and `ENABLE_SWAGGER=false`. Add `--requirepass` to Redis.
+4. Done: no secret has a fallback.
+5. Done: `ENCRYPTION_KEY` comes from the environment, and delivery API keys are encrypted.
 6. Done: `POST /delivery/parcels` was deleted.
 7. Done: the `getOrderIds` tail is gone.
 8. Add `helmet`, `app.disable('x-powered-by')`, `cors({ origin: config.frontendUrl, credentials: true })`, `app.set('trust proxy', 1)`.
 9. Dedupe inbound: the id is saved and a known id is ignored (`205d135`). Still to do: on Prisma `P2002` return 200 and skip. Early-return on `data.isGroup` / `data.fromMe`.
 10. Put `/uploads` behind `authenticate` (or a merchant-scoped route). `git rm --cached` the tracked `_tmp.html`, PDF and `uploads/media/*.jpg`.
-11. Delete the OTP `console.log`s; use `crypto.randomInt`; set a revoke-before in `resetPassword`.
+11. Delete the OTP `console.log`s; set a revoke-before in `resetPassword`. Done: `crypto.randomInt`.
 12. Delete the `devLogin` fallback in `front/src/lib/auth.tsx`; keep only the explicit `VITE_DEV_AUTH` path and document it.
 13. `vite.config.ts`: read the proxy target from `VITE_API_PROXY_TARGET`, set it to `http://back:3000` in compose; add `allowedHosts`.
 14. Fix `WhatsAppSetup.tsx`: stop polling after about 40 tries, refresh the QR every 20 s, show `disconnected`.

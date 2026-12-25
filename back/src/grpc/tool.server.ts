@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { loadSync } from '@grpc/proto-loader';
 import * as grpc from '@grpc/grpc-js';
 import { join } from 'node:path';
@@ -120,9 +121,9 @@ function loadToolService(): ToolServiceConstructor {
 // Mirror of the agent's own gRPC auth (ecom_agent/server.py): both sides
 // require `authorization: Bearer <INTERNAL_API_KEY>` on every call.
 function authError(call: grpc.ServerUnaryCall<unknown, unknown>): grpc.ServiceError | null {
-  const expected = `Bearer ${config.internalApiKey}`;
-  const received = call.metadata.get('authorization')[0] ?? '';
-  if (received !== expected) {
+  const expected = Buffer.from(`Bearer ${config.internalApiKey}`);
+  const received = Buffer.from(call.metadata.get('authorization')[0] ?? '');
+  if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
     const err = new grpc.StatusBuilder()
       .withCode(grpc.status.PERMISSION_DENIED)
       .withDetails('missing or invalid INTERNAL_API_KEY')

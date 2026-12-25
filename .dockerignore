@@ -1,7 +1,7 @@
 node_modules
 dist
 .git
-.env
+**/.env
 *.md
 .gitignore
 .pnpm-store

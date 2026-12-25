@@ -119,8 +119,4 @@ export class YalidineProvider extends AbstractDeliveryProvider {
     })
     return data.fee
   }
-
-  verifyWebhookSignature(_payload: Buffer, _signature: string): boolean {
-    return true
-  }
 }
