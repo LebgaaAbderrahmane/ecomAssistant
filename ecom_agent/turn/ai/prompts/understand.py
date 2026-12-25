@@ -32,7 +32,7 @@ Never guess. Only fill what the message says.
   Read what the customer wants, not only the first word: "la" can start a change or a "no worries".
 - cancel: true only when the customer wants to stop their whole order ("khlas, ma bghitch", "annuli", "laisse
   tomber", "j'annule"). A "no" to one of our questions is only answer "no".
-- wants_human: true only when the customer asks for a person.
+- wants_human: true only when the customer asks for a person, wants a refund or a return, or got a broken product.
 - angry: true only when the customer is clearly angry: insults, threats or a strong complaint. A plain question,
   a "no" or a cancel is not anger.
 - search: the product name the customer only asks about, in their words ("Nike", "montre"). Null if none.
