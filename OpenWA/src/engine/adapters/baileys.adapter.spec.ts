@@ -641,6 +641,44 @@ describe('BaileysAdapter messaging', () => {
       await adapter.sendTextMessage(PHONE, 'b');
       expect(fakeSock.sendMessage).toHaveBeenLastCalledWith('999@lid', { text: 'b' });
     });
+
+    it.each([
+      ['a logout', (adapter: BaileysAdapter) => adapter.logout()],
+      [
+        'a logout from the phone',
+        () => {
+          fakeSock.fire('connection.update', {
+            connection: 'close',
+            lastDisconnect: { error: { output: { statusCode: 401 } } },
+          });
+          return Promise.resolve();
+        },
+      ],
+    ])('is forgotten after %s', async (_name, endLogin) => {
+      jest.spyOn(fs.promises, 'rm').mockResolvedValue(undefined);
+      const adapter = await readyAdapter();
+      await adapter.sendTextMessage(PHONE, 'a');
+      await endLogin(adapter);
+      await adapter.initialize({});
+      fakeSock.fire('connection.update', { connection: 'open' });
+      await adapter.sendTextMessage(PHONE, 'b');
+      expect(fakeSock.onWhatsApp).toHaveBeenCalledTimes(2);
+    });
+
+    it('from the old login is not kept when it arrives after a logout', async () => {
+      jest.spyOn(fs.promises, 'rm').mockResolvedValue(undefined);
+      let answer: (v: unknown) => void = () => undefined;
+      fakeSock.onWhatsApp.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+      const adapter = await readyAdapter();
+      const pending = adapter.sendTextMessage(PHONE, 'a').catch(() => undefined);
+      await adapter.logout();
+      answer(noLid);
+      await pending;
+      await adapter.initialize({});
+      fakeSock.fire('connection.update', { connection: 'open' });
+      await adapter.sendTextMessage(PHONE, 'b');
+      expect(fakeSock.onWhatsApp).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('messaging methods throw EngineNotReadyError before the connection is open', async () => {

@@ -419,6 +419,8 @@ export class BaileysAdapter implements IWhatsAppEngine {
    * instead of emitting a fresh QR, leaving re-linking stuck. `force` makes a missing dir a no-op.
    */
   private async clearAuthState(): Promise<void> {
+    // The next login may be another account, so it must ask WhatsApp again.
+    this.noLidUntil.clear();
     try {
       await fs.promises.rm(this.authPath, { recursive: true, force: true });
       this.logger.log('Cleared Baileys auth state', { authPath: this.authPath });
@@ -584,7 +586,9 @@ export class BaileysAdapter implements IWhatsAppEngine {
   async reactToMessage(chatId: string, messageId: string, emoji: string): Promise<void> {
     this.ensureReady();
     const target = await this.requireStored(messageId);
-    await this.sock!.sendMessage(this.sessionStore.toEngineSendJid(chatId), { react: { text: emoji, key: target.key } });
+    await this.sock!.sendMessage(this.sessionStore.toEngineSendJid(chatId), {
+      react: { text: emoji, key: target.key },
+    });
   }
 
   async deleteMessage(chatId: string, messageId: string, forEveryone = true): Promise<void> {
@@ -1291,13 +1295,15 @@ export class BaileysAdapter implements IWhatsAppEngine {
       if ((this.noLidUntil.get(phone) ?? 0) > Date.now()) {
         return resolved;
       }
-      const hit = (await this.sock!.onWhatsApp(phone))?.[0];
+      const sock = this.sock!;
+      const hit = (await sock.onWhatsApp(phone))?.[0];
       const lid = (hit as { lid?: unknown } | undefined)?.lid;
       if (hit?.exists && typeof lid === 'string' && hit.jid) {
         this.sessionStore.addLidMappings([{ lid, pn: hit.jid }]);
         return `${userPart(lid)}@lid`;
       }
-      if (hit?.exists) {
+      // A logout during the lookup makes this the old login's answer.
+      if (hit?.exists && !lid && this.sock === sock) {
         this.noLidUntil.set(phone, Date.now() + BaileysAdapter.NO_LID_TTL_MS);
         if (this.noLidUntil.size > BaileysAdapter.NO_LID_MAX) {
           this.noLidUntil.delete(this.noLidUntil.keys().next().value!);
