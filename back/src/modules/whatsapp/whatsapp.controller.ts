@@ -100,6 +100,20 @@ async function findOrCreateByPhone(merchantId: string, from: string, phone: stri
   return prisma.customer.findUniqueOrThrow({ where: { merchantId_phone: customer } });
 }
 
+const saving = new Map<string, Promise<void>>();
+
+/** Messages of one sender can arrive together. Each waits until the one before it is saved. For one `back` process. */
+function saveInOrder(sender: string, res: Response) {
+  const before = saving.get(sender);
+  let saved = () => {};
+  const mine = new Promise<void>((resolve) => { saved = resolve; });
+  saving.set(sender, mine);
+  void mine.then(() => { if (saving.get(sender) === mine) saving.delete(sender); });
+  // Also after an error, an ignored message, or when OpenWA stops waiting.
+  res.once("close", saved);
+  return { before, saved };
+}
+
 export async function handleWebhook(
   req: Request,
   res: Response,
@@ -122,6 +136,8 @@ export async function handleWebhook(
     switch (event) {
       case "message.received": {
         const from = data.from as string;
+        const { before, saved } = saveInOrder(`${sessionId}:${from}`, res);
+        await before;
         const body = (data.body as string) || "";
         const phone =
           (await resolveSenderPhone(sessionId, from, data.senderPhone as string | null | undefined)) || "";
@@ -274,12 +290,11 @@ export async function handleWebhook(
 
         console.log(`[WhatsApp] Message saved to conversation ${conversation.id} (type=${messageType})`);
 
-        // Reading a voice note takes seconds. A message sent after it must not go first. Not awaited: Redis can be off.
-        if (messageType !== "text") {
-          holdMessagePlace(savedMessage.id, conversation.id).catch((err) => {
-            console.error(`[WhatsApp] No place held for message ${savedMessage.id}:`, err);
-          });
-        }
+        // Before the media is read, which takes seconds. Not awaited: Redis can be off.
+        holdMessagePlace(savedMessage.id, conversation.id).catch((err) => {
+          console.error(`[WhatsApp] No place held for message ${savedMessage.id}:`, err);
+        });
+        saved();
 
         // A failed check must not lose the message: it is saved, so a second webhook would be skipped.
         const readMedia = messageType !== "text" && (await mayMessageCustomer(conversation).catch(() => true));

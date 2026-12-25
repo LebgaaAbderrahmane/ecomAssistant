@@ -1,15 +1,14 @@
 import { Worker, Job } from 'bullmq';
 import { redisConnection } from '../config';
 import { CUSTOMER_MESSAGE_DEADLINE_MS } from '../grpc/agentDeadline';
-import { waitForTurn } from '../queues/conversationLine';
+import { MAX_STALLED_COUNT, waitUntilFirst } from '../queues/conversationLine';
 import { MessageJobData } from '../queues/message.queue';
-import { MAX_STALLED_COUNT } from '../queues/messageQueueOptions';
 import { handleAgentEvent, handleMessageViaAgent } from '../modules/ai/agent.bridge';
 
 export const relayWorker = new Worker<MessageJobData>(
   "message",
   async (job: Job<MessageJobData>, token?: string) => {
-    await waitForTurn(job, job.data.conversationId, token);
+    await waitUntilFirst(job, job.data.conversationId, token);
     if ('trigger' in job.data) {
       await handleAgentEvent(job.data);
       return;

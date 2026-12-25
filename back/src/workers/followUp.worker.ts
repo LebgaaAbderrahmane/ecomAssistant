@@ -1,7 +1,6 @@
 import { DelayedError, Worker, Job } from 'bullmq';
 import { redisConnection } from '../config';
-import { leaveLine, waitForTurn } from '../queues/conversationLine';
-import { MAX_STALLED_COUNT } from '../queues/messageQueueOptions';
+import { CHECK_AGAIN_MS, leaveLine, MAX_STALLED_COUNT, waitUntilFirst } from '../queues/conversationLine';
 import { nightWaitMs, type FollowUpJob } from '../modules/followUps/followUps';
 import { handleFollowUp } from '../modules/followUps/followUps.service';
 
@@ -11,11 +10,11 @@ export const followUpWorker = new Worker<FollowUpJob>(
     // Planned for the day, but late: back was off, or this is a new try.
     const wait = nightWaitMs(new Date());
     if (wait > 0) {
-      await leaveLine(job, job.data.conversationId);
-      await job.moveToDelayed(Date.now() + wait, token);
+      const left = await leaveLine(job, job.data.conversationId);
+      await job.moveToDelayed(Date.now() + (left ? wait : CHECK_AGAIN_MS), token);
       throw new DelayedError();
     }
-    await waitForTurn(job, job.data.conversationId, token);
+    await waitUntilFirst(job, job.data.conversationId, token);
     const outcome = await handleFollowUp(job.data);
     console.log(`[follow-up] conversation ${job.data.conversationId}: ${outcome}`);
   },

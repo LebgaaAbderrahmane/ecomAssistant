@@ -33,6 +33,7 @@ describe('messages reach the agent in order', { skip: !TEST_DATABASE_URL || !TES
   const loadBack = async () => ({
     prisma: (await import('../config/db.config')).default,
     app: (await import('../app')).app,
+    conversations: (await import('../modules/whatsapp/conversation.service')).conversationService,
     redis: (await import('../config')).redis,
     ...(await import('../queues/message.queue')),
     ...(await import('../queues/messageQueueOptions')),
@@ -150,6 +151,22 @@ describe('messages reach the agent in order', { skip: !TEST_DATABASE_URL || !TES
 
     assert.deepEqual(calls, texts);
     assert.equal(most, 1);
+  });
+
+  it('a message that arrives while the one before it is being saved stays behind it', async (t) => {
+    const save = load.conversations.addMessage.bind(load.conversations);
+    t.mock.method(load.conversations, 'addMessage', async (...args: Parameters<typeof save>) => {
+      if (args[2] === 'one') await sleep(400);
+      return save(...args);
+    });
+    await send({ body: 'zero' });
+    const one = send({ body: 'one' });
+    await sleep(150);
+    await send({ body: 'two' });
+    await one;
+
+    await until(() => calls.length === 3);
+    assert.deepEqual(calls, ['zero', 'one', 'two']);
   });
 
   it('a voice note keeps its place while back reads it', async () => {

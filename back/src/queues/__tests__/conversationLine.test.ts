@@ -45,7 +45,7 @@ describe('the line of a Conversation', { skip: !TEST_REDIS_URL }, () => {
     const worker = new load.Worker(
       queue.name,
       async (job, token) => {
-        await load.waitForTurn(job, job.data.conversationId, token);
+        await load.waitUntilFirst(job, job.data.conversationId, token);
         await run(job);
       },
       { connection: load.redisConnection, concurrency: 5, ...options },

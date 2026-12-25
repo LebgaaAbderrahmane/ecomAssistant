@@ -214,7 +214,7 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 
 **Bigger work**
 
-1. Idempotent inbound pipeline: `whatsappMessageId` as BullMQ `jobId`, per-conversation serialization, outbox pattern for sends with retry and pacing.
+1. Idempotent inbound pipeline: `whatsappMessageId` as BullMQ `jobId`, outbox pattern for sends with retry and pacing.
 2. Real delivery-webhook verification per provider and per-merchant webhook URLs.
 3. Auth-gated, tenant-scoped media serving with retention; media enrichment in a worker.
 4. Per-merchant OpenWA keys and a startup check that the webhook is still registered.
