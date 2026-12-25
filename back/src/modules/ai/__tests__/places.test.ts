@@ -1,13 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import prisma from '../../../config/db.config';
-import { resolveCommune, wilayaOfCity } from '../tools/places';
+import { findDeliveryCost, resolveCommune, wilayaOfCity } from '../tools/places';
 
 const LISTS: Record<number, string[]> = {
+  5: ['Batna', 'Arris'],
   6: ['Akbou', 'Sidi-Aich', 'Bejaia'],
   16: ['Bir Touta', 'Bologhine Ibnou Ziri', 'Djasr Kasentina', 'Cheraga'],
   19: ['El Eulma'],
   28: ["M'Sila"],
+  59: ['Aflou', 'Brida'],
+  60: ['Barika', 'Bitam'],
 };
 
 const withAi = (answer: string | null) => {
@@ -55,6 +58,49 @@ describe('resolveCommune', () => {
 
   it('an unknown wilaya: null', async () => {
     assert.equal(await resolveCommune('Akbou', 'Paris', withAi('Akbou').deps), null);
+  });
+
+  it('resolves a commune in a new wilaya directly', async () => {
+    const { deps, asked } = withAi(null);
+    assert.deepEqual(await resolveCommune('Brida', 'Aflou', deps), { commune: 'Brida', wilaya: 'Aflou' });
+    assert.deepEqual(asked, []);
+  });
+
+  it('resolves a moved commune when the customer still writes its old parent wilaya', async () => {
+    const { deps, asked } = withAi(null);
+    assert.deepEqual(await resolveCommune('Barika', 'Batna', deps), { commune: 'Barika', wilaya: 'Barika' });
+    assert.deepEqual(asked, []);
+  });
+});
+
+describe('findDeliveryCost', () => {
+  const fakeDb = (rows: Record<number, { wilayaCode: number; wilaya: string; cost: number }>) => ({
+    wilayaDeliveryCost: {
+      findUnique: async ({ where }: { where: { merchantId_wilayaCode: { wilayaCode: number } } }) =>
+        rows[where.merchantId_wilayaCode.wilayaCode] ?? null,
+    } as any,
+  });
+
+  it('uses the new wilaya cost when configured', async () => {
+    const db = fakeDb({
+      3: { wilayaCode: 3, wilaya: 'Laghouat', cost: 800 },
+      59: { wilayaCode: 59, wilaya: 'Aflou', cost: 950 },
+    });
+    const found = await findDeliveryCost('m1', 'Aflou', db);
+    assert.deepEqual(found, { wilayaCode: 59, wilaya: 'Aflou', cost: 950 });
+  });
+
+  it('falls back to the parent wilaya cost when the new wilaya has none yet', async () => {
+    const db = fakeDb({
+      3: { wilayaCode: 3, wilaya: 'Laghouat', cost: 800 },
+    });
+    const found = await findDeliveryCost('m1', 'Aflou', db);
+    assert.deepEqual(found, { wilayaCode: 59, wilaya: 'Aflou', cost: 800 });
+  });
+
+  it('returns null when neither the new wilaya nor its parent has a cost', async () => {
+    const found = await findDeliveryCost('m1', 'Aflou', fakeDb({}));
+    assert.equal(found, null);
   });
 });
 
