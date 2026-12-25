@@ -17,7 +17,7 @@ from turn.ai.quick_check import QUICK_CHECK_SECONDS, quick_check
 from turn.ai.prompts.understand import PHOTO_MARK
 from turn.ai.prompts.templates import human_will_reply, template_text
 from turn.ai.understand import understand
-from turn.core.address import ignore_street_numbers
+from turn.core.address import fix_delivery_followup, ignore_street_numbers
 from turn.core.chat import ChatLine
 from turn.core.options import fix_option_answer
 from turn.core.quick_check import quick_understood
@@ -169,7 +169,8 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
             heard = understand(text, session, recent, budgeted(deps.understand_models or default_models(), budget))
             if all(m.text.startswith(PHOTO_MARK) for m in unread):
                 return photo_only(heard, session.language), recent
-            return fix_option_answer(ignore_street_numbers(heard, text), session, text), recent
+            heard = fix_delivery_followup(ignore_street_numbers(heard, text), session, text)
+            return fix_option_answer(heard, session, text), recent
         case Trigger.ORDER_CREATED:
             return OrderCreated(), []
         case Trigger.HANDBACK | Trigger.ORDER_CONFIRMED:
