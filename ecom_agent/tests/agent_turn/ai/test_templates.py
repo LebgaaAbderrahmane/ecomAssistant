@@ -1,10 +1,13 @@
 from decimal import Decimal
+import re
 from typing import get_args
 
 import pytest
 
-from turn.ai.prompts.phrase import phrase_prompt
+from turn.ai.phrase import check_reply
+from turn.ai.prompts.phrase import FACTS, phrase_prompt
 from turn.ai.prompts.templates import human_will_reply, template_reply, template_text
+from turn.ai.reply_language import in_language
 from turn.core.reply import (
     AskDeliveryPlace, AskOption, ConfirmChange, HowCanIHelp, NotUnderstood, OptionGroup, OptionNotFound, OptionPrice,
     OptionSoldOut, StillThere, DeliveryCost, DeliveryUnknown, DraftClosed, NoOrder, OrderStatusInfo,
@@ -199,3 +202,53 @@ def test_product_list_shows_price_from_and_option_prices():
     )
     assert "12000 DZD" in single and "42, 43" in single
     assert "13500 DZD" in single and "44" in single
+
+
+ORDER_STATUSES = ("PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED")
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+@pytest.mark.parametrize("status", ORDER_STATUSES)
+def test_order_status_is_localized_in_every_language(status, language):
+    reply = OrderStatusInfo(status=status, product_name="Nike Air Max", quantity=2, tracking_number="TRK1")
+    text = template_reply(reply, language)
+
+    assert status not in text.upper()
+    assert "2" in text and "Nike Air Max" in text and "TRK1" in text
+    assert check_reply(text, [reply], language=language) is None
+    facts = FACTS.dump_json([reply]).decode()
+    assert in_language(text, language, facts)
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+@pytest.mark.parametrize(("raw", "canonical"), [
+    ("pending", "PENDING"),
+    ("  Confirmed  ", "CONFIRMED"),
+    ("shipped", "SHIPPED"),
+    ("Delivered", "DELIVERED"),
+    (" cancelled ", "CANCELLED"),
+])
+def test_order_status_lookup_is_case_insensitive(raw, canonical, language):
+    lower_reply = OrderStatusInfo(status=raw, product_name="Nike Air Max", quantity=1, tracking_number=None)
+    upper_reply = OrderStatusInfo(status=canonical, product_name="Nike Air Max", quantity=1, tracking_number=None)
+
+    assert template_reply(lower_reply, language) == template_reply(upper_reply, language)
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_unknown_order_status_falls_back_gracefully(language):
+    reply = OrderStatusInfo(status="RETURNED", product_name="Nike Air Max", quantity=1, tracking_number=None)
+    text = template_reply(reply, language)
+
+    assert "RETURNED" in text
+    assert "Nike Air Max" in text
+
+
+@pytest.mark.parametrize("language", ["derdja_latin", "derdja_arabic"])
+@pytest.mark.parametrize("status", ORDER_STATUSES)
+def test_no_derdja_order_status_uses_moroccan_words(status, language):
+    banned = {"ghadi", "dyal", "dyalek", "bghit", "daba", "wakha", "ola", "غادي", "ديال", "بغيت", "دابا", "واخا"}
+    reply = OrderStatusInfo(status=status, product_name="Nike Air Max", quantity=2, tracking_number=None)
+    words = set(re.findall(r"[^\W_]+", template_reply(reply, language).casefold()))
+
+    assert not (words & banned), f"Moroccan word found in {language} ({status}): {words & banned}"

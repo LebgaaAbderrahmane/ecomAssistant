@@ -185,6 +185,38 @@ _ORDER_STATUS: dict[Language, str] = {
     "french": "Votre commande ({quantity} x {product}) : {status}.{tracking}",
     "arabic": "طلبك ({quantity} x {product}): {status}.{tracking}",
 }
+_ORDER_STATUS_LABELS: dict[str, dict[Language, str]] = {
+    "PENDING": {
+        "derdja_latin": "mazalha en attente",
+        "derdja_arabic": "مازالها في الانتظار",
+        "french": "en attente",
+        "arabic": "قيد الانتظار",
+    },
+    "CONFIRMED": {
+        "derdja_latin": "confirmée",
+        "derdja_arabic": "تأكدت",
+        "french": "confirmée",
+        "arabic": "مؤكد",
+    },
+    "SHIPPED": {
+        "derdja_latin": "ba3thnaha",
+        "derdja_arabic": "بعثناها",
+        "french": "expédiée",
+        "arabic": "تم الشحن",
+    },
+    "DELIVERED": {
+        "derdja_latin": "weslet",
+        "derdja_arabic": "وصلت",
+        "french": "livrée",
+        "arabic": "تم التوصيل",
+    },
+    "CANCELLED": {
+        "derdja_latin": "annulée",
+        "derdja_arabic": "تلغات",
+        "french": "annulée",
+        "arabic": "ملغى",
+    },
+}
 _TRACKING: dict[Language, str] = {
     "derdja_latin": " Numéro de suivi: {number}",
     "derdja_arabic": " رقم التتبع: {number}",
@@ -422,6 +454,11 @@ def _item(item: CartItem) -> str:
     return f"- {item.quantity} x {item.display_name()}: {_price(item.unit_price() * item.quantity)} {item.product.currency}"
 
 
+def _order_status(status: str, language: Language) -> str:
+    labels = _ORDER_STATUS_LABELS.get(status.strip().upper())
+    return labels[language] if labels else status
+
+
 def template_reply(reply: Reply, language: Language) -> str:
     if isinstance(reply, OrderConfirmed) and reply.product_name:
         return _ORDER_CONFIRMED_NAMED[language].format(product=reply.product_name)
@@ -472,7 +509,7 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _DELIVERY_COST[language].format(wilaya=wilaya, cost=_price(cost), currency=currency)
         case OrderStatusInfo(status=status, product_name=name, quantity=quantity, tracking_number=tracking):
             return _ORDER_STATUS[language].format(
-                status=status, product=name, quantity=quantity,
+                status=_order_status(status, language), product=name, quantity=quantity,
                 tracking=_TRACKING[language].format(number=tracking) if tracking else "",
             )
         case AskWhich(products=products, price_from=pf):
