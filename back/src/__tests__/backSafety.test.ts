@@ -49,12 +49,23 @@ describe('back answers bad requests and stays up', () => {
       signal: AbortSignal.timeout(3000),
     });
 
-  it('a broken cursor gets an error, and the next request still works', async () => {
-    const res = await call('GET', '/orders?cursor=broken');
-
-    assert.equal(res.status, 500);
-    assert.equal((await call('GET', '/health')).status, 200);
-  });
+  const cursorOf = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const brokenCursors: [string, string][] = [
+    ['not JSON', 'cursor=!!!'],
+    ['no fields', `cursor=${cursorOf({ x: 1 })}`],
+    ['null', `cursor=${cursorOf(null)}`],
+    ['a bad date', `cursor=${cursorOf({ createdAt: 'yesterday', id: 'o1' })}`],
+    ['an id that is not text', `cursor=${cursorOf({ createdAt: '2026-01-01T00:00:00.000Z', id: { not: 'o1' } })}`],
+    ['an id Postgres refuses', `cursor=${cursorOf({ createdAt: '2026-01-01T00:00:00.000Z', id: '\0' })}`],
+    ['sent as an object', 'cursor[a]=1'],
+  ];
+  for (const path of ['/orders', '/products', '/customers', '/escalations']) {
+    it(`GET ${path} answers 400 to a broken cursor`, async () => {
+      for (const [name, query] of brokenCursors) {
+        assert.equal((await call('GET', `${path}?${query}`)).status, 400, name);
+      }
+    });
+  }
 
   it('an unknown order status is refused', async () => {
     const res = await call('PATCH', '/orders/bulk-status', { orderIds: ['o1'], status: 'BANANA' });

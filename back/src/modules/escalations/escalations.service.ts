@@ -1,5 +1,6 @@
 import prisma from "../../config/db.config";
 import { PaginatedResult } from "../../types/pagination.types";
+import { encodeCursor, decodeCursor } from "../../lib/cursor";
 import { resolveChat, type ResolveDeps } from "./handBack";
 import { handBackDeps } from "./handBack.deps";
 
@@ -10,14 +11,6 @@ interface GetEscalationsParams {
   search?: string;
   filter?: string;
 }
-
-const encodeCursor = (escalatedAt: Date, id: string): string =>
-  Buffer.from(JSON.stringify({ escalatedAt: escalatedAt.toISOString(), id })).toString("base64url");
-
-const decodeCursor = (cursor: string): { escalatedAt: Date; id: string } => {
-  const decoded = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-  return { escalatedAt: new Date(decoded.escalatedAt), id: decoded.id };
-};
 
 const buildEscalationWhere = (merchantId: string, search?: string, filter?: string) => {
   const conditions: any[] = [
@@ -45,15 +38,15 @@ export const getEscalations = async (
   const where = buildEscalationWhere(merchantId, search, filter);
 
   let cursorCondition: any = null;
-  let decodedCursor: { escalatedAt: Date; id: string } | null = null;
+  let decodedCursor: { createdAt: Date; id: string } | null = null;
 
   if (cursor) {
     decodedCursor = decodeCursor(cursor);
     cursorCondition = {
       OR: [
-        { escalatedAt: { lt: decodedCursor.escalatedAt } },
+        { escalatedAt: { lt: decodedCursor.createdAt } },
         {
-          escalatedAt: { equals: decodedCursor.escalatedAt },
+          escalatedAt: { equals: decodedCursor.createdAt },
           id: { lt: decodedCursor.id },
         },
       ],
@@ -81,7 +74,7 @@ export const getEscalations = async (
       ? encodeCursor(conversations[conversations.length - 1].escalatedAt!, conversations[conversations.length - 1].id)
       : null;
 
-  const prevCursor = decodedCursor
+  const prevCursor = decodedCursor && conversations.length > 0
     ? encodeCursor(conversations[0].escalatedAt!, conversations[0].id)
     : null;
 

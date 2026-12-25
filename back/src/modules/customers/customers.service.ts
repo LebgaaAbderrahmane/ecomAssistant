@@ -1,5 +1,6 @@
 import prisma from "../../config/db.config";
 import { PaginatedResult } from "../../types/pagination.types";
+import { encodeCursor, decodeCursor } from "../../lib/cursor";
 
 interface GetCustomersParams {
   merchantId: string;
@@ -8,14 +9,6 @@ interface GetCustomersParams {
   search?: string;
   orderFilter?: string;
 }
-
-const encodeCursor = (createdAt: Date, id: string): string =>
-  Buffer.from(JSON.stringify({ createdAt: createdAt.toISOString(), id })).toString("base64url");
-
-const decodeCursor = (cursor: string): { createdAt: Date; id: string } => {
-  const decoded = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-  return { createdAt: new Date(decoded.createdAt), id: decoded.id };
-};
 
 function buildWhere(merchantId: string, search?: string, orderFilter?: string): any {
   const where: any = { merchantId };
@@ -109,7 +102,7 @@ export const getCustomers = async (
       ? encodeCursor(customers[customers.length - 1].createdAt, customers[customers.length - 1].id)
       : null;
 
-  const prevCursor = decodedCursor
+  const prevCursor = decodedCursor && customers.length > 0
     ? encodeCursor(customers[0].createdAt, customers[0].id)
     : null;
 
