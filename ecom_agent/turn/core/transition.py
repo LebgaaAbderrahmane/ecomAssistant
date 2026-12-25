@@ -264,10 +264,12 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
             session.waiting_ops = []
             session.shown_products = []
             session.asked_delivery_place = False
+            session.answered_delivery_question = False
             return session, []
         case HandbackReceived():
             session.not_understood = 0
             session.asked_delivery_place = False
+            session.answered_delivery_question = False
             return session, [ReadOrder(purpose="handback")]
         case OrderRead(request=ReadOrder(purpose="handback"), order=order):
             orders.sync(session, order, handback=True)
@@ -278,8 +280,9 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
             return _failed(session, limit)
         case Understood():
             session.failed_turns = 0
-            # Only the next message answers "for which wilaya?". The prompt reads it as a delivery question.
+            # Only the next message answers "for which wilaya?" or follows up on a delivery price answer.
             session.asked_delivery_place = False
+            session.answered_delivery_question = False
             session.customer_name = event.name or session.customer_name
             reason = "asked_human" if event.wants_human else "angry" if event.angry else None
             if reason:
@@ -340,6 +343,8 @@ def _shopping(session: Session, event: StateEvent) -> list[Effect]:
             session.delivery_quote = DeliveryQuote(wilaya=request.wilaya, cost=cost)
             return _finish(session, request.cart_before or [], [])
         case ShippingFound(request=request, cost=cost):
+            if request.purpose == "question":
+                session.answered_delivery_question = True
             return _answered(session, request.cart_before, [_delivery_answer(request.wilaya, cost)])
         case CommuneFound(request=request, wilaya=wilaya, commune=commune):
             session.delivery_address.wilaya, session.delivery_address.commune = wilaya, commune
@@ -1443,6 +1448,8 @@ def _order_event(session: Session, event: StateEvent) -> list[Effect]:
                 session.edit.delivery_cost = session.order.delivery_cost if cost is None else cost
             return _finish_edit(session, [])
         case ShippingFound(request=request, cost=cost):
+            if request.purpose == "question":
+                session.answered_delivery_question = True
             return _with_open_order_question(session, [_delivery_answer(request.wilaya, cost)])
         case OrderRead(request=ReadOrder(purpose="status"), order=order):
             return _with_open_order_question(session, [_status_answer(order)])

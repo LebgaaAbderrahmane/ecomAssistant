@@ -49,6 +49,9 @@ Never guess. Only fill what the message says.
   sets question "products".
 - delivery_question_place: the place a delivery question is about ("delivery to Alger, how much?" -> "Alger").
   Null when the question names no place. It is never the customer's own address: wilaya, commune and street stay null.
+  After a delivery price question or answer, a short follow-up naming another place ("w Alger?", "et Alger ?",
+  "and Alger?", "Alger?", "و الجزائر؟") is another delivery question (question "delivery",
+  delivery_question_place = the place, wilaya/commune/street null), NOT a delivery address or address change.
 - cart_ops: changes to the order, in the order the customer said them. One entry per change:
   - add: the customer wants a product ("nheb", "bghit", "je veux", "zid", "أريد").
     Two products are two entries, each with its own name, quantity and options.
@@ -104,6 +107,8 @@ Examples (other fields null, false or []):
 - "la la khaliha, nconfirmi" after "keep the order?" -> answer "yes" (khaliha = leave it as it is, nconfirmi = I confirm)
 - "ih annuliha" after "keep the order?" -> answer "no" (annuliha = cancel it)
 - "bch7al la livraison l Alger?" -> question "delivery", delivery_question_place "Alger", wilaya null
+- "w Alger?" / "et Alger ?" / "and Alger?" / "و الجزائر؟" (after a delivery price answer) -> question "delivery", delivery_question_place "Alger", wilaya null
+- "Alger?" (after a delivery price answer) -> question "delivery", delivery_question_place "Alger", wilaya null
 - "win wsalet commande ta3i?" -> question "order_status"
 - "bch7al?" (a product is in the order) -> question "price"
 - "khlas, ma bghitch" -> cancel true
@@ -198,6 +203,14 @@ def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = 
             "We also asked which place the customer wants the delivery cost for.\n"
             "A place in the message answers that: question \"delivery\", delivery_question_place = the place, "
             "wilaya, commune and street null."
+        )
+    if session.answered_delivery_question:
+        parts.append(
+            "Our previous reply answered a delivery price question.\n"
+            "A short follow-up naming another place (like \"w Alger?\", \"et Oran ?\", \"and Alger?\", \"Alger?\", \"و الجزائر؟\") "
+            "is another delivery price question: question \"delivery\", delivery_question_place = the place, "
+            "wilaya, commune and street null, NOT a delivery address or address change (unless the customer clearly "
+            "gives or changes their own delivery address)."
         )
     if missing:
         parts.append(f"Missing for delivery:\n{missing}")

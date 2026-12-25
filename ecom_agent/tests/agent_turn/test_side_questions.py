@@ -243,7 +243,7 @@ def test_a_side_question_after_the_order_keeps_the_order_and_the_open_question(m
     sent = ask_delivery(make_deps, "Alger")
 
     assert "delivery_cost" in sent
-    assert store.load("c1") == before
+    assert store.load("c1") == before.model_copy(update={"answered_delivery_question": True})
 
 
 def test_a_price_question_after_the_order_is_about_the_ordered_product(make_deps, shop):
@@ -620,3 +620,151 @@ def test_a_photo_question_is_answered_when_its_product_is_not_sold(make_deps, sh
     )
 
     assert '"kind":"delivery_cost"' in sent and "no_match" in sent
+
+
+# Short delivery price follow-ups (#237)
+
+def test_answered_delivery_question_flag_is_set_on_question_and_cleared_on_next_event(make_deps, shop, store):
+    ask_delivery(make_deps, "Oran")
+    assert store.load("c1").answered_delivery_question is True
+
+    # Unknown wilaya also sets the flag.
+    ask_delivery(make_deps, "Tizi Ouzou")
+    assert store.load("c1").answered_delivery_question is True
+
+    # Next non-delivery message clears it.
+    say(make_deps, "3andkom Nike?", search="Nike", question="other")
+    assert store.load("c1").answered_delivery_question is False
+
+    # OrderCreated and HandbackReceived clear it too.
+    ask_delivery(make_deps, "Oran")
+    assert store.load("c1").answered_delivery_question is True
+    website_order(make_deps)
+    assert store.load("c1").answered_delivery_question is False
+
+    ask_delivery(make_deps, "Oran")
+    assert store.load("c1").answered_delivery_question is True
+    run_turn(handback(), make_deps(understands(), phrases("...")))
+    assert store.load("c1").answered_delivery_question is False
+
+
+def test_summary_and_edit_shipping_lookups_do_not_set_answered_delivery_question(make_deps, shop, store):
+    fill_draft(make_deps)
+    assert store.load("c1").answered_delivery_question is False
+
+    # Confirm order, then edit wilaya (triggers purpose="edit" CalculateShipping).
+    say(make_deps, "wah", answer="yes")
+    shop.orders[shop.current_order_id]["status"] = "CONFIRMED"
+    say(make_deps, "beddel l Alger, Bab Ezzouar, rue 1", wilaya="Alger", commune="Bab Ezzouar", street="rue 1")
+    assert store.load("c1").answered_delivery_question is False
+
+
+def test_short_delivery_followup_in_browsing_gives_price_even_if_llm1_returns_wilaya(make_deps, shop, store):
+    ask_delivery(make_deps, "Oran")
+    shop.calls.clear()
+
+    sent = say(make_deps, "w Alger?", wilaya="Alger")[1]
+
+    assert shop.calls == [{"name": "calculateShipping", "args": {"wilaya": "Alger"}}]
+    assert '"kind":"delivery_cost","wilaya":"Alger","cost":"400"' in sent
+    assert store.load("c1").delivery_address == DeliveryAddress()
+    assert store.load("c1").answered_delivery_question is True
+
+
+def test_short_delivery_followup_after_confirmed_order_does_not_change_address(make_deps, shop, store):
+    ordered(make_deps, shop)
+    shop.orders[shop.current_order_id]["status"] = "CONFIRMED"
+    before_address = store.load("c1").order.delivery_address.model_copy()
+    ask_delivery(make_deps, "Oran")
+    shop.calls.clear()
+    shop.context_calls.clear()
+
+    sent = say(make_deps, "et Alger ?", wilaya="Alger")[1]
+
+    assert shop.calls == [{"name": "calculateShipping", "args": {"wilaya": "Alger"}}]
+    assert shop.context_calls == []
+    assert '"kind":"delivery_cost","wilaya":"Alger","cost":"400"' in sent
+    session = store.load("c1")
+    assert session.order.delivery_address == before_address
+    assert session.delivery_address == before_address
+    assert session.edit is None
+    assert session.answered_delivery_question is True
+
+
+def test_explicit_address_change_after_delivery_question_still_edits_order(make_deps, shop, store):
+    ordered(make_deps, shop)
+    shop.orders[shop.current_order_id]["status"] = "CONFIRMED"
+    ask_delivery(make_deps, "Oran")
+    shop.calls.clear()
+    shop.context_calls.clear()
+
+    sent = say(make_deps, "beddel l Alger", wilaya="Alger")[1]
+
+    assert "ask_commune" in sent
+    assert len(shop.context_calls) == 1
+    assert store.load("c1").edit is not None
+    assert store.load("c1").edit.delivery_address.wilaya == "Alger"
+
+
+def test_short_delivery_followup_while_collecting_keeps_draft_and_full_address_still_works(make_deps, shop, store):
+    say(make_deps, "nheb Nike wa7da", cart_ops=[op("add", "Nike", 1)])
+    ask_delivery(make_deps, "Oran")
+    shop.calls.clear()
+
+    # Follow-up question "w Alger?" should give Alger's delivery cost and re-ask wilaya.
+    sent = say(make_deps, "w Alger?", wilaya="Alger")[1]
+    assert shop.calls == [{"name": "calculateShipping", "args": {"wilaya": "Alger"}}]
+    assert '"kind":"delivery_cost","wilaya":"Alger","cost":"400"' in sent
+    assert "ask_wilaya" in sent
+    assert store.load("c1").delivery_address == DeliveryAddress()
+
+    # Next message giving the full address (like side_question_then_order) still builds the Summary.
+    sent = say(
+        make_deps, "Alger, Bab Ezzouar, cité 5 juillet",
+        wilaya="Alger", commune="Bab Ezzouar", street="cité 5 juillet",
+    )[1]
+    assert '"kind":"summary"' in sent
+    assert store.load("c1").delivery_address == DeliveryAddress(
+        wilaya="Alger", commune="Bab Ezzouar", street="cité 5 juillet",
+    )
+
+
+def test_bare_wilaya_while_collecting_after_delivery_question_saves_address(make_deps, shop, store):
+    say(make_deps, "nheb Nike wa7da", cart_ops=[op("add", "Nike", 1)])
+    ask_delivery(make_deps, "Alger")
+    shop.calls.clear()
+
+    sent = say(make_deps, "Oran", wilaya="Oran")[1]
+
+    assert shop.calls == []
+    assert "ask_commune" in sent
+    assert store.load("c1").delivery_address == DeliveryAddress(wilaya="Oran")
+
+
+def test_short_delivery_followup_in_cod_pending_does_not_edit_order(make_deps, shop, store):
+    website_order(make_deps)
+    ask_delivery(make_deps, "Oran")
+    shop.calls.clear()
+    shop.context_calls.clear()
+
+    sent = say(make_deps, "و الجزائر؟", wilaya="Alger")[1]
+
+    assert shop.calls == [{"name": "calculateShipping", "args": {"wilaya": "Alger"}}]
+    assert shop.context_calls == []
+    assert '"kind":"delivery_cost","wilaya":"Alger","cost":"400"' in sent
+    assert "ask_cod_confirm" in sent
+    session = store.load("c1")
+    assert session.state == State.COD_PENDING
+    assert session.open_question == ConfirmCodOrder()
+    assert session.edit is None
+
+
+def test_llm1_prompt_mentions_previous_delivery_answer(make_deps):
+    ask_delivery(make_deps, "Oran")
+    llm1 = understands(question="delivery", delivery_question_place="Alger")
+
+    run_turn(customer_says("w Alger?"), make_deps(llm1, phrases("...")))
+
+    assert "answered a delivery price question" in llm1.prompts[0]
+    assert "delivery_question_place" in llm1.prompts[0]
+    assert "w Alger?" in UNDERSTAND and "et Alger ?" in UNDERSTAND and "و الجزائر؟" in UNDERSTAND
