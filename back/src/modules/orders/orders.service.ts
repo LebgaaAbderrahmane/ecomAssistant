@@ -7,6 +7,7 @@ import { enqueueOrderJob } from '../../queues/order.queue';
 import { enqueueOrderCreatedEvent } from '../../queues/message.queue';
 import { handBackDeps } from '../escalations/handBack.deps';
 import { ordersWhere } from './ordersWhere';
+import { nextChatOrderNumber } from './orderNumber';
 import { orderInclude, serializeOrder, type OrderWithRelations } from './serializeOrder';
 import { holdAgent } from './holdAgent';
 import { announceOrderCreated } from './announceOrder';
@@ -41,23 +42,7 @@ export const getOrders = async (
 ): Promise<PaginatedResult<Order>> => {
   const { merchantId, cursor, status, search, dateRange, noAnswer } = params;
   const limit = Math.min(Number(params.limit) || 20, 100);  
-  const where: any = ordersWhere({ merchantId, status, noAnswer });
-  if (search) {
-    where.OR = [
-      { customer: { name: { contains: search, mode: 'insensitive' } } },
-      { customer: { phone: { contains: search } } },
-      {
-        items: {
-          some: {
-            OR: [
-              { productName: { contains: search, mode: 'insensitive' } },
-              { optionLabel: { contains: search, mode: 'insensitive' } },
-            ],
-          },
-        },
-      },
-    ];
-  }
+  const where: any = ordersWhere({ merchantId, status, noAnswer, search });
   if (dateRange) {
     const now = new Date();
     let start: Date | null = null;
@@ -189,11 +174,12 @@ export const ingestOrder = async (input: FakeOrderInput) => {
 
   let order;
   try {
-    order = await prisma.order.create({
+    order = await prisma.$transaction(async (tx) => tx.order.create({
       data: {
         merchantId: input.merchantId,
         customerId: customer.id,
         platformOrderId,
+        orderNumber: await nextChatOrderNumber(tx, input.merchantId),
         wilaya: input.wilaya,
         commune: input.commune ?? "",
         address: input.address,
@@ -214,7 +200,7 @@ export const ingestOrder = async (input: FakeOrderInput) => {
           ],
         },
       },
-    });
+    }));
   } catch (err: any) {
     if (err?.code === 'P2002') {
       console.warn(`[orders] Order with platformOrderId "${platformOrderId}" already exists for merchant ${input.merchantId} — skipping duplicate`);
@@ -315,23 +301,7 @@ export const listOrderIds = async (
   dateRange?: string,
   noAnswer?: boolean,
 ): Promise<string[]> => {
-  const where: any = ordersWhere({ merchantId, status, noAnswer });
-  if (search) {
-    where.OR = [
-      { customer: { name: { contains: search, mode: 'insensitive' } } },
-      { customer: { phone: { contains: search } } },
-      {
-        items: {
-          some: {
-            OR: [
-              { productName: { contains: search, mode: 'insensitive' } },
-              { optionLabel: { contains: search, mode: 'insensitive' } },
-            ],
-          },
-        },
-      },
-    ];
-  }
+  const where: any = ordersWhere({ merchantId, status, noAnswer, search });
   if (dateRange) {
     const now = new Date();
     let start: Date | null = null;

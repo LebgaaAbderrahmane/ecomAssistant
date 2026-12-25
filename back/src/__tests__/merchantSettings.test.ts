@@ -127,7 +127,7 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     const details = {
       merchantId, customerId: customer.id, customerName: 'Client', customerPhone: customer.phone!,
       items: [{ productName: 'Nike', optionLabel: '', quantity: 1 }],
-      platformOrderId: order.platformOrderId, totalAmount: 12000, wilaya: 'Oran',
+      orderNumber: 'C-1', platformOrderId: order.platformOrderId, totalAmount: 12000, wilaya: 'Oran',
     };
     await load.sendOrderConfirmation(order.id);
     await load.sendOrderNotification({ id: order.id });
@@ -148,7 +148,7 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
 
     await allOrderMessages();
     assert.ok(sent.some((text) => text.includes('Confirmez-vous')));
-    assert.ok(sent.some((text) => text.includes('TRK1')));
+    assert.ok(sent.some((text) => text.includes('TRK1') && text.includes('#C-1 ')));
   });
 
   it('Follow-ups are planned only when the customer got the message', async () => {
@@ -252,6 +252,13 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     assert.match(sent[0], /Confirmez-vous/);
   });
 
+  it('the customer sees the Shopify order number, not the internal id', async () => {
+    const order = await websiteOrder({ name: '#1001', phone: '0550112233' });
+    await until(() => sent.length === 1);
+    assert.match(sent[0], /#1001 /);
+    assert.ok(!sent[0].includes(order.platformOrderId));
+  });
+
   it('website orders with no phone and no address are kept, and the merchant is told', async () => {
     await websiteOrder({});
     await websiteOrder({});
@@ -271,6 +278,28 @@ describe('merchant settings, from the API to the customer', { skip: !TEST_DATABA
     await until(() => sent.length === 1);
     assert.match(sent[0], /est confirmée/);
     assert.doesNotMatch(sent[0], /Confirmez-vous/);
+  });
+
+  it('order cancelled or refunded in Shopify before the app knows it: nothing is sent', async () => {
+    const cancelled = await websiteOrder({ phone: '0550112233', cancelled_at: new Date().toISOString() });
+    const refunded = await websiteOrder({ phone: '0550112233', financial_status: 'refunded' });
+    assert.deepEqual([cancelled.status, refunded.status], ['CANCELLED', 'CANCELLED']);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual(sent, []);
+  });
+
+  it('the first send fails and the order is cancelled before the second one: nothing is sent', async (t) => {
+    const { openwaService } = await import('../modules/whatsapp/whatsapp.service');
+    let tries = 0;
+    t.mock.method(openwaService, 'sendText', async () => {
+      tries++;
+      await load.prisma.order.update({ where: { id: shop.order.id }, data: { status: 'CANCELLED' } });
+      throw new Error('down');
+    });
+    const wait = globalThis.setTimeout;
+    t.mock.method(globalThis, 'setTimeout', (fn: () => void, ms?: number) => wait(fn, ms === 20_000 ? 0 : ms));
+    await load.sendOrderNotification({ id: shop.order.id });
+    assert.equal(tries, 1);
   });
 
   it('WhatsApp off: the question goes out once, when it is connected again', async () => {

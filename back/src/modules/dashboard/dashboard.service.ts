@@ -1,6 +1,7 @@
 import prisma from '../../config/db.config';
 import { formatOrderItems, type OrderLineLike } from '../orders/orderItems';
 import { orderInclude, serializeOrder, type OrderWithRelations } from '../orders/serializeOrder';
+import { shownOrderNumber } from '../orders/orderNumber';
 
 export type AttentionSeverity = 'danger' | 'warning' | 'info';
 
@@ -45,12 +46,13 @@ export interface EscalationAttentionRow {
   id: string;
   escalatedAt: Date | null;
   customer: { id: string; name: string | null; phone: string | null };
-  currentOrder: { id: string; platformOrderId: string } | null;
+  currentOrder: { id: string; platformOrderId: string; orderNumber: string | null } | null;
 }
 
 export interface PendingOrderAttentionRow {
   id: string;
   platformOrderId: string;
+  orderNumber: string | null;
   items: OrderLineLike[];
   noAnswerAt: Date | null;
   createdAt: Date;
@@ -144,7 +146,7 @@ const defaultDeps: DashboardDeps = {
         id: true,
         escalatedAt: true,
         customer: { select: { id: true, name: true, phone: true } },
-        currentOrder: { select: { id: true, platformOrderId: true } },
+        currentOrder: { select: { id: true, platformOrderId: true, orderNumber: true } },
       },
       orderBy: [{ escalatedAt: 'asc' }, { id: 'asc' }],
       take: ATTENTION_ESCALATIONS_LIMIT,
@@ -161,6 +163,7 @@ const defaultDeps: DashboardDeps = {
       select: {
         id: true,
         platformOrderId: true,
+        orderNumber: true,
         items: {
           orderBy: { position: 'asc' },
           select: { productName: true, optionLabel: true, quantity: true },
@@ -306,7 +309,7 @@ export const buildDashboardSummary = (
       kind: 'escalation',
       severity: 'danger',
       title: 'Conversation escaladée',
-      context: [customerLabel(escalation.customer), escalation.currentOrder?.platformOrderId]
+      context: [customerLabel(escalation.customer), escalation.currentOrder && `#${shownOrderNumber(escalation.currentOrder)}`]
         .filter(Boolean)
         .join(' · '),
       ...(age !== undefined ? { ageSeconds: age } : {}),
@@ -321,8 +324,8 @@ export const buildDashboardSummary = (
       kind: 'order',
       severity: 'warning',
       title: order.noAnswerAt
-        ? `Commande ${order.platformOrderId} sans réponse`
-        : `Commande ${order.platformOrderId} en attente`,
+        ? `Commande #${shownOrderNumber(order)} sans réponse`
+        : `Commande #${shownOrderNumber(order)} en attente`,
       context: `${customerLabel(order.customer)} · ${formatOrderItems(order.items)}`,
       ...(aged !== undefined ? { ageSeconds: aged } : {}),
       href: `/dashboard/orders?order=${encodeURIComponent(order.id)}`,

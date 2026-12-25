@@ -407,5 +407,34 @@ describe('modifyOrder on real Postgres', { skip: !TEST_DATABASE_URL }, () => {
     assert.equal(res.success, true, res.error);
     assert.equal(res.data?.totalAmount, 8600);
   });
+
+  it('createOrder gives each shop its own short numbers, also for orders at the same moment', async () => {
+    const [a, b] = [await makeFixture(), await makeFixture()];
+    const order = async ({ merchant, customer, shoes }: typeof a, idempotencyKey: string) => {
+      const conversation = await prisma.conversation.upsert({
+        where: { merchantId_customerId: { merchantId: merchant.id, customerId: customer.id } },
+        update: {},
+        create: { merchantId: merchant.id, customerId: customer.id },
+      });
+      const result = await executeTool(
+        'createOrder',
+        {
+          merchantId: merchant.id, customerId: customer.id, conversationId: conversation.id,
+          items: [{ productId: shoes.id, variantId: 'v42', quantity: 1 }], wilaya: 'Oran', commune: 'Es Senia', address: 'rue 1',
+        },
+        { idempotencyKey },
+      );
+      assert.equal(result.success, true, result.error);
+    };
+    await order(a, 'k0');
+    await Promise.all(['k1', 'k2', 'k3', 'k1'].map((key) => order(a, key)));
+    await order(b, 'k1');
+
+    const numbers = async ({ merchant }: typeof a) =>
+      (await prisma.order.findMany({ where: { merchantId: merchant.id, platformOrderId: { startsWith: 'AGENT-' } } }))
+        .map((o) => o.orderNumber).sort();
+    assert.deepEqual(await numbers(a), ['C-1', 'C-2', 'C-3', 'C-4']);
+    assert.deepEqual(await numbers(b), ['C-1']);
+  });
 });
 

@@ -248,6 +248,18 @@ paths:
         401:
           description: Unauthorized
 
+  /shopify/sync-products:
+    post:
+      summary: Manually sync products from Shopify
+      tags: [Shopify]
+      security:
+        - bearerAuth: []
+      responses:
+        200:
+          description: Products synced
+        401:
+          description: Unauthorized
+
   /orders:
     get:
       summary: List orders

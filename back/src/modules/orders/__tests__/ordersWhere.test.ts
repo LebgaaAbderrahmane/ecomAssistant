@@ -24,4 +24,12 @@ describe('ordersWhere', () => {
     });
     assert.equal(ordersWhere({ merchantId: 'm1', status: 'NOPE' }).status, undefined);
   });
+
+  it('finds an order by the number people see, with or without the #', () => {
+    for (const search of ['1001', '#1001', ' #1001 ']) {
+      const { OR } = ordersWhere({ merchantId: 'm1', search });
+      assert.deepEqual(OR![0], { orderNumber: { contains: '1001', mode: 'insensitive' } });
+    }
+    assert.equal(ordersWhere({ merchantId: 'm1', search: '#' }).OR, undefined);
+  });
 });

@@ -4,7 +4,7 @@ import { redis } from "../config";
 import { decryptToken, encryptToken } from "../lib/crypto";
 import { mapShopifyOrderStatus, nextShopifyStatus, isRecentOrder, syncMayAsk } from "./shopifyOrderStatus";
 import { shopifyHttp, ShopifyError } from "./shopifyHttp";
-import { contactFromOrder, orderLinesFromShopify, orderTotalFromShopify } from "./shopifyMapping";
+import { contactFromOrder, orderLinesFromShopify, orderNumberFromShopify, orderTotalFromShopify, type ShopifyVariant } from "./shopifyMapping";
 import { createUnknownProduct, upsertSingleProduct } from "../modules/products/products.service";
 import { wilayaOfCity } from "../modules/ai/tools/places";
 import { notificationService } from "../modules/whatsapp/notification.service";
@@ -16,6 +16,7 @@ import {
   OrderDetails,
   ProductDetails,
   SavedOrder,
+  StoreWebhook,
   TokenResult,
 } from "./AbstractStoreConnection";
 
@@ -24,6 +25,12 @@ const { SHOPIFY_API_KEY, SHOPIFY_API_SECRET, SHOPIFY_SCOPES, APP_URL } =
 
 const NONCE_TTL = 600;
 const API_VERSION = "2025-07";
+
+// The most ids Shopify takes in one query.
+const TRACKING_BATCH = 250;
+const TRACKING_QUERY = `query ($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on ProductVariant { legacyResourceId inventoryItem { tracked } } }
+}`;
 
 // A sync can run for minutes on one token.
 const REFRESH_BEFORE_MS = 5 * 60 * 1000;
@@ -114,7 +121,8 @@ export class ShopifyConnection extends AbstractStoreConnection {
 
     const { access_token, refresh_token, expires_in } = response.data;
 
-    const tokenExpiresAt = new Date(Date.now() + expires_in * 1000);
+    // Shopify already took the old refresh token: a bad date here would lose the new ones.
+    const tokenExpiresAt = expires_in ? new Date(Date.now() + expires_in * 1000) : null;
 
     await prisma.shopifyConnection.update({
       where: { storeConnectionId: this.storeConnectionId },
@@ -128,7 +136,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
     return {
       accessToken: access_token,
       refreshToken: refresh_token,
-      tokenExpiresAt,
+      tokenExpiresAt: tokenExpiresAt ?? undefined,
     };
   }
 
@@ -186,6 +194,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
 
     while (url) {
       const { data, headers: resHeaders } = await this.http.get(url, { headers });
+      await this.fillStockTracking(data.products);
       for (const product of data.products) {
         await upsertSingleProduct(this.merchantId, product, currency);
         seen.push(String(product.id));
@@ -197,6 +206,36 @@ export class ShopifyConnection extends AbstractStoreConnection {
       where: { merchantId: this.merchantId, platformProductId: { notIn: seen }, createdAt: { lt: startedAt } },
       data: { available: false },
     });
+  }
+
+  async upsertProduct(product: any): Promise<void> {
+    await this.fillStockTracking([product]);
+    await upsertSingleProduct(this.merchantId, product);
+  }
+
+  /** Product webhooks come without inventory_management since API 2024-07, so Shopify is asked for it. */
+  private async fillStockTracking(products: { variants?: ShopifyVariant[] }[]): Promise<void> {
+    const unknown = products.flatMap((p) => p.variants ?? []).filter((v) => v.inventory_management === undefined);
+    if (unknown.length === 0) return;
+    const accessToken = await this.getValidAccessToken();
+
+    for (let i = 0; i < unknown.length; i += TRACKING_BATCH) {
+      const batch = unknown.slice(i, i + TRACKING_BATCH);
+      const { data } = await this.http.post(
+        `https://${this.shopDomain}/admin/api/${API_VERSION}/graphql.json`,
+        { query: TRACKING_QUERY, variables: { ids: batch.map((v) => `gid://shopify/ProductVariant/${v.id}`) } },
+        { headers: { "X-Shopify-Access-Token": accessToken } },
+      );
+      // GraphQL answers 200 also when it fails.
+      if (data.errors) throw new ShopifyError(`Shopify stock tracking failed: ${JSON.stringify(data.errors)}`);
+      const tracked = new Map<string, boolean>(
+        data.data.nodes.filter(Boolean).map((n: any) => [String(n.legacyResourceId), n.inventoryItem.tracked]),
+      );
+      for (const v of batch) {
+        const isTracked = tracked.get(String(v.id));
+        if (isTracked !== undefined) v.inventory_management = isTracked ? "shopify" : null;
+      }
+    }
   }
 
   /** The prices are in the store's own currency. Delivery costs are always in DZD, so the merchant must know. */
@@ -257,13 +296,14 @@ export class ShopifyConnection extends AbstractStoreConnection {
 
     const topics: { topic: string; address: string }[] = [
       { topic: "orders/create", address: `${APP_URL}/store-connection/shopify/webhooks/orders` },
+      { topic: "orders/cancelled", address: `${APP_URL}/store-connection/shopify/webhooks/orders` },
       { topic: "products/create", address: `${APP_URL}/store-connection/shopify/webhooks/products` },
       { topic: "products/update", address: `${APP_URL}/store-connection/shopify/webhooks/products` },
       { topic: "products/delete", address: `${APP_URL}/store-connection/shopify/webhooks/products` },
     ];
 
-    const { data } = await this.http.get(`${base}/webhooks.json`, { headers });
-    const registered: { topic: string; address: string }[] = data.webhooks ?? [];
+    // Shopify lists only the webhooks of our own app.
+    const registered = await this.listWebhooks();
 
     for (const { topic, address } of topics) {
       const already = registered.some(
@@ -279,6 +319,15 @@ export class ShopifyConnection extends AbstractStoreConnection {
         { headers },
       );
       console.log(`[Shopify] Registered webhook: ${topic}`);
+    }
+
+    // Last, so a failed registration leaves the old ones in place.
+    const old = registered.filter((w) => topics.some(({ topic, address }) => w.topic === topic && w.address !== address));
+    for (const { id, topic } of old) {
+      await this.http.delete(`${base}/webhooks/${id}.json`, { headers }).catch((err: ShopifyError) => {
+        if (err.status !== 404) throw err;
+      });
+      console.log(`[Shopify] Removed old webhook: ${topic}`);
     }
   }
 
@@ -358,13 +407,14 @@ export class ShopifyConnection extends AbstractStoreConnection {
     return data.shop;
   }
 
-  async listWebhooks(): Promise<unknown[]> {
+  async listWebhooks(): Promise<StoreWebhook[]> {
     const accessToken = await this.getValidAccessToken();
     const { data } = await this.http.get(
-      `https://${this.shopDomain}/admin/api/${API_VERSION}/webhooks.json`,
+      `https://${this.shopDomain}/admin/api/${API_VERSION}/webhooks.json?limit=250`,
       { headers: { "X-Shopify-Access-Token": accessToken } },
     );
-    return data.webhooks ?? [];
+    const webhooks: { id: number; topic: string; address: string }[] = data.webhooks ?? [];
+    return webhooks.map((w) => ({ ...w, current: w.address.startsWith(`${APP_URL}/`) }));
   }
 
   async updateSettings(settings: { currency?: string }): Promise<void> {
@@ -387,15 +437,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
     const saved: SavedOrder[] = [];
 
     for (const o of orders) {
-      const existing = await prisma.order.findFirst({
-        where: { merchantId: this.merchantId, platformOrderId: String(o.id) },
-      });
-
-      if (existing) {
-        const status = nextShopifyStatus(existing.status, o.financial_status);
-        if (status) await prisma.order.update({ where: { id: existing.id }, data: { status } });
-        continue;
-      }
+      if (await this.updateKnownOrder(o)) continue;
 
       try {
         await assertUsageLimit(this.merchantId, "orders");
@@ -470,7 +512,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
           })
         : await prisma.customer.create({ data: { merchantId: this.merchantId, name } });
 
-      const status = mapShopifyOrderStatus(o.financial_status);
+      const status = mapShopifyOrderStatus(o.financial_status, o.cancelled_at);
       let created;
       try {
         created = await prisma.order.create({
@@ -478,6 +520,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
             merchantId: this.merchantId,
             customerId: customer.id,
             platformOrderId: String(o.id),
+            orderNumber: orderNumberFromShopify(o),
             // Shopify has no province list for Algeria, so the city tells the wilaya.
             wilaya: contact.wilaya || (await wilayaOfCity(contact.commune)),
             commune: contact.commune,
@@ -494,6 +537,8 @@ export class ShopifyConnection extends AbstractStoreConnection {
       } catch (err: any) {
         if (err?.code === 'P2002') {
           console.warn(`[Shopify] Order #${o.id} already exists for merchant ${this.merchantId} — skipping duplicate`);
+          // Another webhook saved it a moment ago. This one can hold news, like a cancel.
+          await this.updateKnownOrder(o);
           continue;
         }
         throw err;
@@ -501,10 +546,11 @@ export class ShopifyConnection extends AbstractStoreConnection {
 
       // Not for the old orders of a first sync: their products may be deleted since long ago.
       if (unknownTitles.length > 0 && isRecentOrder(o)) {
+        const number = orderNumberFromShopify(o) ?? o.id;
         const message =
           unknownTitles.length === 1
-            ? `La commande #${o.id} contient "${unknownTitles[0]}", un produit absent de votre catalogue. La commande est enregistrée.`
-            : `La commande #${o.id} contient des produits absents de votre catalogue (${unknownTitles.join(", ")}). La commande est enregistrée.`;
+            ? `La commande #${number} contient "${unknownTitles[0]}", un produit absent de votre catalogue. La commande est enregistrée.`
+            : `La commande #${number} contient des produits absents de votre catalogue (${unknownTitles.join(", ")}). La commande est enregistrée.`;
         await notificationService.createNotification(
           this.merchantId,
           "order_unknown_product",
@@ -518,6 +564,28 @@ export class ShopifyConnection extends AbstractStoreConnection {
     }
 
     return saved;
+  }
+
+  /** False when the app does not have this order yet. */
+  private async updateKnownOrder(o: any): Promise<boolean> {
+    const existing = await prisma.order.findFirst({
+      where: { merchantId: this.merchantId, platformOrderId: String(o.id) },
+    });
+    if (!existing) return false;
+
+    const status = nextShopifyStatus(existing.status, o.financial_status, o.cancelled_at);
+    const orderNumber = existing.orderNumber ?? orderNumberFromShopify(o);
+    if (!status && orderNumber === existing.orderNumber) return true;
+    if (status === "CANCELLED") {
+      // A planned reminder would still ask the customer to confirm.
+      await prisma.conversation.updateMany({ where: { currentOrderId: existing.id }, data: { followUpPlannedAt: null } });
+    }
+    const { count } = await prisma.order.updateMany({
+      where: { id: existing.id, status: existing.status },
+      data: { status: status ?? undefined, orderNumber },
+    });
+    // The status changed since it was read: decide again.
+    return count > 0 || this.updateKnownOrder(o);
   }
 
   private extractNextPageUrl(linkHeader: string | undefined): string | null {

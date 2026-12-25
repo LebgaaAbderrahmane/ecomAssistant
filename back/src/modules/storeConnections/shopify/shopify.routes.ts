@@ -15,6 +15,7 @@ router.post("/webhooks/products", controller.handleProductWebhook); // called by
 router.post("/disconnect", authenticate, controller.disconnect);
 router.get('/sync-orders', authenticate, controller.syncOrders);
 router.get('/sync-all', authenticate, controller.syncStore);
+router.post('/sync-products', authenticate, controller.syncProducts);
 
 router.get("/shop-info", authenticate, controller.getShopInfo);
 router.get("/webhooks", authenticate, controller.listWebhooks);

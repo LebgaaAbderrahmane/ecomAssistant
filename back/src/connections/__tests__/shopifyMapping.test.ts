@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   contactFromOrder,
   normalizePhone,
+  orderNumberFromShopify,
   orderLinesFromShopify,
   orderTotalFromShopify,
   productFromShopify,
@@ -25,6 +26,11 @@ describe('productFromShopify', () => {
     assert.equal(stock({ inventory_management: null, inventory_quantity: 0 }), 'in_stock');
     assert.equal(stock({ inventory_policy: 'continue', inventory_quantity: 0 }), 'in_stock');
     assert.equal(stock({ inventory_quantity: 0 }), 'out_of_stock');
+  });
+
+  it('a missing inventory_management is not read as "stock is not tracked"', () => {
+    assert.equal(stock({ inventory_management: undefined, inventory_quantity: 0 }), 'out_of_stock');
+    assert.equal(stock({ inventory_management: undefined, inventory_quantity: 2 }), 'in_stock');
   });
 
   it('draft, archived and unpublished products are not for sale', () => {
@@ -80,6 +86,17 @@ describe('contactFromOrder', () => {
   it('an order with no address and no customer is still readable', () => {
     assert.deepEqual(contactFromOrder({}), { phone: null, name: 'Client', wilaya: '', commune: '', address: '' });
   });
+});
+
+describe('orderNumberFromShopify', () => {
+  for (const [order, expected] of [
+    [{ id: 1, name: '#1001', order_number: 1001 }, '1001'],
+    [{ id: 1, name: 'DZ-1001', order_number: 1001 }, 'DZ-1001'],
+    [{ id: 1, order_number: 1001 }, '1001'],
+    [{ id: 1 }, null],
+  ] as const) {
+    it(`${JSON.stringify(order)} -> ${expected}`, () => assert.equal(orderNumberFromShopify(order), expected));
+  }
 });
 
 describe('orderLinesFromShopify', () => {

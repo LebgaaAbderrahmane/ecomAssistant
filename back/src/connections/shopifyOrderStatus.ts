@@ -1,15 +1,18 @@
 import type { OrderStatus } from "@prisma/client";
 
-// The payment decides these alone.
+// The payment decides these alone, unless the order is cancelled.
 const DECIDED: Record<string, OrderStatus> = {
   paid: "CONFIRMED",
   refunded: "CANCELLED",
   voided: "CANCELLED",
 };
 
+const decide = (financialStatus: string, cancelledAt?: string | null): OrderStatus | undefined =>
+  cancelledAt ? "CANCELLED" : DECIDED[financialStatus];
+
 /** An unpaid order always waits for the customer's answer. */
-export function mapShopifyOrderStatus(financialStatus: string): OrderStatus {
-  return DECIDED[financialStatus] ?? "PENDING";
+export function mapShopifyOrderStatus(financialStatus: string, cancelledAt?: string | null): OrderStatus {
+  return decide(financialStatus, cancelledAt) ?? "PENDING";
 }
 
 const RECENT_MS = 24 * 60 * 60 * 1000;
@@ -22,8 +25,12 @@ export const syncMayAsk = (o: { created_at?: string; cancelled_at?: string | nul
   isRecentOrder(o) && !o.cancelled_at && !o.fulfillment_status;
 
 /** For an order the app knows. Null: keep the status, the customer or the merchant decided it here. */
-export function nextShopifyStatus(current: OrderStatus, financialStatus: string): OrderStatus | null {
-  const decided = DECIDED[financialStatus];
+export function nextShopifyStatus(
+  current: OrderStatus,
+  financialStatus: string,
+  cancelledAt?: string | null,
+): OrderStatus | null {
+  const decided = decide(financialStatus, cancelledAt);
   if (!decided || decided === current) return null;
   if (decided === "CANCELLED") return current === "PENDING" || current === "CONFIRMED" ? decided : null;
   return current === "PENDING" ? decided : null;

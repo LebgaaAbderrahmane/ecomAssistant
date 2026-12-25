@@ -28,4 +28,14 @@ describe('nextShopifyStatus, for an order the app already has', () => {
     assert.equal(nextShopifyStatus('PENDING', 'paid'), 'CONFIRMED')
     assert.equal(nextShopifyStatus('CONFIRMED', 'refunded'), 'CANCELLED')
   })
+
+  it('cancelled in Shopify wins over the payment, but not over a sent parcel', () => {
+    const at = '2026-01-01T00:00:00Z'
+    assert.equal(mapShopifyOrderStatus('pending', at), 'CANCELLED')
+    assert.equal(mapShopifyOrderStatus('paid', at), 'CANCELLED')
+    assert.equal(mapShopifyOrderStatus('pending', null), 'PENDING')
+    assert.equal(nextShopifyStatus('PENDING', 'pending', at), 'CANCELLED')
+    assert.equal(nextShopifyStatus('CONFIRMED', 'paid', at), 'CANCELLED')
+    assert.equal(nextShopifyStatus('SHIPPED', 'pending', at), null)
+  })
 })

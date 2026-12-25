@@ -94,7 +94,7 @@ export function ConversationContext({
           <div className="space-y-2 rounded-card border border-line p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono text-xs font-medium text-ink">
-                #{context.currentOrder.platformOrderId}
+                #{context.currentOrder.orderNumber}
               </span>
               <StatusBadge
                 status={context.currentOrder.status.toLowerCase()}
@@ -169,7 +169,7 @@ export function ConversationContext({
                       className="font-medium text-ink"
                     />
                     <span className="font-mono text-[11px] text-ink-faint">
-                      #{order.platformOrderId}
+                      #{order.orderNumber}
                     </span>
                   </span>
                   <span className="shrink-0 text-end">

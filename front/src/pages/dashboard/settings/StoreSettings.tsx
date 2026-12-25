@@ -28,6 +28,7 @@ export function StoreSettings() {
   const { data: store, isLoading, isError, refetch } = useStoreStatus()
   const [disconnectOpen, setDisconnectOpen] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
+  const [syncing, setSyncing] = useState(false)
 
   const connected = Boolean(store?.connected)
 
@@ -36,6 +37,19 @@ export function StoreSettings() {
   }, [queryClient])
 
   const shopifyConnect = useStoreConnect(handleConnected)
+
+  const handleSync = async () => {
+    setSyncing(true)
+    try {
+      await api.post('/store-connection/shopify/sync-products', {})
+      await queryClient.invalidateQueries({ queryKey: ['products'] })
+      toast.success(t('store.productsSynced'))
+    } catch {
+      toast.error(t('store.syncError'))
+    } finally {
+      setSyncing(false)
+    }
+  }
 
   const handleDisconnect = async () => {
     setDisconnecting(true)
@@ -95,6 +109,8 @@ export function StoreSettings() {
           <StoreConnectionCard
             store={store}
             reconnecting={shopifyConnect.connecting}
+            syncing={syncing}
+            onSync={() => void handleSync()}
             onReconnect={() => shopifyConnect.connect(store.storeUrl ?? '')}
             onDisconnect={() => setDisconnectOpen(true)}
           />

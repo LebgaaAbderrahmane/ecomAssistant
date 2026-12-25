@@ -107,7 +107,7 @@ export async function handleProductWebhook(
     if (req.headers["x-shopify-topic"] === "products/delete") {
       await productsService.removeProduct(storeConn.merchantId, String(product.id));
     } else {
-      await productsService.upsertSingleProduct(storeConn.merchantId, product);
+      await connection.upsertProduct(product);
     }
     console.log("[Shopify] Product webhook processed:", product.id);
 
@@ -334,6 +334,18 @@ export async function syncStore(req: AuthenticatedRequest, res: Response): Promi
   } catch (err) {
     console.error("Sync error:", err);
     res.status(500).json({ error: "Failed to sync store." });
+  }
+}
+
+/** Products only: an order sync can send WhatsApp messages to customers. */
+export async function syncProducts(req: AuthenticatedRequest, res: Response): Promise<void> {
+  try {
+    const connection = await StoreConnectionFactory.createForMerchant(req.merchant!.merchantId);
+    await connection.syncProducts();
+    res.json({ success: true });
+  } catch (err) {
+    console.error("Manual product sync error:", err);
+    res.status(500).json({ error: "Failed to sync products" });
   }
 }
 

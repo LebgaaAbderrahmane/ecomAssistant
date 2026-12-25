@@ -60,7 +60,7 @@ export function CommandPalette({
     queryFn: async () => {
       const term = encodeURIComponent(debounced)
       const [orders, customers, products] = await Promise.all([
-        api.get<{ data: Array<{ id: string; customerName?: string; customer?: { name?: string | null; phone?: string }; items?: OrderLine[]; platformOrderId?: string }> }>(`/orders?search=${term}&limit=5`).catch(() => ({ data: [] })),
+        api.get<{ data: Array<{ id: string; customerName?: string; customer?: { name?: string | null; phone?: string }; items?: OrderLine[]; orderNumber?: string }> }>(`/orders?search=${term}&limit=5`).catch(() => ({ data: [] })),
         api.get<{ data: Array<{ id: string; name?: string | null; phone?: string }> }>(`/customers?search=${term}&limit=5`).catch(() => ({ data: [] })),
         api.get<{ data: Array<{ id: string; name?: string; price?: number; currency?: string }> }>(`/products?search=${term}&limit=5`).catch(() => ({ data: [] })),
       ])
@@ -70,7 +70,7 @@ export function CommandPalette({
           icon: ShoppingCart,
           rows: (orders.data ?? []).map((order) => ({
             id: order.id,
-            label: order.customerName || order.customer?.name || order.platformOrderId || order.id,
+            label: order.customerName || order.customer?.name || order.orderNumber || order.id,
             items: order.items ?? [],
           })),
         },
