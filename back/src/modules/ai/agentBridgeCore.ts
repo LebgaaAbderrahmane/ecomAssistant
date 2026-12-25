@@ -1,4 +1,5 @@
 import type { AgentSettings, AgentTrigger, ProcessMessageRequest, ProcessMessageResponse } from '../../grpc/agent.client';
+import { AGENT_ERROR, humanWillReply } from './handover';
 
 interface BridgeCustomer {
   id: string;
@@ -20,6 +21,7 @@ export interface AgentBridgeDeps {
     messageId: string
   ) => Promise<{
     id: string;
+    text?: string | null;
     conversation: {
       id: string;
       merchantId: string;
@@ -32,7 +34,8 @@ export interface AgentBridgeDeps {
   deliverReply: (conversationId: string, text: string, imageUrl?: string) => Promise<void>;
   escalate: (
     conversation: { id: string; merchantId: string },
-    customer: { id: string; name: string | null; phone: string | null } | null
+    customer: { id: string; name: string | null; phone: string | null } | null,
+    reason: string,
   ) => Promise<void>;
   findShopSettings: (merchantId: string) => Promise<ShopSettings>;
 }
@@ -63,7 +66,7 @@ export const silentReason = (
  * answered this message. A human-owned conversation, a blocked
  * customer and a shop whose agent is off never get an auto-reply. If the agent
  * call fails the error is rethrown so the job fails and BullMQ retries it; the last try
- * hands the conversation to a human, so no customer waits for ever.
+ * hands the conversation to a human, so no customer waits for ever. The customer is always told first.
  */
 export const runAgentBridge = async (
   messageId: string,
@@ -88,6 +91,16 @@ export const runAgentBridge = async (
     return;
   }
 
+  // Told before the escalation: a human's chat gets no automatic message.
+  const handOver = async (text: string, reason: string) => {
+    try {
+      await deps.deliverReply(conversation.id, text || humanWillReply(shop.defaultLanguage, message.text ?? ''));
+    } catch (err) {
+      console.error(`[message] ${messageId} -> the customer was not told about the handover:`, err);
+    }
+    await deps.escalate(conversation, customer, reason);
+  };
+
   console.log(`[message] ${messageId} -> agent`);
   let response: ProcessMessageResponse;
   try {
@@ -102,7 +115,7 @@ export const runAgentBridge = async (
   } catch (err) {
     if (!lastTry) throw err;
     console.error(`[message] ${messageId} -> agent failed on the last try, escalating to human:`, err);
-    await deps.escalate(conversation, customer);
+    await handOver('', AGENT_ERROR);
     return;
   }
 
@@ -117,9 +130,7 @@ export const runAgentBridge = async (
   }
 
   console.log(`[message] ${messageId} -> agent decision ${response.decision}, escalating to human`);
-  // "Someone will answer you soon". Before the escalation: a human's chat gets no automatic message.
-  if (response.text.trim()) await deps.deliverReply(conversation.id, response.text);
-  await deps.escalate(conversation, customer);
+  await handOver(response.text.trim(), response.escalateReason || AGENT_ERROR);
   console.log(`[message] ${messageId} -> conversation handed to human`);
 };
 

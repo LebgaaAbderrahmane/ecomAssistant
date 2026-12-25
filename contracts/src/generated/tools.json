@@ -161,6 +161,12 @@
           "type": "string",
           "required": false,
           "description": "Street, building or neighborhood for home delivery"
+        },
+        {
+          "name": "customerName",
+          "type": "string",
+          "required": false,
+          "description": "Name the customer gave in the chat, saved on the customer"
         }
       ]
     },

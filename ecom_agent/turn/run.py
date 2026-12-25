@@ -31,16 +31,16 @@ from turn.core.transition import (
     CalculateShipping, CheckCommune, CommuneFound, Event, FollowUpDue, HandbackReceived, ModifyOrder, ModifyResult, OrderCreated, OrderLocked, OrderMade, OrderRead, ProductGone,
     MAX_SEARCHES, ReadOrder, Say, SearchDeferred, SearchProducts, SearchResult, ShippingFound, ToolCall, TurnFailed, transition,
 )
-from turn.core.understood import Language, Understood
+from turn.core.understood import Language, Understood, photo_only
 from turn.infra.back import BackTools, CommuneUnknown, LineRefused, OrderCancelled, OrderRefused, OrderStale, ToolFailed
 from turn.infra.session_store import SessionStore
 from turn_guard import TurnGuard, TurnResult
 
 logger = logging.getLogger(__name__)
 
-# The most reads: the old order, the product searches, a commune check and a delivery cost.
+# The most reads: the old order, the product searches, a commune check, a delivery question and the Summary's delivery cost.
 # A yes to the Summary can need 3 writes when a lost createOrder is caught up with modifyOrder before confirmOrder.
-MAX_READS = MAX_SEARCHES + 3
+MAX_READS = MAX_SEARCHES + 4
 MAX_WRITES = 3
 # A read from back's own database: it must leave the Turn time for LLM 1 and LLM 2.
 RECENT_CHAT_SECONDS = 2.0
@@ -165,11 +165,10 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
             quick = _quick_understood(turn, session, deps, budget) if len(unread) == 1 else None
             if quick:
                 return quick, []
-            recent = _recent_messages(turn, deps, budget)
+            recent = _recent_messages(turn, unread, deps, budget)
             heard = understand(text, session, recent, budgeted(deps.understand_models or default_models(), budget))
             if all(m.text.startswith(PHOTO_MARK) for m in unread):
-                # Only photos: the customer wrote nothing, so a receipt can never confirm or cancel an order.
-                heard = heard.model_copy(update={"answer": None, "cancel": False, "angry": False, "wants_human": False})
+                return photo_only(heard, session.language), recent
             return fix_option_answer(ignore_street_numbers(heard, text), session, text), recent
         case Trigger.ORDER_CREATED:
             return OrderCreated(), []
@@ -181,12 +180,17 @@ def _first_event(turn: TurnInput, session: Session, deps: TurnDeps, budget: Turn
             assert_never(turn.trigger)
 
 
-def _recent_messages(turn: TurnInput, deps: TurnDeps, budget: TurnBudget) -> list[ChatLine]:
+def _recent_messages(
+    turn: TurnInput, unread: list[UnreadMessage], deps: TurnDeps, budget: TurnBudget,
+) -> list[ChatLine]:
     """They only help LLM 1, so the Turn goes on without them."""
     if turn.sent_at is None:
         return []
     try:
-        return deps.tools.recent_messages(turn.sent_at, timeout=min(RECENT_CHAT_SECONDS, budget.seconds_left()))
+        return deps.tools.recent_messages(
+            turn.sent_at, reading=[m.sent_at for m in unread if m.sent_at],
+            timeout=min(RECENT_CHAT_SECONDS, budget.seconds_left()),
+        )
     except (ToolFailed, BudgetSpent):
         logger.warning("no recent chat for conversation=%s", turn.conversation_id, exc_info=True)
         return []
@@ -237,7 +241,7 @@ def _unread(turn: TurnInput, session: Session) -> list[UnreadMessage]:
     """What this Turn must read, oldest first. A message sent again is in the list already."""
     if any(m.id == turn.message_id for m in session.unread):
         return session.unread
-    return [*session.unread, UnreadMessage(id=turn.message_id, text=turn.text)]
+    return [*session.unread, UnreadMessage(id=turn.message_id, text=turn.text, sent_at=turn.sent_at)]
 
 
 def _close(turn: TurnInput, session: Session, deps: TurnDeps) -> None:
@@ -346,9 +350,9 @@ def _call_tool(effect: ToolCall, tools: BackTools, budget: TurnBudget) -> Event:
         case SearchProducts(query=query):
             products, more = tools.search_products(query, timeout=timeout)
             return SearchResult(request=effect, products=products, more=more)
-        case CreateOrder(draft_id=draft_id, items=items, delivery_address=address):
+        case CreateOrder(draft_id=draft_id, items=items, delivery_address=address, customer_name=name):
             try:
-                made = tools.create_order(draft_id, items, address, timeout=timeout)
+                made = tools.create_order(draft_id, items, address, customer_name=name, timeout=timeout)
                 return OrderMade(
                     order_id=made.order_id, items=made.items, total_amount=made.total_amount,
                     delivery_cost=made.delivery_cost, delivery_address=made.delivery_address,

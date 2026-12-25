@@ -11,7 +11,7 @@ from turn.run import Trigger, TurnDeps, TurnInput, TurnUnanswered, run_turn
 
 NOT_SAID = dict(
     language="derdja_latin", answer=None, cancel=False, wants_human=False, angry=False, search=None,
-    question=None, delivery_question_place=None, cart_ops=[], wilaya=None, commune=None, street=None,
+    question=None, delivery_question_place=None, cart_ops=[], wilaya=None, commune=None, street=None, name=None,
 )
 
 

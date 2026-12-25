@@ -523,7 +523,7 @@ const createOrder: ToolHandler = async (entities, ctx) => {
     return { success: false, errorCode: 'INVALID_ARGUMENT', error: `Missing required fields: ${missing}` };
   }
 
-  const { items: wantedItems, wilaya: wilayaInput, address, merchantId, customerId, conversationId } = parsedArgs.data;
+  const { items: wantedItems, wilaya: wilayaInput, address, customerName, merchantId, customerId, conversationId } = parsedArgs.data;
   const communeInput = parsedArgs.data.commune;
 
   // With a key, the order id on the platform comes from the key: a repeated call finds the first order.
@@ -670,7 +670,7 @@ const createOrder: ToolHandler = async (entities, ctx) => {
         // Save delivery info to customer record for future orders
         await tx.customer.update({
           where: { id: customerId },
-          data: { wilaya, commune },
+          data: { wilaya, commune, ...(customerName ? { name: customerName.slice(0, 100) } : {}) },
         });
 
         await tx.conversation.update({

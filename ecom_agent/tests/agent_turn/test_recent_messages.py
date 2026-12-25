@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from models.backend import BackendMessage
 from turn.run import run_turn
 
-from .helpers import FakeQuickCheck, customer_says, phrases, understands
+from .helpers import FakeQuickCheck, customer_says, down, goes_unanswered, phrases, understands
 
 START = datetime(2026, 12, 17, 10, 0, tzinfo=UTC)
 
@@ -99,3 +99,17 @@ def test_the_chat_stops_before_the_message_being_read(make_deps, shop):
     prompt = llm1.prompts[0]
     assert '"Nconfirmi?"' in prompt
     assert '"ok"' not in prompt and '"ih"' not in prompt
+
+
+def test_a_message_of_a_failed_turn_is_read_once_as_new(make_deps, shop):
+    chat(shop, ("ai", "Salam!"), ("customer", "nheb Nike"), ("merchant", "Dorka njawbek."), ("customer", "42 noir"))
+    goes_unanswered(reads(shop, "nheb Nike", sent_at=START + timedelta(minutes=1)), make_deps(down(), phrases("ok")))
+    llm1 = understands()
+
+    run_turn(reads(shop, "42 noir"), make_deps(llm1, phrases("ok")))
+
+    prompt = llm1.prompts[0]
+    assert prompt.count("nheb Nike") == 1
+    assert "Customer message:\nnheb Nike\n42 noir" in prompt
+    # What the shop wrote between the two messages stays in the chat.
+    assert '"Salam!"' in prompt and '"Dorka njawbek."' in prompt

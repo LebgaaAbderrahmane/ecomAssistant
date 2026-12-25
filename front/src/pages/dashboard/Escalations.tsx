@@ -11,6 +11,7 @@ import {
   useResolveSelectedEscalations,
 } from '../../api/queries.js'
 import type { Escalation } from '../../api/types.js'
+import { escalationReasonLabel } from '../../lib/escalationReason.js'
 import { formatDateTime, formatPhone, formatRelativeTime } from '../../lib/format.js'
 import { useInfiniteScroll } from '../../lib/useInfiniteScroll.js'
 import { Page } from '../../components/layout/Page.js'
@@ -156,13 +157,15 @@ export function Escalations() {
   }
 
   const lastMessage = (escalation: Escalation) => escalation.messages[0]?.content || '—'
+  const reason = (escalation: Escalation) =>
+    escalation.escalationReason ? escalationReasonLabel(t, escalation.escalationReason) : '—'
   const hasActiveFilters = Boolean(search || filter !== 'all')
 
   const columns: DataTableColumn<Escalation>[] = [
     {
       key: 'client',
       header: t('columns.client'),
-      width: 'w-[22%]',
+      width: 'w-[19%]',
       render: (escalation) => (
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-ink">
@@ -177,9 +180,17 @@ export function Escalations() {
     {
       key: 'lastMessage',
       header: t('columns.lastMessage'),
-      width: 'w-[35%]',
+      width: 'w-[23%]',
       render: (escalation) => (
         <p className="line-clamp-2 text-sm text-ink-secondary">{lastMessage(escalation)}</p>
+      ),
+    },
+    {
+      key: 'reason',
+      header: t('columns.reason'),
+      width: 'w-[16%]',
+      render: (escalation) => (
+        <p className="line-clamp-2 text-sm text-ink-secondary">{reason(escalation)}</p>
       ),
     },
     {
@@ -385,6 +396,9 @@ export function Escalations() {
                     {escalation.takenOverByHuman ? t('status.takenOver') : t('status.pending')}
                   </Badge>
                 </div>
+                {escalation.escalationReason && (
+                  <p className="ps-7 text-sm font-medium text-ink">{reason(escalation)}</p>
+                )}
                 {lastMessage(escalation) !== '—' && (
                   <p className="ps-7 line-clamp-3 text-sm text-ink-secondary">
                     {lastMessage(escalation)}
@@ -531,6 +545,7 @@ export function Escalations() {
                     {formatPhone(selectedEscalation.customer.phone)}
                   </span>
                 </DetailRow>
+                <DetailRow label={t('columns.reason')}>{reason(selectedEscalation)}</DetailRow>
                 <DetailRow label={t('columns.since')}>
                   {selectedEscalation.escalatedAt
                     ? formatDateTime(selectedEscalation.escalatedAt, i18n.language)

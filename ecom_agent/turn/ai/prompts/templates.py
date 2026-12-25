@@ -124,11 +124,23 @@ _ADDRESS: dict[Language, str] = {
     "french": "Votre adresse de livraison : {street}, {commune}, {wilaya}.",
     "arabic": "عنوان التوصيل: {street}، {commune}، {wilaya}.",
 }
-_SUMMARY_TOTAL: dict[Language, str] = {
-    "derdja_latin": "Total (bla livraison): {total}",
-    "derdja_arabic": "المجموع (بلا ليفريزون): {total}",
-    "french": "Total (hors livraison) : {total}",
-    "arabic": "المجموع (دون التوصيل): {total}",
+_SUMMARY_ITEMS: dict[Language, str] = {
+    "derdja_latin": "Les produits: {total}",
+    "derdja_arabic": "المنتوجات: {total}",
+    "french": "Produits : {total}",
+    "arabic": "المنتجات: {total}",
+}
+_SUMMARY_DELIVERY: dict[Language, str] = {
+    "derdja_latin": "La livraison: {cost}",
+    "derdja_arabic": "الليفريزون: {cost}",
+    "french": "Livraison : {cost}",
+    "arabic": "التوصيل: {cost}",
+}
+_SUMMARY_NO_DELIVERY: dict[Language, str] = {
+    "derdja_latin": "La livraison: mazal ma 3andnach soum ta3ha l {wilaya}, rahi machi mahsouba. L'boutique t9ollek 3liha.",
+    "derdja_arabic": "الليفريزون: مازال ما عندناش السومة تاعها ل {wilaya}، راهي ماشي محسوبة. البوتيك تقولك عليها.",
+    "french": "Livraison : prix pas encore connu pour {wilaya}, il n'est pas compris. La boutique vous le dira.",
+    "arabic": "التوصيل: السعر إلى {wilaya} غير معروف بعد، وهو غير محسوب. سيخبرك المتجر به.",
 }
 _SUMMARY_ASK: dict[Language, str] = {
     "derdja_latin": "Ndirou la commande?",
@@ -479,11 +491,15 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _CART_EMPTY[language]
         case CartChanged(cart=items):
             return "\n".join([_CART[language], *(_item(i) for i in items)])
-        case Summary(cart=items, items_total=total, delivery_address=address):
+        case Summary(cart=items, items_total=items_total, delivery_cost=delivery, total=total, delivery_address=address):
             currency = items[0].product.currency if items else "DZD"
+            costs = [_SUMMARY_NO_DELIVERY[language].format(wilaya=address.wilaya)] if delivery is None else [
+                _SUMMARY_DELIVERY[language].format(cost=f"{_price(delivery)} {currency}"),
+                _ORDER_TOTAL[language].format(total=f"{_price(total)} {currency}"),
+            ]
             return "\n".join([
                 _CART[language], *(_item(i) for i in items),
-                _SUMMARY_TOTAL[language].format(total=f"{_price(total)} {currency}"),
+                _SUMMARY_ITEMS[language].format(total=f"{_price(items_total)} {currency}"), *costs,
                 _address(address, language), _SUMMARY_ASK[language],
             ])
         case ConfirmChange(cart=items, old_total=old_total, new_total=new_total, delivery_address=address):

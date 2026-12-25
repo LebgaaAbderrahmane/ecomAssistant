@@ -329,7 +329,7 @@ class FakeShop:
             "quantity": total_qty,
             "totalAmount": round(subtotal + delivery, 2),
             "deliveryCost": delivery, "wilaya": entities.get("wilaya"), "commune": entities.get("commune"),
-            "address": entities.get("address"), "trackingNumber": None, "key": key,
+            "address": entities.get("address"), "customerName": entities.get("customerName"), "trackingNumber": None, "key": key,
         }
         self._next_order += 1
         self.add_order(order)

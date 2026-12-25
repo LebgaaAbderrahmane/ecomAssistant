@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from grpc_gen.tools.v1 import tool_pb2
 from tools import grpc as tool_grpc
 from turn.infra.back import BackTools
 from turn.core.session import DeliveryAddress, State
@@ -34,8 +35,52 @@ def test_a_full_draft_sends_the_summary(make_deps, shop, store):
 
     assert '"kind":"summary"' in sent
     assert '"items_total":"24000"' in sent
+    assert '"delivery_cost":"600"' in sent and '"total":"24600"' in sent
     assert store.load("c1").state == State.SUMMARY_SENT
-    assert [c["name"] for c in shop.calls] == ["searchProducts", "checkCommune"]
+    assert [c["name"] for c in shop.calls] == ["searchProducts", "checkCommune", "calculateShipping"]
+
+
+def test_the_summary_says_when_the_wilaya_has_no_delivery_price(make_deps, shop, store):
+    shop._calculateShipping = lambda entities, _key: json.dumps({"error": "none", "outcome": tool_pb2.ExecuteToolResponse.OUTCOME_NOT_FOUND})
+
+    sent = fill_draft(make_deps)
+
+    assert '"items_total":"24000"' in sent and '"delivery_cost":null' in sent and '"total":null' in sent
+    assert "delivery price is not known" in sent
+    say(make_deps, "wah", answer="yes")
+    assert store.load("c1").state == State.ORDERED
+
+
+def test_a_new_wilaya_gets_its_own_delivery_price_before_the_yes_counts(make_deps, shop, store):
+    fill_draft(make_deps)
+    shop.calls.clear()
+
+    _, sent = say(
+        make_deps, "wah, mais l Alger", answer="yes", wilaya="Alger", commune="Bab Ezzouar", street="cité 5 juillet",
+    )
+
+    assert '"delivery_cost":"400"' in sent and '"total":"24400"' in sent
+    assert "createOrder" not in [c["name"] for c in shop.calls]
+
+
+def test_an_old_delivery_price_is_read_again_for_a_new_summary(make_deps, shop):
+    fill_draft(make_deps)
+    say(make_deps, "la", answer="no")
+    shop._calculateShipping = lambda entities, _key: json.dumps({"wilaya": "Oran", "cost": 700})
+
+    _, sent = say(make_deps, "dir 3", cart_ops=[op("set_qty", quantity=3)])
+
+    assert '"delivery_cost":"700"' in sent and '"total":"36700"' in sent
+
+
+def test_a_message_not_understood_never_shows_a_summary_without_its_delivery_price(make_deps, shop):
+    fill_draft(make_deps)
+    say(make_deps, "la, dir 50", answer="no", cart_ops=[op("set_qty", quantity=50)])
+    say(make_deps, "dir 60", cart_ops=[op("set_qty", quantity=60)])
+
+    _, sent = say(make_deps, "hmm")
+
+    assert "not_understood" in sent and '"delivery_cost":"600"' in sent
 
 
 def test_yes_makes_the_order_with_the_draft_id_then_confirms_it(make_deps, shop, store):

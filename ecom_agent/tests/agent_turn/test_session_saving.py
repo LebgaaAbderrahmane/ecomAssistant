@@ -259,6 +259,7 @@ def test_an_old_session_json_without_options_still_loads_and_recovers_at_yes(mak
         },
         "delivery_address": {"wilaya": "Oran", "commune": "Es Senia", "street": "rue 5"},
         "checked_place": ["Oran", "Es Senia"],
+        "delivery_quote": {"wilaya": "Oran", "cost": "600"},
         "open_question": {"kind": "confirm_summary"},
     }
     with psycopg.connect(postgres_url) as conn:

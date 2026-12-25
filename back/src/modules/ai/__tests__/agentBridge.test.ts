@@ -67,20 +67,24 @@ describe('runAgentBridge error paths', () => {
     await assert.rejects(() => runAgentBridge('m1', deps), /agent unreachable/);
   });
 
-  it('agent down on the last try: the chat goes to a human', async () => {
+  it('agent down on the last try: the customer is told, then the chat goes to a human', async () => {
+    const calls: string[] = [];
     let escalated = 0;
     const deps = makeDeps({
       callAgent: async () => {
         throw new Error('agent unreachable');
       },
-      escalate: async () => {
+      deliverReply: async (_id, text) => void calls.push(text),
+      escalate: async (_conversation, _customer, reason) => {
         escalated++;
+        calls.push(reason);
       },
     });
 
     await runAgentBridge('m1', deps, true);
 
     assert.equal(escalated, 1);
+    assert.deepEqual(calls, ['Une personne de la boutique va vous répondre bientôt.', 'agent_error']);
   });
 
   it('an empty reply: a later message got the answer, so nothing is sent', async () => {
@@ -119,36 +123,69 @@ describe('runAgentBridge error paths', () => {
     assert.equal(escalated, 0);
   });
 
-  it('escalate decision: hands the conversation to a human, no auto-reply', async (t) => {
-    let delivered = 0;
-    let escalated = 0;
+  it('escalate decision with no text (the agent crashed): back tells the customer itself', async () => {
+    const calls: string[] = [];
     const deps = makeDeps({
       callAgent: async () => ({ decision: 'DECISION_ESCALATE', text: '' }),
+      deliverReply: async (_id, text) => void calls.push(text),
+      escalate: async (_conversation, _customer, reason) => void calls.push(reason),
+    });
+
+    await runAgentBridge('m1', deps);
+
+    assert.deepEqual(calls, ['Une personne de la boutique va vous répondre bientôt.', 'agent_error']);
+  });
+
+  it('the customer cannot be told: the chat still goes to a human', async () => {
+    let escalated = 0;
+    const deps = makeDeps({
+      callAgent: async () => ({ decision: 'DECISION_ESCALATE', text: 'x', escalateReason: 'angry' }),
       deliverReply: async () => {
-        delivered++;
+        throw new Error('database down');
       },
-      escalate: async () => {
-        escalated++;
-      },
+      escalate: async () => void escalated++,
     });
 
     await runAgentBridge('m1', deps);
 
     assert.equal(escalated, 1);
-    assert.equal(delivered, 0);
   });
+
+  for (const [defaultLanguage, text, told] of [
+    ['auto', 'win rahi la commande?', 'Wahed men l\'boutique rah yjawbek dorka.'],
+    ['auto', 'وين الكوموند؟', 'واحد من البوتيك راه يجاوبك دركا.'],
+    ['auto', 'Bonjour, je voudrais savoir où est ma commande', 'Une personne de la boutique va vous répondre bientôt.'],
+    ['derdja', 'وين الكوموند؟', 'واحد من البوتيك راه يجاوبك دركا.'],
+    ['arabic', 'win rahi la commande?', 'سيرد عليك أحد موظفي المتجر قريبًا.'],
+  ]) {
+    it(`the text of back follows the shop's language and the customer's letters (${defaultLanguage}: ${text})`, async () => {
+      const sent: string[] = [];
+      const deps = makeDeps({
+        callAgent: async () => ({ decision: 'DECISION_ESCALATE', text: '' }),
+        findMessage: async () => ({
+          id: 'm1', text, conversation: { id: 'conv-1', merchantId: 'mer-1', customerId: 'cus-1', takenOverByHuman: false },
+        }),
+        findShopSettings: async () => ({ ...shop, defaultLanguage }),
+        deliverReply: async (_id, reply) => void sent.push(reply),
+      });
+
+      await runAgentBridge('m1', deps);
+
+      assert.deepEqual(sent, [told]);
+    });
+  }
 
   it('escalate decision with a text: the customer is told first', async () => {
     const calls: string[] = [];
     const deps = makeDeps({
-      callAgent: async () => ({ decision: 'DECISION_ESCALATE', text: 'Une personne va vous répondre.' }),
+      callAgent: async () => ({ decision: 'DECISION_ESCALATE', text: 'Une personne va vous répondre.', escalateReason: 'asked_human' }),
       deliverReply: async (_id, text) => void calls.push(text),
-      escalate: async () => void calls.push('escalate'),
+      escalate: async (_conversation, _customer, reason) => void calls.push(reason),
     });
 
     await runAgentBridge('m1', deps);
 
-    assert.deepEqual(calls, ['Une personne va vous répondre.', 'escalate']);
+    assert.deepEqual(calls, ['Une personne va vous répondre.', 'asked_human']);
   });
 
   it('unavailable decision: escalates to a human as well', async (t) => {
