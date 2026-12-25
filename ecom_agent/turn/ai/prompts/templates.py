@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from turn.core.reply import (
-    AskOption, AskWhich, AskWhichLine, CartChanged, ConfirmChange, DeliveryCost, OptionGroup,
+    AskOption, AskWhich, AskWhichLine, CartChanged, ConfirmChange, DeliveryCost, NoMatch, OptionGroup,
     OptionNotFound, OptionPrice, OptionSoldOut, OnlyKept, OrderCancelled, OrderChanged, OrderConfirmed, OrderStatusInfo,
     PriceChanged, ProductDetails, ProductList, Reply, SearchRest, Summary,
 )
@@ -111,6 +111,18 @@ _ASK_OTHER: dict[Language, str] = {
     "derdja_arabic": "واش تحب حاجة أخرى؟",
     "french": "Voulez-vous autre chose ?",
     "arabic": "هل تريد شيئًا آخر؟",
+}
+_SIMILAR_INTRO: dict[Language, str] = {
+    "derdja_latin": "Bessah 3andna haja tchbahlha:",
+    "derdja_arabic": "بصح عندنا حاجة تشبهلها:",
+    "french": "Mais voici des produits proches :",
+    "arabic": "لكن لدينا منتجات مشابهة:",
+}
+_ASK_SIMILAR: dict[Language, str] = {
+    "derdja_latin": "Kach wahda 3ejbatek?",
+    "derdja_arabic": "كاش وحدة عجباتك؟",
+    "french": "L'un d'eux vous plaît ?",
+    "arabic": "هل يعجبك أحدها؟",
 }
 _CART_EMPTY: dict[Language, str] = {
     "derdja_latin": "Commande ta3ek fergha.",
@@ -466,6 +478,9 @@ def template_reply(reply: Reply, language: Language) -> str:
         return _ORDER_CANCELLED_NAMED[language].format(product=reply.product_name)
     if reply.kind in _TEXT:
         text = _TEXT[reply.kind][language].format(**reply.model_dump())
+        if isinstance(reply, NoMatch) and reply.similar:
+            lines = [text, _SIMILAR_INTRO[language], *(_line(p, language, reply.price_from) for p in reply.similar)]
+            return "\n".join(lines + ([_ASK_SIMILAR[language]] if reply.ask_other else []))
         return f"{text} {_ASK_OTHER[language]}" if getattr(reply, "ask_other", False) else text
     match reply:
         case ProductList(products=products, more=more, price_from=pf, option_prices=op_prices, available_options=avail):

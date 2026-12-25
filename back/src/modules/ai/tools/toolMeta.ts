@@ -32,9 +32,10 @@ export interface ToolMeta {
 export const TOOL_META: Record<ToolName, ToolMeta> = {
   searchProducts: {
     description:
-      'Search the merchant catalog for a product by name and return the matching products (authoritative NOT_FOUND when absent)',
+      'Search the merchant catalog for a product by name and return the matching products (authoritative NOT_FOUND when absent, with close products in stock)',
     args: {
       product: { description: 'Product name or query to search for' },
+      photo: { description: 'What the photo the customer sent shows. It only helps to find close products' },
     },
   },
   selectProduct: {

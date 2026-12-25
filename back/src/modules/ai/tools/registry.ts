@@ -115,6 +115,8 @@ const plainText = (html: string): string => {
 };
 
 const BROWSE_LIMIT = 20;
+const MATCH_LIMIT = 5;
+const SIMILAR_LIMIT = 3;
 
 function formatProducts(products: Product[]) {
   return products.map((p) => ({
@@ -129,6 +131,11 @@ function formatProducts(products: Product[]) {
     optionNames: Array.isArray(p.optionNames) ? p.optionNames : [],
   }));
 }
+
+const firstMatches = (found: Product[]) => ({
+  products: formatProducts(found.slice(0, MATCH_LIMIT)),
+  more: found.length > MATCH_LIMIT,
+});
 
 const searchProducts: ToolHandler = async (entities) => {
   const parsedArgs = SearchProductsArgsSchema.safeParse(entities);
@@ -158,10 +165,10 @@ const searchProducts: ToolHandler = async (entities) => {
   // mean.
   const fastResults = await prisma.product.findMany({
     where: { merchantId: parsedArgs.data.merchantId, ...FOR_SALE, name: { contains: query, mode: 'insensitive' } },
-    take: 5,
+    take: MATCH_LIMIT + 1,
   });
   if (fastResults.length) {
-    return { success: true, data: { products: formatProducts(fastResults) } };
+    return { success: true, data: firstMatches(fastResults) };
   }
 
   const catalog = await buildProductCatalog(parsedArgs.data.merchantId);
@@ -175,18 +182,20 @@ const searchProducts: ToolHandler = async (entities) => {
     };
   }
 
-  const { ids } = await matchProductsWithLLM(catalog, query);
+  const { ids, similarIds } = await matchProductsWithLLM(catalog, query, parsedArgs.data.photo);
   if (ids.length) {
     const products = await fetchProductsByIds(parsedArgs.data.merchantId, ids);
     if (products.length) {
-      return { success: true, data: { products: formatProducts(products.slice(0, 5)) } };
+      return { success: true, data: firstMatches(products) };
     }
   }
 
+  const close = await fetchProductsByIds(parsedArgs.data.merchantId, similarIds);
+  const similar = close.filter((p) => p.stockStatus === 'in_stock').slice(0, SIMILAR_LIMIT);
   return {
     success: false,
     outcome: 'NOT_FOUND',
-    data: { query },
+    data: { query, similar: formatProducts(similar) },
     errorCode: 'NOT_FOUND',
     error: `No product matching "${query}" exists in the store's catalog.`,
   };

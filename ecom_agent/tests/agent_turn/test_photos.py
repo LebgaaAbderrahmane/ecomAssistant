@@ -53,7 +53,9 @@ def test_a_product_photo_alone_is_a_search_even_when_llm1_orders_it(make_deps, s
     out = run_turn(customer_says(PHOTO), make_deps(understands(cart_ops=[op(product="Nike", quantity=1)]), llm2))
 
     assert out.reply == "Nike Air Max b 12000 DA."
-    assert shop.calls == [{"name": "searchProducts", "args": {"product": "Nike"}}]
+    # The photo text only helps back to find close products.
+    photo = "a black Nike shoe, size label 42, Rue Didouche Mourad, Alger"
+    assert shop.calls == [{"name": "searchProducts", "args": {"product": "Nike", "photo": photo}}]
     assert store.load("c1").draft is None
 
 

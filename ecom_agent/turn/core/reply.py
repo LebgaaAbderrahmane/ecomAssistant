@@ -49,8 +49,23 @@ class ProductDetails(BaseModel):
 class NoMatch(BaseModel):
     kind: Literal["no_match"] = "no_match"
     query: str
+    # Close products in stock, to offer instead.
+    similar: list[Product] = []
+    # Product id -> lowest in-stock price, like in ProductList.
+    price_from: dict[str, Decimal] = {}
     # False when another question follows in the same Turn.
     ask_other: bool = True
+
+
+def is_one_search(reply: "Reply") -> bool:
+    """It shows what one search found, not all the shop has."""
+    match reply:
+        case ProductList(query=query, more=more):
+            return bool(query) or more
+        case NoMatch(similar=similar):
+            return bool(similar)
+        case _:
+            return isinstance(reply, ProductDetails)
 
 
 class AskProduct(BaseModel):

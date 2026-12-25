@@ -662,3 +662,83 @@ def test_ask_cancel_order_rejects_keep_wording_or_missing_question(text):
 ])
 def test_ask_cancel_order_accepts_natural_cancel_questions(text):
     assert check_reply(text, [AskCancelOrder()]) is None
+
+
+def test_one_match_is_never_sent_as_all_the_shop_has():
+    one = [ProductList(query="Nike", products=[NIKE])]
+    cut = [ProductList(query="Nike", products=[NIKE], more=True)]
+
+    assert '"more"' not in phrase_prompt(one, "french", ShopSettings())
+    assert '"more":true' in phrase_prompt(cut, "french", ShopSettings())
+    assert "Never say a product is the only one" in PHRASE
+    assert 'Never say the shop has other products or models either, unless "more" is true' in PHRASE
+
+
+def test_close_products_need_their_exact_prices():
+    reply = [NoMatch(query="Reebok", similar=[NIKE], ask_other=True)]
+
+    assert check_reply("Nous n'avons pas Reebok, mais Nike Air Max à 12 000 DA. Ça vous plaît ?", reply) is None
+    assert "include the exact price" in check_reply("Nous n'avons pas Reebok, mais nous avons Nike Air Max. Ça vous plaît ?", reply)
+    assert "wrong price" in check_reply("Pas de Reebok. Nike Air Max à 12 000 DA au lieu de 15 000 DA ?", reply)
+
+
+@pytest.mark.parametrize("ask_other", [True, False])
+@pytest.mark.parametrize("language", ["derdja_latin", "derdja_arabic", "french", "arabic"])
+def test_the_close_products_template_passes_its_own_check(language, ask_other):
+    reply = [NoMatch(query="Reebok", similar=[NIKE], ask_other=ask_other)]
+    text = template_text(reply, language)
+
+    assert "- Nike Air Max: 12000" in text
+    assert check_reply(text, reply, language=language) is None
+
+
+# The false ones are real answers of the model in the evals (#239).
+@pytest.mark.parametrize("text", [
+    "On a la Nike Air Max à 12000 DZD, c'est le seul modèle disponible chez nous.",
+    "Nous avons uniquement ce modèle à 12000 DZD pour le moment, c'est tout ce qu'il nous reste en stock.",
+    "3andna Nike Air Max b 12000 DZD, rah mawjooda f stock w ma3andnach modèles akhorin.",
+    "Nike Air Max à 12000 DA. Nous n'avons pas d'autres modèles.",
+    "3andna ghir hadi, Nike Air Max b 12000 DA.",
+    "On n'a que la Nike Air Max à 12000 DA.",
+    "Il n'y a que ce modèle, à 12000 DA.",
+    "Nous n'avons qu'une paire, la Nike Air Max à 12000 DA.",
+    "On n'a qu'un seul modèle, à 12000 DA.",
+    "Nike Air Max à 12000 DA, c'est notre seule paire.",
+    "3andna Nike Air Max b 12000 DA, makach haja okhra.",
+    "عندنا Nike Air Max ب 12000 دج، هذا هو المنتج الوحيد.",
+    "عندنا Nike Air Max ب 12000 دج، ماعندناش موديلات وخرين.",
+])
+@pytest.mark.parametrize("reply", [
+    ProductList(query="Nike", products=[NIKE]),
+    ProductDetails(product=NIKE, description="", has_photo=False),
+    NoMatch(query="Reebok", similar=[NIKE]),
+    ProductList(query="", products=[NIKE], more=True),
+])
+def test_a_found_product_is_never_said_to_be_the_only_one(text, reply):
+    assert "the only one" in check_reply(text, [reply])
+
+
+@pytest.mark.parametrize("text", [
+    "Oui, nous avons la Nike Air Max à 12000 DA. La seule taille en stock est le 42.",
+    "Nike Air Max à 12000 DA. Nous n'avons que la taille 42.",
+    "Nike Air Max à 12000 DA. Il n'y a qu'une seule taille, le 42.",
+    "Nike Air Max à 12000 DA. Le seul coloris disponible est le noir.",
+    "3andna Nike Air Max b 12000 DA lwahda.",
+    "3andna Nike Air Max b 12000 DA lwahid, bessah ma3andnach akhdar.",
+    "Nike Air Max à 12000 DA. Vous cherchez un autre modèle ?",
+    "عندنا Nike Air Max ب 12000 دج. تحب حاجة أخرى؟",
+])
+def test_other_words_about_a_found_product_are_right(text):
+    assert check_reply(text, [ProductList(query="Nike", products=[NIKE])]) is None
+
+
+def test_the_full_catalog_can_be_said_to_be_all_we_have():
+    assert check_reply("Nike Air Max à 12000 DA, c'est tout ce que nous avons.", [ProductList(query="", products=[NIKE])]) is None
+
+
+def test_the_goal_speaks_of_more_products_only_when_there_are_more():
+    one = phrase_prompt([ProductList(query="Nike", products=[NIKE])], "french", ShopSettings())
+    cut = phrase_prompt([ProductList(query="Nike", products=[NIKE], more=True)], "french", ShopSettings())
+
+    assert "Say the shop has more" not in one and "name another product" in one
+    assert "Say the shop has more" in cut and "name another product" not in cut

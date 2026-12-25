@@ -133,7 +133,7 @@ missing order, out of stock) come back as OK + `outcome`; **transport** failures
 On `success=false` with a gRPC OK status, `data_json` may still carry useful
 context:
 
-- `searchProducts` NOT_FOUND → `{"query": "..."}` alongside the `error`.
+- `searchProducts` NOT_FOUND → `{"query": "...", "similar": [Product]}` alongside the `error`. `similar` has at most 3 close products in stock; it is empty when nothing is close, and absent when the shop has no products.
 - `createOrder` / `modifyOrder` option refusal (`INVALID_ARGUMENT` or `OUT_OF_STOCK`) → `{"productId": "...", "variantId": "...", "optionError": "missing_option" | "unknown_option" | "out_of_stock"}` alongside the `error`, so the agent knows which line it is and can ask again instead of failing the Turn. `variantId` is absent when the line sent none.
 - `createOrder` / `modifyOrder` `NOT_FOUND` → `{"productId": "..."}`, the line whose product is gone.
 - `createOrder` / `modifyOrder` changed price (`INVALID_ARGUMENT`): a line's `unitPrice` differs from today's → `{"optionError": "price_changed", "productId", "variantId", "unitPrice", "priceChanges": [{"productId", "variantId", "unitPrice"}]}`. `priceChanges` lists every such line; `variantId` is null for a product with no options.
@@ -143,7 +143,7 @@ context:
 
 | Tool | `success=true` `data_json` shape |
 | --- | --- |
-| `searchProducts` | `{"products": [Product], "more"}` — `Product = {id, name, price, currency, stockStatus, description, imageUrl, options, optionNames}`, where each option is `{variantId, values, label, price, inStock}` (empty for "Default Title"). `more` comes only with an empty query: the shop has more than the 20 products sent |
+| `searchProducts` | `{"products": [Product], "more"}` — `Product = {id, name, price, currency, stockStatus, description, imageUrl, options, optionNames}`, where each option is `{variantId, values, label, price, inStock}` (empty for "Default Title"). `more` is true when the list is cut: at 20 products for an empty query, at 5 matches for a search |
 | `selectProduct` | `{"productId", "productName", "price", "currency", "stockStatus", "description"}` |
 | `getProductDetails` | `{"productId", "productName", "description", "price", "currency", "stockStatus", "category"}` |
 | `suggestProducts` | `{"products": [Product], "recommended": true, "basedOn": "preferences" \| "popular"}` |
