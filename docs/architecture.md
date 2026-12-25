@@ -195,11 +195,12 @@ Metric definitions are in `docs/metrics/README.md`.
 |---|---|---|---|---|
 | `message` | WhatsApp webhook, fake messages; website orders, `bulk-hold` resume and escalation resolve (agent events) | `relay.worker.ts` (concurrency 5) | Calls the agent for one message (see section 8.1), or tells it about `order_created` / `handback` (8.2, 8.4). When the last try of a customer message fails, the chat goes to a human | 5, backoff 20 s exponential (the AI limits count per minute) |
 | `order-confirmation` | `orders.service.ts::ingestOrder` | `order.worker.ts` (concurrency 5) | Sends the confirmation text for an order. It skips an order that is not `PENDING` | 3, backoff 2 s exponential |
-| `follow-up` | `followUps.plan.ts::planFollowUpsFor`, after every agent reply and after the COD confirmation text | `followUp.worker.ts` (concurrency 5) | A delayed job per wait time. Sends one Follow-up (see section 8.6) | 3, backoff 5 s exponential |
+| `follow-up` | `followUps.plan.ts::planFollowUpsFor`, after every delivered agent reply or COD confirmation text | `followUp.worker.ts` (concurrency 5) | A delayed job per wait time. Sends one Follow-up (see section 8.6) | 3, backoff 5 s exponential |
 | `email` | auth service | `email.worker.ts` | Sends localized verification/reset emails through the configured mail transport (SMTP, SendGrid or dev log). Job payloads carry a short-lived Redis `codeRef`, never the plaintext code | with backoff |
 
 Queue names and options are in `back/src/queues/`.
 `follow-up` is the only queue with delayed jobs.
+`sessionCheck.worker.ts` has no queue: it is a one-minute timer inside `back` (see 5.2).
 
 Email delivery lives in `back/src/modules/mail/`. `resolveMailTransport` selects SMTP, SendGrid or the development log transport; SMTP uses Nodemailer with Gmail defaults (`smtp.gmail.com:465`, implicit TLS) and the `EMAIL_*` variables also used by `usthb-mosque-platform`. Templates are FR/EN/AR with escaped HTML and RTL Arabic; the auth service stores the OTP transiently in Redis (`mail-code:<ref>`, 15 min) and passes only `codeRef` to BullMQ.
 
@@ -241,12 +242,12 @@ erDiagram
 | `AgentConfig` | Per-merchant settings: language, tone, follow-up wait times (`followUpDelays`) and on/off switch (`followUpsEnabled`), templates, `isActive`. |
 | `Product` | Synced catalog item. Price (lowest in-stock option price, or lowest overall when all are sold out), currency, stock status, category, `variants` (Shopify JSON), `optionNames` (Shopify option names like `["Size", "Color"]`, default `[]`), an `agentEnabled` flag (the merchant's choice) and an `available` flag (false for a draft, archived, unpublished or deleted product). The agent shows and sells a product only when both are true (`FOR_SALE`). |
 | `Customer` | A buyer. Unique on `(merchantId, phone)`. `phone` is null when a website order came with no number. Has `waJid`, `language`, `blocked`, wilaya, commune. |
-| `Order` | A COD order. Totals, the store's currency on that day, delivery cost, wilaya, commune, street address, status, tracking number, `noAnswerAt` (the "No answer" mark, see section 8.6), `notifyPending` (the website order message did not go out yet, see 8.2). Its products live in `OrderItem`. |
+| `Order` | A COD order. Totals, the store's currency on that day, delivery cost, wilaya, commune, street address, status, tracking number, `noAnswerAt` (the "No answer" mark, see section 8.6), `notifyPending` (the website order message did not go out yet, see 8.2), `notifyFailures` (its failed sends). Its products live in `OrderItem`. |
 | `OrderItem` | One order line (`orderId` cascade, `productId`, `productName`, `variantId`, `optionLabel`, `quantity`, `unitPrice`, `position`). Snapshot of name, option and unit price on the day of the order. On container start, `back/prisma/order-items.sql` runs idempotently before `prisma db push` to migrate legacy single-product `Order` rows without data loss. |
 | `Conversation` | One per `(merchantId, customerId)`. Holds `state`, `currentOrderId`, `currentProductId`, `takenOverByHuman`, `escalatedAt`, `escalationReason`, `lastReadMessageAt`, `memory`. |
-| `Message` | One WhatsApp message. Direction `IN` or `OUT`, sender `CUSTOMER`, `AI` or `MERCHANT`, text, media fields, `whatsappMessageId`, `deliveryStatus` (`queued`, `sent`, `failed`) and `deliveryError`. A reply of the agent that did not go out is `failed` too. |
+| `Message` | One WhatsApp message. Direction `IN` or `OUT`, sender `CUSTOMER`, `AI` or `MERCHANT`, text, media fields, `whatsappMessageId`, `queueFailedAt` (it has no job yet, see 5.3), `deliveryStatus` (`queued`, `sent`, `failed`) and `deliveryError`. A reply of the agent that did not go out is `failed` too. |
 | `WilayaDeliveryCost` | Delivery price per wilaya per merchant. |
-| `WhatsAppSession` | One OpenWA session per merchant: session id, status, phone number. |
+| `WhatsAppSession` | One OpenWA session per merchant: session id, status, phone number, `autoReconnect` (see 5.2). |
 | `DeliveryProviderConfig` | The merchant's carrier and credentials. One per merchant. |
 | `Notification` | Dashboard notifications (escalations, disconnects). |
 | `QuickReply` | Per-merchant saved canned replies shown in the Inbox composer. |
@@ -388,7 +389,11 @@ Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOST
 - `GET /whatsapp/session/qr` returns the current OpenWA QR without recreating the session, `202 {pending:true}` while no QR is ready (including an authenticating scan), or `409` when the session is unavailable. It lets the onboarding page refresh the QR and resume a pending session after a page reload.
 - Onboarding shows the QR with a 20 s countdown, refreshes it before expiry, recreates the session when a code stays stale, and polls status with backoff, a 120 s timeout and cleanup on success/timeout/unmount. The pairing-code tab uses the same polling lifecycle.
 - All merchants use one OpenWA admin key (`OPENWA_API_KEY`).
-- Sessions do not restart by themselves after `openwa` restarts (`AUTO_START_SESSIONS` is off). Do not just turn it on: it also starts the sessions that a merchant disconnected on purpose.
+- **Reconnect.** After a restart, `openwa` keeps every session off and sends no event. `workers/sessionCheck.worker.ts` runs `sessionCheck.ts::checkSessions` when `back` starts and then every minute. It asks OpenWA for the real status, saves it, and starts the sessions that are `disconnected` or `failed`.
+- `WhatsAppSession.autoReconnect` says which sessions to start. It turns on when WhatsApp connects. It turns off when the merchant disconnects, when OpenWA asks for a new QR code (a device removed on the phone) and when OpenWA does not know the session. So these are never started again by the check.
+- **Alerts.** The merchant gets one "WhatsApp disconnected" notification when a linked session fails, needs a new QR code, or is still off at the next check. It gets none while the QR code waits for its first scan, or for a restart that the first check repairs. The dashboard opens its "disconnected" window on this notification, not on a status change.
+- An error from OpenWA does not change the saved status. Only a clear answer does (a 404 means the session is gone). `GET /whatsapp/session/qr` answers `202` in that case.
+- Keep `AUTO_START_SESSIONS` off: it also starts the sessions that a merchant disconnected on purpose.
 
 ### 5.3 Inbound
 
@@ -403,7 +408,7 @@ Compose sets `QUEUE_ENABLED=false`, `ALLOW_DEV_API_KEY=true`, `SSRF_ALLOWED_HOST
 5. Save media to disk. Map the WhatsApp type to `text`, `voice` or `image`.
 6. Create the `Message` row (`IN`, `CUSTOMER`) with the WhatsApp id in `whatsappMessageId`, and update `lastMessageAt`. A redelivered webhook (id already stored) is skipped.
 7. For voice, the text becomes the transcript. For images, it becomes the customer's own text, then `[Photo: <description>]` on a new line. When the file is missing or cannot be read, `Message.text` is empty, also when the customer wrote something with the photo, and `content` keeps their words or a placeholder for the Inbox. Skipped when the customer is blocked or the agent is off.
-8. Enqueue a `message` job.
+8. Enqueue a `message` job. Its job id is the message id. If Redis fails or does not answer in 5 s, `Message.queueFailedAt` is set and the webhook answers 500. OpenWA sends it again (3 tries, about 15 s in total), and step 6 then queues the saved message instead of skipping it. After the last try the message stays in the Inbox with no answer from the agent.
 
 Not handled: groups and messages from the merchant's own number are not filtered out. Video, documents, locations and reactions become a placeholder or empty text.
 
@@ -465,7 +470,7 @@ How `run_turn()` is called:
 `back` sends the same message again when the call fails (BullMQ, up to 5 tries). The Turn must be safe to repeat.
 
 - **One Turn at a time per Conversation.** The guard takes a Postgres advisory lock on the `conversation_id` (`pg_advisory_lock(hashtextextended(...))`). It uses its own connection. Postgres frees the lock when the connection closes, so a crash cannot leave it stuck. Without `DATABASE_URL` (tests, evals) it uses a lock in the process instead.
-- **Wait limit.** A Turn waits up to `TURN_LOCK_TIMEOUT_SECONDS` (60). Then `ProcessMessage` answers the gRPC status `UNAVAILABLE`, and `back` retries later.
+- **Wait limit.** A Turn waits up to `TURN_LOCK_TIMEOUT_SECONDS` (10). Then `ProcessMessage` answers the gRPC status `UNAVAILABLE`, and `back` retries later.
 - **One result per message.** After the lock is taken, the guard looks for a saved result for `message_id`. If there is one, it returns it and the Turn does not run. If not, it runs the Turn and saves the result (escalate, text, reason). `PostgresTurnResults` keeps it in `agent.turn_results` (primary key `conversation_id, message_id`); tests and evals use `InMemoryTurnResults`. Nothing deletes the rows yet. Each row is small. A call with an empty `message_id` (an event from `back`) takes the lock but saves and reuses nothing.
 - **Old tables.** `PostgresTurnResults` also drops the tables of the old LangGraph store (`agent.store`, `agent.store_migrations`) at start, with `DROP TABLE IF EXISTS`.
 - **One order per Draft.** A Turn can still die after `createOrder` and before the result is saved. So `createOrder` sends the Draft id as `idempotency_key`. `back` builds the order's `platformOrderId` from it, and the unique index `(merchantId, platformOrderId)` makes a repeated call return the first order. See [grpc-contract.md](grpc-contract.md).
@@ -567,7 +572,7 @@ Two services, defined in `contracts/proto/`.
 - **Regenerate.** After a `.proto` change run `ecom_agent/scripts/gen_stubs.sh`. Commit the `.proto` and `grpc_gen/` together.
 - **Payloads.** `ProcessMessageRequest` has four ids, a `trigger` and the merchant's `settings`. The agent reads the message text from Postgres itself. `ExecuteTool` sends and returns JSON strings, plus an `idempotency_key` that only `createOrder` uses (the agent sends the Draft id). `GetConversationContext` returns typed fields: the customer, the current order, the current product and the last messages. The agent calls it for the recent chat before LLM 1 (see 6.5), and when it needs `back`'s current order (`BackTools.current_order()`, 1 message: a handback, an order status question, a change to an order it does not know yet).
 - **Decisions.** `DECISION_REPLY` and `DECISION_ESCALATE` are used. `DECISION_UNAVAILABLE` exists, and `back` treats it like escalate, but the agent never sends it.
-- **Deadlines.** `ExecuteTool` 15 s (or the time left in the Turn) and `GetConversationContext` 5 s from the agent. From `back` (`back/src/grpc/agentDeadline.ts`): a customer message 90 s (the 60 s turn lock wait plus the run; it could go down to about 12 s, the 8 s Turn plus a margin), an agent event 10 s. On a deadline the job fails and BullMQ retries it.
+- **Deadlines.** `ExecuteTool` 15 s (or the time left in the Turn) and `GetConversationContext` 5 s from the agent. From `back` (`back/src/grpc/agentDeadline.ts`): a customer message 20 s (the 10 s turn lock wait, the 8 s Turn and a 2 s margin), an agent event 10 s. The lock wait comes from `TURN_LOCK_TIMEOUT_SECONDS`, the same variable the agent reads. On a deadline the job fails and BullMQ retries it.
 - **Tool list.** `contracts/src/generated/tools.json` is generated from the backend registry by `back/scripts/export-contract.ts`. `back` has a test that fails if it drifts. The Python tool definitions are a hand copy and no test covers them.
 
 Full rules: [grpc-contract.md](grpc-contract.md), [contracts/README.md](../contracts/README.md).
@@ -643,7 +648,7 @@ sequenceDiagram
 
 With no merchant template, the order message is a French default that ends with a yes/no COD question (`modules/whatsapp/orderMessage.ts`; `front` keeps the same default in `Settings.tsx`).
 
-For a new order that is `PENDING` (it needs COD confirmation), `back` also queues an agent event. The relay worker calls `ProcessMessage` with `trigger = order_created` and sends nothing from the answer. A paid Shopify order (`CONFIRMED`) gets a message with no question, and the agent gets the `order_confirmed` trigger instead, so it reads the order from `back`. Neither path sends it while WhatsApp is not connected: the Shopify path sets `Order.notifyPending`, and `sendMissedOrderNotifications` sends the waiting ones when OpenWA reports the session as connected. The Shopify path also sends none for an order with no phone.
+For a new order that is `PENDING` (it needs COD confirmation), `back` also queues an agent event. The relay worker calls `ProcessMessage` with `trigger = order_created` and sends nothing from the answer. A paid Shopify order (`CONFIRMED`) gets a message with no question, and the agent gets the `order_confirmed` trigger instead, so it reads the order from `back`. Neither path sends it while WhatsApp is not connected: the Shopify path sets `Order.notifyPending`, and `sendMissedOrderNotifications` sends the waiting ones when OpenWA reports the session as connected. A message that was sent but could not be saved is not sent again. After 3 failed sends while WhatsApp is connected (`Order.notifyFailures`), the order stops waiting and the merchant gets a notification. The Shopify path also sends none for an order with no phone.
 
 For simulated orders (`POST /orders/simulate-order`), `ingestOrder` does the same work, then sets the conversation state to `WAITING_CONFIRMATION` and queues an `order-confirmation` job. That job sends a fixed three-message text in Derdja, French or Arabic (`orderConfirmation.templates.ts`). The last line is a yes/no COD question in every language.
 The two paths use different texts. Only the simulated path sets the state.
@@ -693,8 +698,9 @@ Three of the four drivers do not verify the webhook signature.
 
 `modules/followUps/followUps.ts` holds the rules. `followUps.plan.ts` and `followUps.service.ts` give it Prisma, the queue and the agent.
 
-1. After the agent reply is delivered, and after the COD confirmation text, `back` plans. It does not know if a question waits. The agent knows (section 6).
+1. After the agent reply or the COD confirmation text is delivered, `back` plans. If the send failed, it plans nothing. It does not know if a question waits. The agent knows (section 6).
 2. The plan saves the question time in `Conversation.followUpPlannedAt` and sets `followUpsSent` to 0. It adds one delayed `follow-up` job per wait time, each counted from the question time. The wait times are `AgentConfig.followUpDelays` in hours (default 2, 24, 48). They are read at plan time, so a change applies to new questions only. Rules (shared schema `followUpSettingsSchema`, checked by the front and by `PUT /agent-config`): 1 to 5 wait times, each a whole number from 1 to 168. If `AgentConfig.followUpsEnabled` is false (default true), nothing is planned. The job id has the question time, so a new question makes new jobs and the old ones are stale.
+   **Night.** Nothing goes out from 21:00 to 09:00, Algeria time (`followUps.ts::afterNight`). A Follow-up due at night runs between 09:00 and 09:30. When several are due in the same night, only the last one is planned. The worker checks the hour again, so a late job waits for the morning too.
 3. When a job is due, it does nothing if the plan was replaced, the chat is taken over or escalated, the customer is blocked, the agent is off, Follow-ups are off (this stops the jobs already planned), or the customer wrote after the question. Removing jobs is not needed.
 4. Otherwise it calls the agent with `trigger = follow_up`. An empty answer, or any decision but a reply, sends nothing. An agent or gRPC error fails the job (it retries) and the customer gets no message.
 5. A reply goes out through `deliverAssistantReply`. It returns true only when WhatsApp took the messages. Then `followUpsSent` is set to `step + 1` (only if the plan is still current). A job whose step is already counted does nothing, so a retry cannot send the same Follow-up twice. If delivery returns false, nothing is counted and the job does not retry. A Follow-up reply does not plan again, because it does not pass through the agent bridge.
@@ -784,7 +790,7 @@ Variables by owner:
 | gRPC addresses | `AGENT_GRPC_ADDR` (back to agent), `TOOLS_GRPC_ADDR` (back bind), `BACK_TOOLS_GRPC_ADDR` (agent to back), `TOOLS_GRPC_ENABLED` | back and agent |
 | WhatsApp | `OPENWA_URL`, `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET`, `INTERNAL_URL` | back |
 | LLM (agent) | `GROQ_API_KEY`, `GOOGLE_API_KEY`, `TURN_GEMINI_MODEL` | agent |
-| Turn lock (agent) | `TURN_LOCK_TIMEOUT_SECONDS` | agent |
+| Turn lock | `TURN_LOCK_TIMEOUT_SECONDS` (default 10) | agent (how long a Turn waits) and back (its deadline). `back` does not start if it is not under 300, the time the message retries last |
 | LLM (back) | `GEMINI_API_KEY_1..6` | back media and catalog tools |
 | Shopify | `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `SHOPIFY_SCOPES` | back |
 | Billing | `CHARGILY_*` | back |
@@ -823,8 +829,8 @@ Weak (details in the report):
 ### 12.3 Reliability
 
 - Queue jobs retry with backoff. The agent side is safe to repeat: one Turn at a time per Conversation, one saved result per message, and one order per message (see 6.2.1). `back` still has no queue-level order per conversation.
-- `back` gives the customer message call a 90 s deadline: it can wait 60 s for the turn lock and then run. The Turn itself has 8 s, so it could go down to about 12 s. A longer call fails and BullMQ retries; the retry waits for the turn lock and gets the saved result. The agent does not stop a Turn when `back` cuts the call.
-- A Turn that waits for the conversation lock holds one of the 5 worker slots of `back` for up to 60 s. A customer who sends many quick messages can slow other merchants. If all 5 tries answer busy, `relay.worker` only logs it and the message is lost. The real fix is an order per conversation in `back`'s queue.
+- `back` gives the customer message call a 20 s deadline: 10 s for the turn lock, 8 s for the Turn and a margin. A longer call fails and BullMQ retries; the retry waits for the turn lock and gets the saved result. The agent does not stop a Turn when `back` cuts the call.
+- A Turn that waits for the conversation lock holds one of the 5 worker slots of `back` for up to 10 s. A customer who sends many quick messages can slow other merchants. If all 5 tries answer busy, the chat goes to a human. The real fix is an order per conversation in `back`'s queue.
 - No graceful shutdown on the agent, and `Health` only says the process is alive.
 - The Sessions and the per-message results are saved in Postgres. Nothing deletes old `agent.turn_results` rows yet.
 - The webhook does slow work (transcription) before it answers OpenWA.
@@ -872,7 +878,7 @@ Grouped by what they block.
 |---|---|---|
 | Unsafe to expose to a network | no-login routes, webhook bypass, open ports, hardcoded key | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | Confirmed orders are not shipped | `confirmOrder` only changes status | [roadmap.md](roadmap.md) |
-| The agent does not stop when `back` cuts the call | the customer message call has a 90 s deadline, but the agent never checks `context.is_active()` and has no graceful shutdown (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
+| The agent does not stop when `back` cuts the call | the customer message call has a 20 s deadline, but the agent never checks `context.is_active()` and has no graceful shutdown (the agent side of retries is safe, see 6.2.1) | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | Not deployable | dev-mode images, `db push`, CI has no lint, Docker build or migration check | [PROJECT_REPORT.md](PROJECT_REPORT.md) |
 | The agent cannot match a product photo to the catalog | back only writes a text caption | [roadmap.md](roadmap.md) |
 | WooCommerce, official WhatsApp API, stored payment methods | plan limits and cancel/reactivate are enforced; payments stay hosted-only through Chargily; WooCommerce and Cloud API are later items | [roadmap.md](roadmap.md) |

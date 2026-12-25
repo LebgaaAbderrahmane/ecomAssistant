@@ -14,7 +14,7 @@
 | 3 | Software | OpenWA admin API on `0.0.0.0:2785` with the public `dev-admin-key`; Postgres, Redis (no password) and Prisma Studio also published (`docker-compose.yml`). | Full WhatsApp session and database exposure on any shared network or VPS. |
 | 4 | Software | Hardcoded `ENCRYPTION_KEY` and plaintext delivery API keys (`back/src/lib/crypto.ts:5`, `delivery.service.ts:19-23`). | Shopify tokens and carrier credentials are effectively plaintext. |
 | 5 | Software | `/uploads` is public and a real customer photo is committed to git. | Customer PII exposure, in prod and in history. |
-| 6 | Agent | The agent does not stop a Turn when `back` cuts the call, and it has no graceful shutdown. `back` still waits 90 s for a customer message (`back/src/grpc/agentDeadline.ts`), sized for the old graph. | A restart can cut a Turn in the middle. A slow Turn holds a worker slot for 90 s. |
+| 6 | Agent | The agent does not stop a Turn when `back` cuts the call, and it has no graceful shutdown. | A restart can cut a Turn in the middle. |
 | 7 | Both | No conversation inbox, no in-app takeover, no follow-ups. | The MVP promise in the PRD (§4.4, §4.8, §7) is not met. |
 
 ---
@@ -38,7 +38,7 @@ How the agent works: [architecture.md](architecture.md) section 6 and [ADR 0007]
 
 - No graceful shutdown: `server.py` calls `wait_for_termination()` with no SIGTERM handler. Docker kills a running Turn after 10 s.
 - The agent never checks `context.is_active()`, so a Turn keeps running after `back` cut the call. The retry then waits for the lock and gets the saved result, so no double order, but the work is wasted.
-- `back` waits 90 s for a customer message. The Turn has 8 s, so this could go down to about 12 s.
+- `back` waits 20 s for a customer message: 10 s for the turn lock, 8 s for the Turn and a margin.
 - No connection pool. A Turn opens at least 4 Postgres connections (lock, message read, session load and save).
 - Nothing deletes old `agent.turn_results` rows.
 - `Health` always says `SERVING`, even with no LLM key working or `back` down.
@@ -125,7 +125,7 @@ Scope: `back/`, `front/`, `shared/`, `contracts/`, `OpenWA/` (as deployed here),
 - **Webhook registration** happens once per session at creation (`whatsapp.controller.ts:463-469`, `:698-704`) and is never re-checked. If the `openwa_data` volume is wiped, webhooks vanish silently.
 - **One shared OpenWA ADMIN key** for all merchants (`config/index.ts:20`). No per-merchant scoped key.
 - **QR pairing** (`front/src/pages/onboarding/WhatsAppSetup.tsx`): `POST /whatsapp/session` blocks up to 30 s (`controller:440-457`); the front shows one QR and never refreshes it (`:30-33`), but Baileys rotates the QR about every 20 s. Polling (`:35-46`) never times out and has no `disconnected` branch. A pairing-code endpoint exists (`:666`) with no UI.
-- **Sessions do not auto-start.** OpenWA `AUTO_START_SESSIONS` defaults to false and compose does not set it. After `docker compose restart openwa` every merchant stays disconnected until they click reconnect (`Settings.tsx:945`). Do not just turn it on: it also starts the sessions that a merchant disconnected on purpose.
+- **Sessions after an `openwa` restart.** Fixed: `back` checks the linked sessions every minute and starts the ones that are off (architecture 5.2). Keep `AUTO_START_SESSIONS` off: it also starts the sessions that a merchant disconnected on purpose.
 - **Outbound has no retry.** A reply that OpenWA refuses is marked `failed` in the inbox, but nobody sends it again. Only the first message of a website order waits for WhatsApp to come back. Typing delays stack (back `whatsapp.service.ts:144-186` plus OpenWA `SIMULATE_TYPING`).
 - **Lost messages when back is down.** `QUEUE_ENABLED=false` in compose, so OpenWA delivers directly with 3 retries over about 30 s, then drops.
 - **Media files** go to `/app/uploads/media/<conversationId>-<Date.now()>.<ext>` with no cleanup, no size cap in back, no MIME whitelist (unknown → `.bin`).

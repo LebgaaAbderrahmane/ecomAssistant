@@ -5,6 +5,30 @@ import { agentSettings, type ShopSettings } from '../ai/agentBridgeCore';
 
 export const DEFAULT_DELAY_HOURS = [2, 24, 48];
 
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+// Algeria is UTC+1 all year.
+const ALGERIA_OFFSET_MS = HOUR_MS;
+const NIGHT_STARTS = 21 * HOUR_MS;
+const NIGHT_ENDS = 9 * HOUR_MS;
+// Not all at 09:00: WhatsApp can block a number that sends many messages at once.
+const MORNING_SPREAD_MS = HOUR_MS / 2;
+
+/** The same time in the day. At night, the next 09:00 in Algeria. */
+export const afterNight = (at: Date): Date => {
+  const local = at.getTime() + ALGERIA_OFFSET_MS;
+  const timeOfDay = local % DAY_MS;
+  if (timeOfDay >= NIGHT_ENDS && timeOfDay < NIGHT_STARTS) return at;
+  const midnight = local - timeOfDay + (timeOfDay >= NIGHT_STARTS ? DAY_MS : 0);
+  return new Date(midnight + NIGHT_ENDS - ALGERIA_OFFSET_MS);
+};
+
+/** How long a Follow-up due at this time must still wait. 0 in the day. */
+export const nightWaitMs = (at: Date): number => {
+  const wait = afterNight(at).getTime() - at.getTime();
+  return wait === 0 ? 0 : wait + Math.random() * MORNING_SPREAD_MS;
+};
+
 export interface FollowUpJob {
   conversationId: string;
   // The question time in ms. It names the plan, so a job of an older plan can tell it was replaced.
@@ -22,7 +46,7 @@ export interface PlanDeps {
   schedule: (job: FollowUpJob, delayMs: number) => Promise<void>;
 }
 
-/** Call after every agent reply. A new plan replaces the old one. The agent says nothing when no question waits. */
+/** Call after every agent reply that was delivered. A new plan replaces the old one. The agent says nothing when no question waits. */
 export const planFollowUps = async (
   conversation: { id: string; merchantId: string },
   deps: PlanDeps,
@@ -31,10 +55,14 @@ export const planFollowUps = async (
   if (!enabled) return;
   const plannedAt = deps.now();
   await deps.savePlan(conversation.id, plannedAt);
-  for (const [step, h] of hours.entries()) {
+  const due = hours.map((h) => new Date(plannedAt.getTime() + h * HOUR_MS));
+  for (const [step, at] of due.entries()) {
+    // Several due in one night would all go out in the same morning, so only the last one stays.
+    const next = due[step + 1];
+    if (next && nightWaitMs(at) > 0 && afterNight(next).getTime() === afterNight(at).getTime()) continue;
     await deps.schedule(
       { conversationId: conversation.id, plannedAt: plannedAt.getTime(), step, steps: hours.length },
-      h * 3_600_000,
+      at.getTime() - plannedAt.getTime() + nightWaitMs(at),
     );
   }
 };

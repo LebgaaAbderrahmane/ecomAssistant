@@ -223,7 +223,8 @@ class AgentService(agent_pb2_grpc.AgentServiceServicer):
 
 
 def _lock_timeout() -> float:
-    return float(os.environ.get("TURN_LOCK_TIMEOUT_SECONDS", "60"))
+    # back computes its own deadline from the same variable and default (back/src/grpc/agentDeadline.ts).
+    return float(os.environ.get("TURN_LOCK_TIMEOUT_SECONDS", "10"))
 
 
 def _build_agent_service() -> AgentService:

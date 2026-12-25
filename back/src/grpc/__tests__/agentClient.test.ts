@@ -5,6 +5,7 @@ import type { AgentServiceClient, AgentTrigger } from '../agent.client';
 
 // Unit tests do not need a live Redis; keep the config client lazy.
 process.env.REDIS_AUTO_CONNECT = 'false';
+delete process.env.TURN_LOCK_TIMEOUT_SECONDS;
 
 // The client reads the config on import, and the config refuses to load without these.
 for (const key of [
@@ -44,8 +45,8 @@ const callOptions = async (trigger: AgentTrigger) => {
 
 describe('agentProcessMessage deadline', () => {
   const waits = [
-    // The old graph can wait 60 s for the turn lock and then run. #136 lowers this to 12 s.
-    ['TRIGGER_CUSTOMER_MESSAGE', 90_000],
+    // 10 s for the Turn before this one, 8 s for the Turn, and a margin.
+    ['TRIGGER_CUSTOMER_MESSAGE', 20_000],
     ['TRIGGER_ORDER_CREATED', 10_000],
     ['TRIGGER_HANDBACK', 10_000],
     ['TRIGGER_FOLLOW_UP', 10_000],

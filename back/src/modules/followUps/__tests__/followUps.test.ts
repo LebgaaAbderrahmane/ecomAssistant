@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { planFollowUps, runFollowUp, stopFollowUps, type FollowUpJob, type PlanDeps, type RunDeps } from '../followUps';
+import { afterNight, planFollowUps, runFollowUp, stopFollowUps, type FollowUpJob, type PlanDeps, type RunDeps } from '../followUps';
 import type { ProcessMessageRequest, ProcessMessageResponse } from '../../../grpc/agent.client';
 
 const HOUR = 3_600_000;
@@ -85,6 +85,40 @@ describe('planFollowUps', () => {
     assert.deepEqual(world.queue.map((q) => q.step), [0, 1, 2]);
     assert.equal(world.queue[0].job.plannedAt, asked.getTime());
     assert.equal(world.plannedAt?.getTime(), asked.getTime());
+  });
+});
+
+describe('no Follow-up at night (21:00 to 09:00 in Algeria, UTC+1)', () => {
+  const cases: [string, string, string][] = [
+    ['the last minute of the day', '2026-01-01T19:59:00Z', '2026-01-01T19:59:00Z'],
+    ['21:00', '2026-01-01T20:00:00Z', '2026-01-02T08:00:00Z'],
+    ['23:30, still the day before in UTC', '2026-01-01T22:30:00Z', '2026-01-02T08:00:00Z'],
+    ['00:30, the day before in UTC', '2026-01-01T23:30:00Z', '2026-01-02T08:00:00Z'],
+    ['08:59', '2026-01-02T07:59:00Z', '2026-01-02T08:00:00Z'],
+    ['09:00', '2026-01-02T08:00:00Z', '2026-01-02T08:00:00Z'],
+  ];
+  for (const [name, at, expected] of cases) {
+    it(name, () => assert.equal(afterNight(new Date(at)).toISOString(), new Date(expected).toISOString()));
+  }
+
+  /** When each planned job runs, as [step, first possible time in ms]. */
+  const plannedAt = async (askedAt: string, hours: number[]) => {
+    const { world, plan } = makeWorld(hours);
+    world.clock = new Date(askedAt);
+    await planFollowUps(conv, plan);
+    return world.queue.map((q) => ({ step: q.step, at: new Date(world.clock.getTime() + q.delayMs) }));
+  };
+
+  it('a Follow-up due at night waits for the morning, within 30 minutes of 09:00', async () => {
+    const [first, second] = await plannedAt('2026-01-01T19:00:00Z', [2, 24]);
+    const wait = first.at.getTime() - Date.parse('2026-01-02T08:00:00Z');
+    assert.ok(wait >= 0 && wait <= HOUR / 2, `${wait} ms after 09:00`);
+    assert.equal(second.at.toISOString(), '2026-01-02T19:00:00.000Z');
+  });
+
+  it('several due in the same night: only the last one is sent in the morning', async () => {
+    const jobs = await plannedAt('2026-01-01T19:30:00Z', [1, 2, 3, 24]);
+    assert.deepEqual(jobs.map((j) => j.step), [2, 3]);
   });
 });
 

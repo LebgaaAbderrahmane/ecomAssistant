@@ -5,6 +5,7 @@ import "./workers/email.worker";
 import "./workers/relay.worker";
 import "./workers/order.worker";
 import "./workers/followUp.worker";
+import "./workers/sessionCheck.worker";
 import { startToolServer } from './grpc/tool.server.js';
 
 

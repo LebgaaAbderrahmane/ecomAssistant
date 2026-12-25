@@ -55,6 +55,7 @@ const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelati
   deliveryProvider: null,
   noAnswerAt: null,
   notifyPending: false,
+  notifyFailures: 0,
   currency: 'DZD',
   createdAt: secondsAgo(300),
   updatedAt: secondsAgo(100),

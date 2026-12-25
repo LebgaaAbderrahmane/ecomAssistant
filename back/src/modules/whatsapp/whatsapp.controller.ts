@@ -20,6 +20,7 @@ import { mayMessageCustomer } from "../ai/agent.bridge";
 import { transcribeAudio } from "../ai/media/transcription.service";
 import { captionImage } from "../ai/media/imageCaption.service";
 import { ensureMediaDir, publicMediaUrl, resolveMediaPath } from "../../lib/uploads";
+import { markDisconnectedByMerchant, readRemoteStatus, saveSessionStatus } from "./session.service";
 import { extractQrBase64, isWhatsAppConnected, normalizeWhatsAppStatus } from "./whatsapp.helpers";
 
 function mimeToExt(mime: string): string {
@@ -146,8 +147,13 @@ export async function handleWebhook(
         if (waMessageId) {
           const known = await prisma.message.findUnique({
             where: { whatsappMessageId: waMessageId },
-            select: { id: true },
+            select: { id: true, queueFailedAt: true },
           });
+          if (known?.queueFailedAt) {
+            await enqueueMessageJob(known.id);
+            await prisma.message.update({ where: { id: known.id }, data: { queueFailedAt: null } });
+            return res.status(200).json({ status: "received" });
+          }
           if (known) {
             console.log(`[WhatsApp] Duplicate webhook for message id=${waMessageId}, ignoring`);
             return res.status(200).json({ status: "duplicate" });
@@ -309,65 +315,31 @@ export async function handleWebhook(
           messageId: savedMessage.id,
         });
 
-        enqueueMessageJob(savedMessage.id).catch((err) => {
-          console.error(`[WhatsApp] Failed to enqueue message ${savedMessage.id} for agent:`, err);
-        });
+        try {
+          await enqueueMessageJob(savedMessage.id);
+        } catch (err) {
+          // Not a 200: OpenWA sends the webhook again, and the mark says this message still has no job.
+          await prisma.message.update({ where: { id: savedMessage.id }, data: { queueFailedAt: new Date() } });
+          throw err;
+        }
 
         return res.status(200).json({ status: "received" });
       }
 
       case "session.status": {
-        const rawStatus = data.status as string;
-        const status = rawStatus === "ready" ? "connected" : rawStatus;
+        const status = normalizeWhatsAppStatus(data.status as string);
 
         const waSession = await prisma.whatsAppSession.findUnique({
           where: { sessionId },
         });
 
-        const previousStatus = waSession?.status;
-
-        await prisma.whatsAppSession.updateMany({
-          where: { sessionId },
-          data: { status },
-        });
-
-        if (status === "connected") {
-          try {
-            const remote = await openwaService.getSession(sessionId);
-            if (remote.phone && waSession?.phoneNumber !== remote.phone) {
-              await prisma.whatsAppSession.updateMany({
-                where: { sessionId },
-                data: { phoneNumber: remote.phone },
-              });
-            }
-          } catch {
-            // phone number is optional, ignore failures
-          }
-        }
-
         if (waSession) {
-          notificationService.emitSessionStatus({
-            merchantId: waSession.merchantId,
-            status,
-            phoneNumber: waSession.phoneNumber ?? undefined,
-          });
-
-          if (previousStatus !== "disconnected" && status === "disconnected") {
-            await notificationService.createNotification(
-              waSession.merchantId,
-              "whatsapp_disconnected",
-              "WhatsApp Déconnecté",
-              "Votre session WhatsApp a été déconnectée. Reconnectez-la pour continuer à recevoir des messages.",
-              "/dashboard/settings?tab=whatsapp",
-            );
-          } else if (previousStatus === "disconnected" && status === "connected") {
-            await notificationService.createNotification(
-              waSession.merchantId,
-              "whatsapp_reconnected",
-              "WhatsApp Reconnecté",
-              "Votre session WhatsApp est de nouveau connectée.",
-            );
+          let phone: string | null | undefined;
+          if (isWhatsAppConnected(status)) {
+            // The phone number is optional.
+            phone = (await openwaService.getSession(sessionId).catch(() => null))?.phone;
           }
+          await saveSessionStatus(waSession, { status, phone });
         }
 
         if (waSession && isWhatsAppConnected(status)) {
@@ -437,6 +409,7 @@ export async function createSession(
       where: { merchantId },
     });
     if (existing) {
+      await markDisconnectedByMerchant(existing.id);
       try {
         await openwaService.stopSession(existing.sessionId);
       } catch {}
@@ -544,41 +517,22 @@ export async function getSessionStatus(
       return res.json({ status: "disconnected", hasSession: false });
     }
 
-    let currentStatus = waSession.status;
-
+    let current = waSession;
     try {
-      const remote = await openwaService.getSession(waSession.sessionId);
-      const updates: any = {};
-      if (remote.status !== currentStatus) {
-        updates.status = remote.status;
-        currentStatus = remote.status;
-      }
-      if (remote.status === "ready" && remote.phone && remote.phone !== waSession.phoneNumber) {
-        updates.phoneNumber = remote.phone;
-      }
-      if (Object.keys(updates).length > 0) {
-        await prisma.whatsAppSession.update({
-          where: { id: waSession.id },
-          data: updates,
-        });
-        if (updates.phoneNumber) waSession.phoneNumber = updates.phoneNumber;
-        if (isWhatsAppConnected(updates.status) && !isWhatsAppConnected(waSession.status)) {
-          sendMissedOrderNotifications(merchantId).catch((err) => {
-            console.error("[WhatsApp] Failed to send the missed order messages:", err);
-          });
-        }
-      }
-    } catch {
-      currentStatus = "disconnected";
-      await prisma.whatsAppSession.update({
-        where: { id: waSession.id },
-        data: { status: "disconnected" },
+      current = await saveSessionStatus(waSession, await readRemoteStatus(waSession.sessionId));
+    } catch (err) {
+      // OpenWA gave no answer. That does not mean WhatsApp is disconnected, so the saved status stays.
+      console.warn(`[WhatsApp] No status from OpenWA for merchant ${merchantId}:`, err);
+    }
+    if (isWhatsAppConnected(current.status) && !isWhatsAppConnected(waSession.status)) {
+      sendMissedOrderNotifications(merchantId).catch((err) => {
+        console.error("[WhatsApp] Failed to send the missed order messages:", err);
       });
     }
 
     return res.json({
-      status: currentStatus === "ready" ? "connected" : currentStatus,
-      phoneNumber: waSession.phoneNumber,
+      status: normalizeWhatsAppStatus(current.status),
+      phoneNumber: current.phoneNumber,
       hasSession: true,
     });
   } catch (err) {
@@ -600,42 +554,15 @@ export async function getSessionQr(
       return res.status(404).json({ message: "No active session", status: "disconnected" });
     }
 
-    let remoteStatus = normalizeWhatsAppStatus(waSession.status);
+    let remoteStatus: string;
     try {
-      const remote = await openwaService.getSession(waSession.sessionId);
-      remoteStatus = normalizeWhatsAppStatus(remote.status);
-      if (isWhatsAppConnected(remote.status)) {
-        await prisma.whatsAppSession.update({
-          where: { id: waSession.id },
-          data: {
-            status: "connected",
-            ...(remote.phone && remote.phone !== waSession.phoneNumber
-              ? { phoneNumber: remote.phone }
-              : {}),
-          },
-        });
-        return res.json({ connected: true, status: "connected" });
-      }
-      if (remote.status !== waSession.status) {
-        await prisma.whatsAppSession.update({
-          where: { id: waSession.id },
-          data: {
-            status: remoteStatus,
-            ...(remote.phone && remote.phone !== waSession.phoneNumber
-              ? { phoneNumber: remote.phone }
-              : {}),
-          },
-        });
-      }
-    } catch {
-      await prisma.whatsAppSession
-        .update({ where: { id: waSession.id }, data: { status: "disconnected" } })
-        .catch(() => {});
-      return res.status(409).json({
-        message: "WhatsApp session is not available. Generate a new QR code.",
-        status: "disconnected",
-      });
+      const remote = await readRemoteStatus(waSession.sessionId);
+      remoteStatus = (await saveSessionStatus(waSession, remote)).status;
+    } catch (err) {
+      console.warn(`[WhatsApp] No status from OpenWA for merchant ${merchantId}:`, err);
+      return res.status(202).json({ pending: true, status: normalizeWhatsAppStatus(waSession.status) });
     }
+    if (isWhatsAppConnected(remoteStatus)) return res.json({ connected: true, status: "connected" });
 
     try {
       const qr = await openwaService.getQR(waSession.sessionId);
@@ -671,6 +598,7 @@ export async function deleteSession(
     if (!waSession) {
       return res.status(404).json({ message: "No session found" });
     }
+    await markDisconnectedByMerchant(waSession.id);
 
     try {
       const webhooks = await openwaService.listWebhooks(waSession.sessionId);
@@ -715,15 +643,11 @@ export async function disconnectSession(
     if (!waSession) {
       return res.status(404).json({ message: "No session found" });
     }
+    await markDisconnectedByMerchant(waSession.id);
 
     try {
       await openwaService.stopSession(waSession.sessionId);
     } catch {}
-
-    await prisma.whatsAppSession.update({
-      where: { id: waSession.id },
-      data: { status: "disconnected" },
-    });
 
     notificationService.emitSessionStatus({
       merchantId,
@@ -781,6 +705,7 @@ export async function requestPairingCode(
     let sessionId: string;
 
     if (existing) {
+      await markDisconnectedByMerchant(existing.id);
       try { await openwaService.stopSession(existing.sessionId); } catch {}
       try { await openwaService.logoutSession(existing.sessionId); } catch {}
       try { await openwaService.deleteSession(existing.sessionId); } catch {}
@@ -836,6 +761,31 @@ export async function requestPairingCode(
 
 // Once only: WhatsApp may have sent the message and still answered with an error.
 const SEND_AGAIN_MS = 20_000;
+const MAX_ORDER_MESSAGE_FAILURES = 3;
+
+/** The order waits for the next connection, until the limit. A send that fails because WhatsApp is off does not count. */
+async function orderMessageFailed(id: string, merchantId: string, platformOrderId: string, sessionId: string) {
+  const remote = await readRemoteStatus(sessionId).catch(() => null);
+  if (!isWhatsAppConnected(remote?.status)) {
+    await prisma.order.update({ where: { id }, data: { notifyPending: true } });
+    return;
+  }
+  const { notifyFailures } = await prisma.order.update({
+    where: { id },
+    data: { notifyFailures: { increment: 1 } },
+  });
+  if (notifyFailures < MAX_ORDER_MESSAGE_FAILURES) {
+    await prisma.order.update({ where: { id }, data: { notifyPending: true } });
+    return;
+  }
+  await notificationService.createNotification(
+    merchantId,
+    "order_message_failed",
+    "Message de commande non envoyé",
+    `Le message de la commande #${platformOrderId} n'a pas pu être envoyé après plusieurs essais. Contactez le client.`,
+    "/dashboard/orders",
+  );
+}
 
 /** The first message of a website order. When it can't go out, it waits for WhatsApp to be connected again. */
 export async function sendOrderNotification({ id }: { id: string }): Promise<void> {
@@ -892,17 +842,24 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
   });
 
   const send = () => openwaService.sendText(waSession.sessionId, phone, text);
+  let messageId: string;
   try {
-    const { messageId } = await send().catch(async (err) => {
+    ({ messageId } = await send().catch(async (err) => {
       console.warn(`[WhatsApp] Order ${platformOrderId} not sent, trying once more:`, err);
       await new Promise((resolve) => setTimeout(resolve, SEND_AGAIN_MS));
       return send();
-    });
-    await conversationService.addMessage(conversation.id, "agent", text, { whatsappMessageId: messageId });
-    console.log(`[WhatsApp] Order confirmation sent for order ${platformOrderId}`);
+    }));
   } catch (err) {
     console.error(`[WhatsApp] Failed to send order confirmation for ${platformOrderId}:`, err);
-    await prisma.order.update({ where: { id }, data: { notifyPending: true } });
+    await orderMessageFailed(id, merchantId, platformOrderId, waSession.sessionId);
+    return;
+  }
+  console.log(`[WhatsApp] Order confirmation sent for order ${platformOrderId}`);
+  try {
+    await conversationService.addMessage(conversation.id, "agent", text, { whatsappMessageId: messageId });
+  } catch (err) {
+    // Not thrown: the customer has the message, and a retry would send it again.
+    console.error(`[WhatsApp] Order ${platformOrderId}: message sent but not saved:`, err);
   }
 }
 

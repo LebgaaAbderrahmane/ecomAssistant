@@ -12,7 +12,6 @@ import {
   Skeleton,
 } from '../../../components/primitives/index.js'
 import { api } from '../../../lib/api.js'
-import { useNotifications } from '../../../lib/notifications.js'
 import { queryKeys, useWhatsAppStatus } from '../../../api/queries.js'
 import { SettingsHeader } from './components/SettingsHeader.js'
 import { SettingsSection } from './components/SettingsSection.js'
@@ -24,7 +23,6 @@ import { useWhatsAppSettingsFlow } from './useWhatsAppSettingsFlow.js'
 export function WhatsAppSettings() {
   const { t } = useTranslation('settings')
   const { t: tc } = useTranslation('common')
-  const { suppressDisconnectModal } = useNotifications()
   const queryClient = useQueryClient()
   const { data, isLoading, isError, refetch } = useWhatsAppStatus()
   const [disconnectOpen, setDisconnectOpen] = useState(false)
@@ -48,7 +46,6 @@ export function WhatsAppSettings() {
 
   const handleDisconnect = async () => {
     setDisconnecting(true)
-    suppressDisconnectModal()
     try {
       await api.post('/whatsapp/session/disconnect', {})
       setDisconnectOpen(false)
@@ -63,7 +60,6 @@ export function WhatsAppSettings() {
 
   const handleDeleteSession = async () => {
     setDeleting(true)
-    suppressDisconnectModal()
     try {
       await api.delete('/whatsapp/session')
       setDeleteOpen(false)

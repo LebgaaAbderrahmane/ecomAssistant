@@ -1,8 +1,13 @@
 import type { AgentTrigger } from './agent.client';
 
-// The old graph can wait 60 s for the turn lock and then run.
-// #136 lowers this to 12 s (the 8 s Turn plus a margin) when run_turn goes live.
-export const CUSTOMER_MESSAGE_DEADLINE_MS = 90_000;
+// The agent reads the same variable and has the same defaults (ecom_agent/server.py, turn/ai/budget.py).
+export const DEFAULT_TURN_LOCK_SECONDS = 10;
+export const TURN_SECONDS = 8;
+export const TURN_LOCK_SECONDS = Number(process.env.TURN_LOCK_TIMEOUT_SECONDS || DEFAULT_TURN_LOCK_SECONDS);
+const MARGIN_SECONDS = 2;
+
+// The agent can wait for the Turn before this one, and then run.
+export const CUSTOMER_MESSAGE_DEADLINE_MS = (TURN_LOCK_SECONDS + TURN_SECONDS + MARGIN_SECONDS) * 1000;
 // An event only updates the agent's Session, so it must answer fast.
 export const EVENT_DEADLINE_MS = 10_000;
 
