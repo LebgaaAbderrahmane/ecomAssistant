@@ -73,8 +73,8 @@ class AskCodConfirm(BaseModel):
     kind: Literal["ask_cod_confirm"] = "ask_cod_confirm"
 
 
-class AskKeepOrder(BaseModel):
-    kind: Literal["ask_keep_order"] = "ask_keep_order"
+class AskCancelOrder(BaseModel):
+    kind: Literal["ask_cancel_order"] = "ask_cancel_order"
 
 
 class OrderConfirmed(BaseModel):
@@ -183,12 +183,13 @@ class AskStreet(BaseModel):
 
 
 class Summary(BaseModel):
-    """delivery_cost and total are None when the shop has no price for the wilaya."""
+    """delivery_cost is None when the shop has no price for the wilaya; total is None when delivery_cost is None or currencies differ."""
 
     kind: Literal["summary"] = "summary"
     cart: list[CartItem]
     items_total: Decimal
     delivery_cost: Decimal | None = None
+    delivery_currency: str = "DZD"
     total: Decimal | None = None
     delivery_address: DeliveryAddress
 
@@ -287,7 +288,7 @@ class StillThere(BaseModel):
 
 
 Reply = (
-    ProductList | ProductDetails | NoMatch | AskProduct | AskCodConfirm | AskKeepOrder | OrderConfirmed | OrderCancelled
+    ProductList | ProductDetails | NoMatch | AskProduct | AskCodConfirm | AskCancelOrder | OrderConfirmed | OrderCancelled
     | AskWhich | AskOption | OptionSoldOut | OptionNotFound | CartChanged | AskWhichLine | CartFull
     | SearchRest | PriceChanged | AskWilaya | AskCommune | AskStreet
     | UnknownCommune | Summary | AskWhatToChange | OrderChanged | ConfirmChange | TooLateToChange | AnythingElse

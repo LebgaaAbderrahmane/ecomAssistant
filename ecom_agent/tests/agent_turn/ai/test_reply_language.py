@@ -5,13 +5,13 @@ import pytest
 
 from turn.ai.phrase import check_reply, phrase
 from turn.ai.prompts.templates import human_will_reply, template_reply
-from turn.core.reply import AskWilaya, AskCommune, AnythingElse, ProductList
+from turn.core.reply import AskWilaya, AskCommune, AnythingElse, OrderStatusInfo, ProductList
 from turn.core.session import Product
 from turn.core.shop_settings import ShopSettings
 from turn.core.understood import Language
 
 from .test_phrase import _ScriptModel
-from .test_templates import ONE_OF_EACH
+from .test_templates import ONE_OF_EACH, ORDER_STATUSES
 
 BAG = Product(id="p7", name="ساعة Vintage", price=4500, currency="DZD", stock_status="in_stock")
 
@@ -60,6 +60,17 @@ def test_names_from_the_facts_are_in_no_language():
 def test_every_fixed_text_is_in_its_own_language(reply, language):
     assert "language" not in (check_reply(template_reply(reply, language), [reply], language=language) or "")
     assert check_reply(human_will_reply(language), [AnythingElse()], language=language) is None
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+@pytest.mark.parametrize("status", ORDER_STATUSES)
+@pytest.mark.parametrize("tracking", [None, "TRK1"])
+def test_every_order_status_backup_is_in_its_own_language(status, language, tracking):
+    reply = OrderStatusInfo(status=status, product_name="Nike Air Max", quantity=2, tracking_number=tracking)
+    text = template_reply(reply, language)
+
+    assert status not in text.upper()
+    assert check_reply(text, [reply], language=language) is None
 
 
 def test_a_reply_that_drifts_twice_becomes_the_fixed_text():

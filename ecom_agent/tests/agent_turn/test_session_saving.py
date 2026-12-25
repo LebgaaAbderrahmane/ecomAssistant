@@ -15,8 +15,8 @@ from psycopg.types.json import Jsonb
 from tools.grpc import ToolCallError
 from turn import run
 from turn.core.session import (
-    CartItem, ConfirmChange, DeliveryAddress, OrderEdit, PickProduct, PlacedOrder, Product, Session, State,
-    UnreadMessage,
+    CancelCodOrder, CartItem, ConfirmChange, DeliveryAddress, OrderEdit, PickProduct, PlacedOrder, Product, Session,
+    State, UnreadMessage,
 )
 from turn.core.transition import SearchProducts, TurnFailed
 from turn.core.understood import CartOp, Understood
@@ -239,6 +239,20 @@ def test_an_old_session_with_new_order_question_still_loads():
 
     assert loaded.open_question is None
     assert loaded.state == State.ORDERED
+
+
+def test_an_old_session_with_keep_cod_order_loads_as_cancel_cod_order():
+    saved = {
+        "conversation_id": "c1",
+        "state": "cod_pending",
+        "open_question": {"kind": "keep_cod_order"},
+        "edit": {"cart": [], "cod_question": "keep"},
+    }
+
+    loaded = Session.model_validate(saved)
+
+    assert loaded.open_question == CancelCodOrder(already_confirmed=False)
+    assert loaded.edit is not None and loaded.edit.cod_question == "cancel"
 
 
 def test_an_old_session_json_without_options_still_loads_and_recovers_at_yes(make_deps, shop, postgres_url, conversation_id):

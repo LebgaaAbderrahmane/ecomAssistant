@@ -1,4 +1,10 @@
-import { getWilayaCode, getWilayaName, normalizeName } from '@ecomassistant/shared';
+import {
+  getChildWilayaCodes,
+  getParentWilayaCode,
+  getWilayaCode,
+  getWilayaName,
+  normalizeName,
+} from '@ecomassistant/shared';
 import { z } from 'zod';
 import prisma from '../../../config/db.config';
 
@@ -48,15 +54,32 @@ export async function resolveCommune(
 ): Promise<Place | null> {
   const wilayaCode = getWilayaCode(wilaya);
   if (!wilayaCode) return null;
-  const communes = await deps.listCommunes(wilayaCode);
-  const find = (name: string) => communes.find((c) => normalizeName(c) === normalizeName(name));
-  let found = find(commune);
-  if (!found) {
-    const picked = await deps.pickCommune(commune, communes);
-    // The AI may only pick from the list.
-    found = picked ? find(picked) : undefined;
+
+  const find = (name: string, list: string[]) => list.find((c) => normalizeName(c) === normalizeName(name));
+  const primary = await deps.listCommunes(wilayaCode);
+  const direct = find(commune, primary);
+  if (direct) return { wilaya: getWilayaName(wilayaCode)!, commune: direct };
+
+  // Customers and Shopify may still write the old 1–58 parent wilaya for a moved commune.
+  const groups: Array<{ code: number; communes: string[] }> = [{ code: wilayaCode, communes: primary }];
+  for (const childCode of getChildWilayaCodes(wilayaCode)) {
+    const childCommunes = await deps.listCommunes(childCode);
+    const inChild = find(commune, childCommunes);
+    if (inChild) return { wilaya: getWilayaName(childCode)!, commune: inChild };
+    groups.push({ code: childCode, communes: childCommunes });
   }
-  return found ? { wilaya: getWilayaName(wilayaCode)!, commune: found } : null;
+
+  const picked = await deps.pickCommune(
+    commune,
+    groups.flatMap((group) => group.communes),
+  );
+  // The AI may only pick from the list.
+  if (!picked) return null;
+  for (const group of groups) {
+    const matched = find(picked, group.communes);
+    if (matched) return { wilaya: getWilayaName(group.code)!, commune: matched };
+  }
+  return null;
 }
 
 export const findDeliveryCost = async (
@@ -65,9 +88,17 @@ export const findDeliveryCost = async (
   db: Pick<typeof prisma, 'wilayaDeliveryCost'> = prisma,
 ) => {
   const wilayaCode = getWilayaCode(wilaya);
-  return wilayaCode
-    ? db.wilayaDeliveryCost.findUnique({ where: { merchantId_wilayaCode: { merchantId, wilayaCode } } })
-    : null;
+  if (!wilayaCode) return null;
+  const direct = await db.wilayaDeliveryCost.findUnique({
+    where: { merchantId_wilayaCode: { merchantId, wilayaCode } },
+  });
+  if (direct) return direct;
+  const parentCode = getParentWilayaCode(wilayaCode);
+  if (!parentCode) return null;
+  const parent = await db.wilayaDeliveryCost.findUnique({
+    where: { merchantId_wilayaCode: { merchantId, wilayaCode: parentCode } },
+  });
+  return parent ? { ...parent, wilayaCode, wilaya: getWilayaName(wilayaCode)! } : null;
 };
 
 const readCommunes = () => prisma.commune.findMany({ select: { name: true, wilaya: true } });

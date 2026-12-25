@@ -33,16 +33,39 @@ def test_yes_confirms_the_order(make_deps, shop, store):
     assert store.load("c1").state == State.ORDERED
 
 
-def test_no_then_yes_asks_are_you_sure_then_confirms(make_deps, shop, store):
+def test_no_then_yes_asks_to_cancel_then_cancels(make_deps, shop, store):
     run_turn(order_created(), make_deps(understands(), phrases("...")))
-    llm2 = phrases("Mt2akked, nkhalliw la commande?")
+    llm2 = phrases("Met2akked thab t'annuli la commande?")
 
     out = run_turn(customer_says("la"), make_deps(understands(answer="no"), llm2))
 
-    assert out.reply == "Mt2akked, nkhalliw la commande?"
-    assert "ask_keep_order" in llm2.prompts[0]
+    assert out.reply == "Met2akked thab t'annuli la commande?"
+    assert "ask_cancel_order" in llm2.prompts[0]
     assert shop.calls == []
     assert store.load("c1").state == State.COD_PENDING
+
+    llm2_cancel = phrases("Sayi, annulina la commande.")
+    out = run_turn(customer_says("wah"), make_deps(understands(answer="yes"), llm2_cancel))
+
+    assert out.reply == "Sayi, annulina la commande."
+    assert [c["name"] for c in shop.calls] == ["cancelOrder"]
+    assert "order_cancelled" in llm2_cancel.prompts[0]
+    assert store.load("c1").state == State.BROWSING
+
+
+def test_no_then_no_keeps_the_order_and_asks_to_confirm_without_confirming(make_deps, shop, store):
+    run_turn(order_created(), make_deps(understands(), phrases("...")))
+    run_turn(customer_says("la"), make_deps(understands(answer="no"), phrases("...")))
+    assert shop.calls == []
+    llm2 = phrases("T'confirmi la commande?")
+
+    out = run_turn(customer_says("la la khaliha"), make_deps(understands(answer="no"), llm2))
+
+    assert out.reply == "T'confirmi la commande?"
+    assert "ask_cod_confirm" in llm2.prompts[0]
+    assert shop.calls == []
+    session = store.load("c1")
+    assert (session.state, session.open_question) == (State.COD_PENDING, ConfirmCodOrder())
 
     run_turn(customer_says("wah"), make_deps(understands(answer="yes"), phrases("...")))
 
@@ -50,18 +73,32 @@ def test_no_then_yes_asks_are_you_sure_then_confirms(make_deps, shop, store):
     assert store.load("c1").state == State.ORDERED
 
 
-def test_no_then_no_cancels_the_order(make_deps, shop, store):
+def test_cancel_then_no_on_confirmed_website_order_keeps_it_without_asking_to_confirm(make_deps, shop, store):
+    run_turn(order_created(), make_deps(understands(), phrases("...")))
+    run_turn(customer_says("wah"), make_deps(understands(answer="yes"), phrases("...")))
+    shop.calls.clear()
+    run_turn(customer_says("annuli"), make_deps(understands(cancel=True), phrases("...")))
+    llm2 = phrases("Thab haja okhra?")
+
+    run_turn(customer_says("la la khaliha"), make_deps(understands(answer="no"), llm2))
+
+    assert shop.calls == []
+    assert "anything_else" in llm2.prompts[0]
+    assert "ask_cod_confirm" not in llm2.prompts[0]
+    assert store.load("c1").state == State.ORDERED
+
+
+def test_yes_with_a_change_to_cancel_question_asks_again(make_deps, shop, store):
     run_turn(order_created(), make_deps(understands(), phrases("...")))
     run_turn(customer_says("la"), make_deps(understands(answer="no"), phrases("...")))
+    llm2 = phrases("Thab t'annuli la commande?")
+    change = CartOp(op="set_qty", product=None, position=None, quantity=3).model_dump()
+
+    run_turn(customer_says("wah, dir 3"), make_deps(understands(answer="yes", cart_ops=[change]), llm2))
+
+    assert "ask_cancel_order" in llm2.prompts[0]
     assert shop.calls == []
-    llm2 = phrases("Sayi, annulina la commande.")
-
-    out = run_turn(customer_says("la, annuliha"), make_deps(understands(answer="no"), llm2))
-
-    assert out.reply == "Sayi, annulina la commande."
-    assert [c["name"] for c in shop.calls] == ["cancelOrder"]
-    assert "order_cancelled" in llm2.prompts[0]
-    assert store.load("c1").state == State.BROWSING
+    assert store.load("c1").state == State.COD_PENDING
 
 
 def test_llm1_is_told_which_question_it_is_reading_the_answer_to(make_deps):
@@ -73,7 +110,8 @@ def test_llm1_is_told_which_question_it_is_reading_the_answer_to(make_deps):
 
     assert "Our last question" in first.prompts[0]
     assert "Do you confirm" in first.prompts[0]
-    assert "Do you want to keep" in second.prompts[0]
+    assert "Do you want to cancel" in second.prompts[0]
+    assert "yes = cancel" in second.prompts[0]
 
 
 def test_llm1_gets_no_question_when_we_asked_none(make_deps):
@@ -86,7 +124,7 @@ def test_llm1_gets_no_question_when_we_asked_none(make_deps):
 
 @pytest.mark.parametrize(
     ("said", "question"),
-    [([], "ask_cod_confirm"), ([{"answer": "no"}], "ask_keep_order")],
+    [([], "ask_cod_confirm"), ([{"answer": "no"}], "ask_cancel_order")],
     ids=["before a no", "after a no"],
 )
 def test_a_message_without_yes_or_no_asks_the_open_question_again(make_deps, shop, store, said, question):
@@ -102,14 +140,14 @@ def test_a_message_without_yes_or_no_asks_the_open_question_again(make_deps, sho
     assert store.load("c1").state == State.COD_PENDING
 
 
-def test_asking_to_cancel_counts_as_a_no_even_with_a_yes(make_deps, shop, store):
+def test_asking_to_cancel_twice_cancels_even_with_yes_or_no(make_deps, shop, store):
     run_turn(order_created(), make_deps(understands(), phrases("...")))
     cancel = dict(answer="yes", cancel=True)
     llm2 = phrases("...")
 
     run_turn(customer_says("wah annuliha"), make_deps(understands(**cancel), llm2))
 
-    assert "ask_keep_order" in llm2.prompts[0]
+    assert "ask_cancel_order" in llm2.prompts[0]
     assert shop.calls == []
 
     run_turn(customer_says("wah annuliha"), make_deps(understands(**cancel), phrases("...")))
@@ -139,7 +177,7 @@ def test_the_same_no_sent_twice_does_not_cancel(make_deps, shop):
 
 
 @pytest.mark.parametrize(
-    "answers", [["no", "yes"], ["no", "no"]], ids=["no-then-yes", "cancel"],
+    "answers", [["no", "no", "yes"], ["no", "yes"]], ids=["keep-then-confirm", "cancel"],
 )
 def test_no_question_stays_open_once_the_order_is_answered(make_deps, store, answers):
     run_turn(order_created(), make_deps(understands(), phrases("...")))
@@ -162,7 +200,7 @@ def test_a_website_order_in_the_middle_of_a_chat_order(make_deps, shop, store):
     llm1 = understands(answer="no")
 
     run_turn(customer_says("la"), make_deps(llm1, phrases("...")))
-    run_turn(customer_says("la"), make_deps(understands(answer="no"), phrases("...")))
+    run_turn(customer_says("wah"), make_deps(understands(answer="yes"), phrases("...")))
     after = understands(answer="yes")
     run_turn(customer_says("wah"), make_deps(after, phrases("...")))
 

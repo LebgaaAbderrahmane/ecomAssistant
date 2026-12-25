@@ -26,7 +26,7 @@ cases:
   order: cancelled
 
 - name: cod_no_then_yes
-  steps: ["@order_created", "la", "la la khaliha, nconfirmi"]
+  steps: ["@order_created", "la", "la la khaliha, nconfirmi", "wah"]
   order: confirmed
 
 - name: side_question_then_order

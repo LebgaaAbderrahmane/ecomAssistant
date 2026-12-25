@@ -12,6 +12,7 @@ from turn.ai.prompts.templates import template_text
 from turn.ai.reply_language import LANGUAGE_NAMES, in_language
 from turn.core.reply import (
     AnythingElse,
+    AskCancelOrder,
     AskWhich,
     CartChanged,
     CartFull,
@@ -47,9 +48,10 @@ _agent = Agent(output_type=str, instructions=PHRASE)
 
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
 _NUMBER_RE = re.compile(r"\d{1,3}(?:[ \u00a0\u202f.,]\d{3})+(?!\d)(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?")
-_CURRENCY_WORD = r"(?:da|dzd|dz|dinars?|د\.?\s*ج|دينار)"
+_CURRENCY_WORD = r"(?:da|dzd|dz|dinars?|eur|euros?|usd|dollars?|gbp|د\.?\s*ج|دينار|يورو|أورو|دولار)"
+_CURRENCY_SYMBOL = r"[€$£]"
 _CURRENCY_NUM_RE = re.compile(
-    rf"({_NUMBER_RE.pattern})\s*{_CURRENCY_WORD}\b",
+    rf"(?:({_NUMBER_RE.pattern})\s*(?:{_CURRENCY_WORD}\b|{_CURRENCY_SYMBOL})|{_CURRENCY_SYMBOL}\s*({_NUMBER_RE.pattern}))",
     re.IGNORECASE,
 )
 _TWO_WORDS_RE = re.compile(r"\b(?:zouj|zoj|deux|زوج|اثنان|اثنين|اثنتين)\b", re.IGNORECASE)
@@ -99,6 +101,10 @@ _SAID_SAVED_RE = re.compile(
     r"|مسجل\w*|متسجل\w*|تسجلت\w*|تاكدت\w*|تثبتت\w*"
     r"|(?:سجلنا|سجلت|اكدنا|اكدت|حفظنا|حفظت|ثبتنا|ثبتت)\w*"
     r"|(?:طلب\w*|كوموند) (?:تاعك |تاعكم )?(?:راهي |راه |راها )?(?:موكد\w*|محفوظ\w*))\b",
+)
+_ASKS_KEEP_RE = re.compile(
+    r"\b(?:garde[rz]?|garder\w*|mainten\w*|conserv\w*|[nt]?kh[ae]l+i\w*|keep"
+    r"|(?:ن|ت)?خل[يو]\w*|الاحتفاظ|[اتن]حتفظ\w*|الابقاء|ابقاء|[تن]بقي\w*)\b",
 )
 # Nothing in these replies needs an answer.
 _NO_QUESTION = (
@@ -163,11 +169,21 @@ def _extract_numbers(text: str) -> set[Decimal]:
     return found
 
 
-def _extract_currency_numbers(text: str) -> set[Decimal]:
+def _extract_currency_numbers(text: str, currencies: Sequence[str] = ()) -> set[Decimal]:
     normalized = text.translate(_DIGITS)
+    extra = sorted({re.escape(c.strip()) for c in currencies if c and c.strip()})
+    if extra:
+        word = f"(?:{_CURRENCY_WORD}|{'|'.join(extra)})"
+        pattern = re.compile(
+            rf"(?:({_NUMBER_RE.pattern})\s*(?:{word}\b|{_CURRENCY_SYMBOL})|{_CURRENCY_SYMBOL}\s*({_NUMBER_RE.pattern}))",
+            re.IGNORECASE,
+        )
+    else:
+        pattern = _CURRENCY_NUM_RE
     found: set[Decimal] = set()
-    for match in _CURRENCY_NUM_RE.finditer(normalized):
-        val = _parse_number(match.group(1))
+    for match in pattern.finditer(normalized):
+        raw = match.group(1) or match.group(2)
+        val = _parse_number(raw)
         if val is not None:
             found.add(val)
     return found
@@ -177,35 +193,44 @@ def _fmt_num(val: Decimal) -> str:
     return str(int(val)) if val == val.to_integral_value() else f"{val:.2f}"
 
 
-def _required_and_allowed(replies: list[Reply]) -> tuple[list[Decimal], set[Decimal], list[int]]:
+def _required_and_allowed(replies: list[Reply]) -> tuple[list[Decimal], set[Decimal], list[int], set[str]]:
     required_prices: list[Decimal] = []
     allowed_prices: set[Decimal] = set()
     required_qtys: list[int] = []
-    delivery_costs: list[Decimal] = []
+    delivery_costs: list[tuple[Decimal, str]] = []
+    by_currency: dict[str, set[Decimal]] = {}
+    currencies: set[str] = set()
 
-    def allow(*vals: Decimal | None) -> None:
+    def allow(*vals: Decimal | None, currency: str | None = None) -> None:
+        code = currency.strip().upper() if currency and currency.strip() else None
+        if code:
+            currencies.add(code)
         for v in vals:
             if v is not None:
-                allowed_prices.add(v.normalize() if v == v.to_integral_value() else v)
+                norm = v.normalize() if v == v.to_integral_value() else v
+                allowed_prices.add(norm)
+                if code:
+                    by_currency.setdefault(code, set()).add(norm)
 
     for r in replies:
         match r:
             case ProductList(products=products, price_from=pf, option_prices=op_prices):
                 for p in products:
-                    allow(p.price)
+                    allow(p.price, pf.get(p.id), currency=p.currency)
                 for v in pf.values():
                     allow(v)
+                item_currency = products[0].currency if products else None
                 for op in op_prices:
-                    allow(op.price)
+                    allow(op.price, currency=item_currency)
                 if op_prices:
                     required_prices.extend(op.price for op in op_prices)
                 else:
                     for p in products:
                         required_prices.append(pf[p.id] if p.id in pf else p.price)
             case ProductDetails(product=product, description=desc, option_prices=op_prices):
-                allow(product.price)
+                allow(product.price, currency=product.currency)
                 for op in op_prices:
-                    allow(op.price)
+                    allow(op.price, currency=product.currency)
                 if desc:
                     allowed_prices.update(_extract_numbers(desc))
                 if op_prices:
@@ -214,53 +239,67 @@ def _required_and_allowed(replies: list[Reply]) -> tuple[list[Decimal], set[Deci
                     required_prices.append(product.price)
             case AskWhich(products=products, price_from=pf):
                 for p in products:
-                    allow(p.price, pf.get(p.id))
+                    allow(p.price, pf.get(p.id), currency=p.currency)
                     required_prices.append(pf[p.id] if p.id in pf else p.price)
-            case DeliveryCost(cost=cost):
+            case DeliveryCost(cost=cost, currency=currency):
                 allow(cost)
-                delivery_costs.append(cost)
+                if currency and currency.strip():
+                    currencies.add(currency.strip().upper())
+                delivery_costs.append((cost, currency))
                 required_prices.append(cost)
             case PriceChanged(lines=lines):
                 for line in lines:
-                    allow(line.price)
+                    allow(line.price, currency=line.currency)
                     required_prices.append(line.price)
-            case Summary(cart=items, items_total=items_total, delivery_cost=delivery, total=total):
-                allow(items_total, delivery, total)
+            case Summary(
+                cart=items, items_total=items_total, delivery_cost=delivery,
+                delivery_currency=delivery_currency, total=total,
+            ):
+                item_currency = items[0].product.currency if items else "DZD"
+                allow(items_total, total, currency=item_currency)
+                allow(delivery)
+                if delivery_currency and delivery_currency.strip():
+                    currencies.add(delivery_currency.strip().upper())
                 required_prices.append(items_total)
-                if delivery:
-                    required_prices.extend((delivery, total))
-                for item in items:
-                    unit = item.unit_price()
-                    allow(unit, unit * item.quantity, item.product.price)
-                    if item.quantity >= 2:
-                        required_qtys.append(item.quantity)
-            case ConfirmChange(cart=items, old_total=old_total, new_total=new_total):
-                allow(old_total, new_total)
-                required_prices.append(new_total)
-                for item in items:
-                    unit = item.unit_price()
-                    allow(unit, unit * item.quantity, item.product.price)
-                    if item.quantity >= 2:
-                        required_qtys.append(item.quantity)
-            case OrderChanged(cart=items, total_amount=total):
-                allow(total)
+                if delivery is not None:
+                    required_prices.append(delivery)
                 if total is not None:
                     required_prices.append(total)
                 for item in items:
                     unit = item.unit_price()
-                    allow(unit, unit * item.quantity, item.product.price)
+                    allow(unit, unit * item.quantity, item.product.price, currency=item.product.currency)
+                    if item.quantity >= 2:
+                        required_qtys.append(item.quantity)
+            case ConfirmChange(cart=items, old_total=old_total, new_total=new_total):
+                item_currency = items[0].product.currency if items else "DZD"
+                allow(old_total, new_total, currency=item_currency)
+                required_prices.append(new_total)
+                for item in items:
+                    unit = item.unit_price()
+                    allow(unit, unit * item.quantity, item.product.price, currency=item.product.currency)
+                    if item.quantity >= 2:
+                        required_qtys.append(item.quantity)
+            case OrderChanged(cart=items, total_amount=total):
+                item_currency = items[0].product.currency if items else "DZD"
+                allow(total, currency=item_currency)
+                if total is not None:
+                    required_prices.append(total)
+                for item in items:
+                    unit = item.unit_price()
+                    allow(unit, unit * item.quantity, item.product.price, currency=item.product.currency)
                     if item.quantity >= 2:
                         required_qtys.append(item.quantity)
             case CartChanged(cart=items):
                 items_sum = Decimal(0)
+                item_currency = items[0].product.currency if items else None
                 for item in items:
                     unit = item.unit_price()
                     line_total = unit * item.quantity
                     items_sum += line_total
-                    allow(unit, line_total, item.product.price)
+                    allow(unit, line_total, item.product.price, currency=item.product.currency)
                     if item.quantity >= 2:
                         required_qtys.append(item.quantity)
-                allow(items_sum)
+                allow(items_sum, currency=item_currency)
             case OnlyKept(quantity=qty):
                 if qty >= 1:
                     required_qtys.append(qty)
@@ -274,14 +313,13 @@ def _required_and_allowed(replies: list[Reply]) -> tuple[list[Decimal], set[Deci
             case _:
                 pass
 
-    # If a reply includes delivery cost alongside order prices, allow their sum too.
+    # If a reply includes delivery cost alongside order prices in the same currency, allow their sum too.
     if delivery_costs:
-        base_prices = list(allowed_prices)
-        for cost in delivery_costs:
-            for base in base_prices:
+        for cost, delivery_currency in delivery_costs:
+            for base in list(by_currency.get(delivery_currency.strip().upper(), ())):
                 allow(base + cost)
 
-    return required_prices, allowed_prices, required_qtys
+    return required_prices, allowed_prices, required_qtys, currencies
 
 
 def check_reply(
@@ -309,6 +347,10 @@ def check_reply(
     max_questions = 2 if any(isinstance(r, StillThere) for r in replies) else 1
     if question_count > max_questions:
         return "ask at most one question in a message"
+    if any(isinstance(r, AskCancelOrder) for r in replies) and (
+        not asks or (not any(isinstance(r, OnlyKept) for r in replies) and _ASKS_KEEP_RE.search(norm))
+    ):
+        return "ask only ONE short question: do they want to cancel the order? Never ask if they want to keep it"
     if any(isinstance(r, ConfirmChange) for r in replies) and (not asks or _SAID_DONE_RE.search(norm)):
         return "the change is NOT made yet: only propose it, and end by asking if we should make it"
     if (
@@ -319,14 +361,14 @@ def check_reply(
         return "nothing was saved for this message: do not say the order is saved, created, or confirmed"
 
     found = _extract_numbers(text)
-    required_prices, allowed_prices, required_qtys = _required_and_allowed(replies)
+    required_prices, allowed_prices, required_qtys, currencies = _required_and_allowed(replies)
 
     missing_prices = [_fmt_num(p) for p in dict.fromkeys(required_prices) if p not in found]
     if missing_prices:
         return f"include the exact price/total: {', '.join(missing_prices)}"
 
     wrong_prices = [
-        _fmt_num(p) for p in sorted(_extract_currency_numbers(text))
+        _fmt_num(p) for p in sorted(_extract_currency_numbers(text, currencies))
         if p not in allowed_prices
     ]
     if wrong_prices:

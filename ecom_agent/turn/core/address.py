@@ -2,13 +2,31 @@ import re
 import unicodedata
 
 from turn.core.reply import AskCommune, AskStreet, AskWilaya, Reply
-from turn.core.session import DeliveryAddress
+from turn.core.session import DeliveryAddress, Session, State
 from turn.core.understood import Understood
 
 
 _NUMBER = re.compile(r"\d+")
 # Not glued to a letter: in Latin Derdja the 3 of "3andi" is a letter.
 _LONE_NUMBER = re.compile(r"(?<![^\W_])\d+(?![^\W_])")
+_FOLLOWUP_LATIN = re.compile(r"^(?:w|wa|et|and|ou|wla|wala|what\s+about|how\s+about)\b")
+# In Arabic, "و" + space, "وال", or "وو" is the conjunction "and", without matching wilayas like "وهران" or "ورقلة".
+_FOLLOWUP_ARABIC = re.compile(r"^(?:و(?:\s+|ال|و)|ولا\s+|او\s+|وبالنسبة|بالنسبة)")
+_ADDRESS_CHANGE_LATIN = re.compile(
+    r"\b(?:"
+    r"bed+e?l\w*|chang\w*|modif\w*"
+    r"|livr(?:er|ez|e|ili|eli|i)|a?b3a(?:t|th)\w*|envo(?:yer|ie|yez)|send|deliver\s+to"
+    r"|(?:ana|rani)\s+(?:f|fi|men|mn)|neskon|saken|sakna|j['’ ]?habite|je\s+(?:suis|vis)"
+    r"|adresse|dir(?:li|ha)?|mets?"
+    r")\b"
+)
+_ADDRESS_CHANGE_ARABIC = re.compile(
+    r"(?:^|[\s،,])(?:"
+    r"ن?بدل|تبديل|ن?غير|تغيير"
+    r"|ابعت|ابعث|بعتل|بعثل|ارسل|وصلي|وصللي|ديرلي|ديرها|دير(?=\s)"
+    r"|انا\s+(?:في|من)|راني\s+في|نسكن\s+في|ساكنة?\s+في|عنواني|العنوان"
+    r")"
+)
 
 
 def update(saved: DeliveryAddress, wilaya: str | None, commune: str | None, street: str | None) -> None:
@@ -43,6 +61,52 @@ def ignore_street_numbers(heard: Understood, text: str) -> Understood:
         elif op.product or op.position is not None:
             ops.append(op.model_copy(update={"quantity": None}))
     return heard.model_copy(update={"cart_ops": ops})
+
+
+def fix_delivery_followup(heard: Understood, session: Session, text: str) -> Understood:
+    """Right after a delivery price answer, a short follow-up naming a wilaya is another delivery question."""
+    if (
+        not session.answered_delivery_question
+        or not heard.wilaya
+        or heard.commune is not None
+        or heard.street is not None
+        or heard.cart_ops
+        or heard.question not in (None, "other")
+        or heard.answer is not None
+        or heard.cancel
+        or heard.name is not None
+        or heard.search is not None
+    ):
+        return heard
+    if not _is_delivery_followup_text(text, session):
+        return heard
+    return heard.model_copy(update={"wilaya": None, "question": "delivery", "delivery_question_place": heard.wilaya})
+
+
+def _is_delivery_followup_text(text: str, session: Session) -> bool:
+    normalized = _normalize_text(text)
+    if not normalized:
+        return False
+    if _ADDRESS_CHANGE_LATIN.search(normalized) or _ADDRESS_CHANGE_ARABIC.search(normalized):
+        return False
+    if "?" in normalized or "؟" in normalized:
+        return True
+    lead = normalized.lstrip(".,;:!?؟-_ '\"()[]")
+    if _FOLLOWUP_LATIN.match(lead) or _FOLLOWUP_ARABIC.match(lead):
+        return True
+    return (
+        session.state == State.BROWSING
+        and session.draft is None
+        and session.open_question is None
+        and len(lead.split()) <= 4
+    )
+
+
+def _normalize_text(text: str) -> str:
+    stripped = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    for variant in "أإآ":
+        stripped = stripped.replace(variant, "ا")
+    return " ".join(stripped.casefold().split())
 
 
 def next_reply(address: DeliveryAddress) -> Reply | None:

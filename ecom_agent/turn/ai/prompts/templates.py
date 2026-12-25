@@ -185,6 +185,38 @@ _ORDER_STATUS: dict[Language, str] = {
     "french": "Votre commande ({quantity} x {product}) : {status}.{tracking}",
     "arabic": "طلبك ({quantity} x {product}): {status}.{tracking}",
 }
+_ORDER_STATUS_LABELS: dict[str, dict[Language, str]] = {
+    "PENDING": {
+        "derdja_latin": "mazalha en attente",
+        "derdja_arabic": "مازالها في الانتظار",
+        "french": "en attente",
+        "arabic": "قيد الانتظار",
+    },
+    "CONFIRMED": {
+        "derdja_latin": "confirmée",
+        "derdja_arabic": "تأكدت",
+        "french": "confirmée",
+        "arabic": "مؤكد",
+    },
+    "SHIPPED": {
+        "derdja_latin": "ba3thnaha",
+        "derdja_arabic": "بعثناها",
+        "french": "expédiée",
+        "arabic": "تم الشحن",
+    },
+    "DELIVERED": {
+        "derdja_latin": "weslet",
+        "derdja_arabic": "وصلت",
+        "french": "livrée",
+        "arabic": "تم التوصيل",
+    },
+    "CANCELLED": {
+        "derdja_latin": "annulée",
+        "derdja_arabic": "تلغات",
+        "french": "annulée",
+        "arabic": "ملغى",
+    },
+}
 _TRACKING: dict[Language, str] = {
     "derdja_latin": " Numéro de suivi: {number}",
     "derdja_arabic": " رقم التتبع: {number}",
@@ -245,11 +277,11 @@ _TEXT: dict[str, dict[Language, str]] = {
         "french": "Confirmez-vous votre commande ?",
         "arabic": "هل تؤكد طلبك؟",
     },
-    "ask_keep_order": {
-        "derdja_latin": "Nkhalliw la commande ta3ek?",
-        "derdja_arabic": "نخليو الكوموند تاعك؟",
-        "french": "Voulez-vous quand même garder votre commande ?",
-        "arabic": "هل تريد الاحتفاظ بطلبك رغم ذلك؟",
+    "ask_cancel_order": {
+        "derdja_latin": "Thab t'annuli la commande ta3ek?",
+        "derdja_arabic": "تحب تلغي الكوموند تاعك؟",
+        "french": "Voulez-vous annuler votre commande ?",
+        "arabic": "هل تريد إلغاء طلبك؟",
     },
     "order_confirmed": {
         "derdja_latin": "Saha! La commande ta3ek confirmée. Nab3atholek f a9rab wa9t.",
@@ -422,6 +454,11 @@ def _item(item: CartItem) -> str:
     return f"- {item.quantity} x {item.display_name()}: {_price(item.unit_price() * item.quantity)} {item.product.currency}"
 
 
+def _order_status(status: str, language: Language) -> str:
+    labels = _ORDER_STATUS_LABELS.get(status.strip().upper())
+    return labels[language] if labels else status
+
+
 def template_reply(reply: Reply, language: Language) -> str:
     if isinstance(reply, OrderConfirmed) and reply.product_name:
         return _ORDER_CONFIRMED_NAMED[language].format(product=reply.product_name)
@@ -472,7 +509,7 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _DELIVERY_COST[language].format(wilaya=wilaya, cost=_price(cost), currency=currency)
         case OrderStatusInfo(status=status, product_name=name, quantity=quantity, tracking_number=tracking):
             return _ORDER_STATUS[language].format(
-                status=status, product=name, quantity=quantity,
+                status=_order_status(status, language), product=name, quantity=quantity,
                 tracking=_TRACKING[language].format(number=tracking) if tracking else "",
             )
         case AskWhich(products=products, price_from=pf):
@@ -491,12 +528,20 @@ def template_reply(reply: Reply, language: Language) -> str:
             return _CART_EMPTY[language]
         case CartChanged(cart=items):
             return "\n".join([_CART[language], *(_item(i) for i in items)])
-        case Summary(cart=items, items_total=items_total, delivery_cost=delivery, total=total, delivery_address=address):
+        case Summary(
+            cart=items, items_total=items_total, delivery_cost=delivery,
+            delivery_currency=delivery_currency, total=total, delivery_address=address,
+        ):
             currency = items[0].product.currency if items else "DZD"
-            costs = [_SUMMARY_NO_DELIVERY[language].format(wilaya=address.wilaya)] if delivery is None else [
-                _SUMMARY_DELIVERY[language].format(cost=f"{_price(delivery)} {currency}"),
-                _ORDER_TOTAL[language].format(total=f"{_price(total)} {currency}"),
-            ]
+            if delivery is None:
+                costs = [_SUMMARY_NO_DELIVERY[language].format(wilaya=address.wilaya)]
+            elif total is not None:
+                costs = [
+                    _SUMMARY_DELIVERY[language].format(cost=f"{_price(delivery)} {delivery_currency}"),
+                    _ORDER_TOTAL[language].format(total=f"{_price(total)} {currency}"),
+                ]
+            else:
+                costs = [_SUMMARY_DELIVERY[language].format(cost=f"{_price(delivery)} {delivery_currency}")]
             return "\n".join([
                 _CART[language], *(_item(i) for i in items),
                 _SUMMARY_ITEMS[language].format(total=f"{_price(items_total)} {currency}"), *costs,

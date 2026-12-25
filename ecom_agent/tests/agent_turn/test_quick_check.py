@@ -1,3 +1,5 @@
+import pytest
+
 from turn.ai import models
 from turn.core.session import State
 from turn.run import run_turn
@@ -41,32 +43,33 @@ def test_a_yes_with_something_more_goes_to_llm1(make_deps):
 
 def test_a_sure_no_asks_are_you_sure_without_llm1(make_deps, shop, store):
     _cod_pending(make_deps)
-    llm2 = phrases("Mt2akked?")
+    llm2 = phrases("Thab t'annuli la commande?")
 
     run_turn(customer_says("la"), make_deps(never_called(), llm2, FakeQuickCheck(no=0.75)))
 
-    assert "ask_keep_order" in llm2.prompts[0]
+    assert "ask_cancel_order" in llm2.prompts[0]
     assert shop.calls == []
 
 
-def test_a_no_to_keep_the_order_needs_the_write_bar(make_deps, shop):
+@pytest.mark.parametrize(
+    ("text", "quick_kwargs", "llm1_answer", "expected_calls"),
+    [
+        ("wah", {"yes": 0.99}, "yes", ["cancelOrder"]),
+        ("la", {"no": 0.99}, "no", []),
+    ],
+    ids=["yes-cancels-via-llm1", "no-keeps-via-llm1"],
+)
+def test_quick_check_is_skipped_for_the_cancel_question(make_deps, shop, text, quick_kwargs, llm1_answer, expected_calls):
     _cod_pending(make_deps)
     run_turn(customer_says("la"), make_deps(never_called(), phrases("..."), FakeQuickCheck(no=0.98)))
-    llm1 = understands(answer="yes")
+    quick = FakeQuickCheck(**quick_kwargs)
+    llm1 = understands(answer=llm1_answer)
 
-    run_turn(customer_says("la"), make_deps(llm1, phrases("..."), FakeQuickCheck(no=0.75)))
+    run_turn(customer_says(text), make_deps(llm1, phrases("..."), quick))
 
+    assert quick.prompts == []
     assert len(llm1.prompts) == 1
-    assert "cancelOrder" not in [c["name"] for c in shop.calls]
-
-
-def test_a_sure_no_to_keep_the_order_cancels_it(make_deps, shop):
-    _cod_pending(make_deps)
-    run_turn(customer_says("la"), make_deps(never_called(), phrases("..."), FakeQuickCheck(no=0.98)))
-
-    run_turn(customer_says("lala"), make_deps(never_called(), phrases("..."), FakeQuickCheck(no=0.98)))
-
-    assert [c["name"] for c in shop.calls] == ["cancelOrder"]
+    assert [c["name"] for c in shop.calls] == expected_calls
 
 
 def test_a_sure_yes_with_no_open_question_goes_to_llm1(make_deps):
@@ -125,8 +128,7 @@ def test_a_skipped_llm1_keeps_the_saved_language(make_deps, store):
 
 def test_a_yes_that_asks_to_cancel_goes_to_llm1(make_deps, shop):
     _cod_pending(make_deps)
-    run_turn(customer_says("la"), make_deps(never_called(), phrases("..."), FakeQuickCheck(no=0.98)))
-    llm1 = understands(answer="no", cancel=True)
+    llm1 = understands(answer="yes", cancel=True)
 
     run_turn(customer_says("wah annuliha"), make_deps(llm1, phrases("..."), FakeQuickCheck(yes=0.95, cancel=0.9)))
 
@@ -136,11 +138,11 @@ def test_a_yes_that_asks_to_cancel_goes_to_llm1(make_deps, shop):
 
 def test_a_plain_no_that_reads_as_cancel_still_asks_are_you_sure(make_deps, shop):
     _cod_pending(make_deps)
-    llm2 = phrases("Mt2akked?")
+    llm2 = phrases("Thab t'annuli?")
 
     run_turn(customer_says("la"), make_deps(never_called(), llm2, FakeQuickCheck(no=0.95, cancel=0.98)))
 
-    assert "ask_keep_order" in llm2.prompts[0]
+    assert "ask_cancel_order" in llm2.prompts[0]
     assert shop.calls == []
 
 
@@ -168,7 +170,7 @@ def test_a_quick_answer_in_arabic_letters_gets_an_arabic_letter_reply(make_deps,
 
 def test_a_quick_answer_in_latin_letters_keeps_french(make_deps, store):
     _cod_pending(make_deps)
-    run_turn(customer_says("non"), make_deps(understands(answer="no", language="french"), phrases("..."), FakeQuickCheck()))
+    store.save(store.load("c1").model_copy(update={"language": "french"}))
 
     run_turn(customer_says("non"), make_deps(never_called(), phrases("..."), FakeQuickCheck(no=0.98)))
 

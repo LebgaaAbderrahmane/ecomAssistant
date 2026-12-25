@@ -2,7 +2,7 @@ from decimal import Decimal
 
 import pytest
 
-from turn.core.address import ignore_street_numbers
+from turn.core.address import fix_delivery_followup, ignore_street_numbers
 from turn.core.reply import AskCommune, AskProduct, AskStreet, AskWilaya, Summary
 from turn.core.session import CartItem, DeliveryAddress, Draft, Product, Session, State
 from turn.core.transition import (
@@ -216,3 +216,97 @@ def test_a_number_inside_a_street_is_not_a_quantity(text, street, read, kept):
     got = ignore_street_numbers(heard(street=street, cart_ops=[read]), text)
 
     assert got == heard(street=street, cart_ops=kept)
+
+
+@pytest.mark.parametrize(
+    ("text", "state"),
+    [
+        ("w Alger?", State.BROWSING),
+        ("et Alger ?", State.ORDERED),
+        ("and Alger?", State.COD_PENDING),
+        ("Alger?", State.COLLECTING),
+        ("و الجزائر؟", State.ORDERED),
+        ("والجزائر؟", State.COLLECTING),
+        ("وهران؟", State.COLLECTING),
+        ("w Alger", State.ORDERED),
+        ("wa Alger", State.COD_PENDING),
+        ("et Alger", State.ORDERED),
+        ("and Alger", State.BROWSING),
+        ("ou Alger", State.COLLECTING),
+        ("و الجزائر", State.ORDERED),
+        ("والجزائر", State.ORDERED),
+        ("و وهران", State.ORDERED),
+        ("ووهران", State.ORDERED),
+        ("Alger", State.BROWSING),
+        ("وهران", State.BROWSING),
+    ],
+    ids=[
+        "derdja-q", "french-q", "english-q", "bare-q-collecting",
+        "arabic-space-q", "arabic-glued-q", "oran-arabic-q",
+        "derdja-no-q", "wa-no-q", "french-no-q", "english-no-q", "ou-no-q",
+        "arabic-space-no-q", "arabic-glued-al-no-q", "arabic-space-oran", "arabic-glued-oran",
+        "bare-browsing-latin", "bare-browsing-arabic",
+    ],
+)
+def test_short_delivery_followup_rewrites_wilaya_to_delivery_question(text, state):
+    session = Session(conversation_id="c1", state=state, answered_delivery_question=True)
+    wilaya = "Oran" if "وهران" in text else "Alger"
+
+    got = fix_delivery_followup(heard(wilaya=wilaya), session, text)
+
+    assert got == heard(question="delivery", delivery_question_place=wilaya)
+
+
+def test_short_delivery_followup_also_rewrites_when_llm_marked_question_other():
+    session = Session(conversation_id="c1", state=State.ORDERED, answered_delivery_question=True)
+
+    got = fix_delivery_followup(heard(wilaya="Alger", question="other"), session, "et Alger ?")
+
+    assert got == heard(question="delivery", delivery_question_place="Alger")
+
+
+@pytest.mark.parametrize(
+    ("text", "state", "fields", "answered"),
+    [
+        ("w Alger?", State.ORDERED, {"wilaya": "Alger"}, False),
+        ("Oran", State.COLLECTING, {"wilaya": "Oran"}, True),
+        ("وهران", State.COLLECTING, {"wilaya": "Oran"}, True),
+        ("Ouargla", State.COLLECTING, {"wilaya": "Ouargla"}, True),
+        ("Alger", State.ORDERED, {"wilaya": "Alger"}, True),
+        ("Alger", State.COD_PENDING, {"wilaya": "Alger"}, True),
+        ("Alger, Bab Ezzouar, cité 5 juillet", State.COLLECTING, {"wilaya": "Alger", "commune": "Bab Ezzouar", "street": "cité 5 juillet"}, True),
+        ("bedel l Alger", State.ORDERED, {"wilaya": "Alger"}, True),
+        ("beddel l Alger", State.ORDERED, {"wilaya": "Alger"}, True),
+        ("on peut changer pour Alger ?", State.ORDERED, {"wilaya": "Alger"}, True),
+        ("change to Alger?", State.ORDERED, {"wilaya": "Alger"}, True),
+        ("livrer à Alger", State.ORDERED, {"wilaya": "Alger"}, True),
+        ("livrili l Alger", State.ORDERED, {"wilaya": "Alger"}, True),
+        ("ab3at l Alger", State.ORDERED, {"wilaya": "Alger"}, True),
+        ("ana f Alger", State.BROWSING, {"wilaya": "Alger"}, True),
+        ("j'habite à Alger", State.BROWSING, {"wilaya": "Alger"}, True),
+        ("je suis à Alger", State.BROWSING, {"wilaya": "Alger"}, True),
+        ("بدل للجزائر", State.ORDERED, {"wilaya": "Alger"}, True),
+        ("غيرلي للجزائر؟", State.ORDERED, {"wilaya": "Alger"}, True),
+        ("ابعت للجزائر", State.ORDERED, {"wilaya": "Alger"}, True),
+        ("ابعث للجزائر", State.ORDERED, {"wilaya": "Alger"}, True),
+        ("أنا في الجزائر", State.BROWSING, {"wilaya": "Alger"}, True),
+        ("انا في الجزائر", State.BROWSING, {"wilaya": "Alger"}, True),
+        ("la, Alger", State.SUMMARY_SENT, {"wilaya": "Alger", "answer": "no"}, True),
+        ("nheb Nike, w Alger?", State.BROWSING, {"wilaya": "Alger", "cart_ops": [op("add", "Nike", quantity=1)]}, True),
+        ("ana Karim, Alger", State.BROWSING, {"wilaya": "Alger", "name": "Karim"}, True),
+    ],
+    ids=[
+        "flag-off", "bare-collecting-latin", "bare-collecting-arabic-oran", "bare-collecting-ouargla",
+        "bare-ordered", "bare-cod", "full-address",
+        "bedel", "beddel", "changer-with-q", "change-with-q", "livrer", "livrili", "ab3at",
+        "ana-f", "jhabite", "je-suis", "ar-bedel", "ar-ghayir-q", "ar-ab3at", "ar-ab3ath",
+        "ar-ana-fi-hamza", "ar-ana-fi", "answer-no", "with-cart-op", "with-name",
+    ],
+)
+def test_non_followup_messages_stay_as_address(text, state, fields, answered):
+    session = Session(conversation_id="c1", state=state, answered_delivery_question=answered)
+    original = heard(**fields)
+
+    got = fix_delivery_followup(original, session, text)
+
+    assert got == original

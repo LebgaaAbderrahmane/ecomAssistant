@@ -1,7 +1,7 @@
 """trigger = follow_up: the customer stopped answering. The agent repeats the question that waits, or sends nothing."""
 import pytest
 
-from turn.core.session import ConfirmCodOrder, KeepCodOrder, State
+from turn.core.session import CancelCodOrder, ConfirmCodOrder, State
 from turn.core.shop_settings import ShopSettings
 from turn.run import run_turn
 
@@ -90,9 +90,9 @@ def test_a_customer_who_said_no_once_gets_no_reminder(make_deps, store):
     no_reply(make_deps, store)
 
 
-def test_a_keep_question_never_comes_again_even_with_a_draft(make_deps, store):
+def test_a_cancel_question_never_comes_again_even_with_a_draft(make_deps, store):
     fill_draft(make_deps)
-    store.save(store.load("c1").model_copy(update={"state": State.COD_PENDING, "open_question": KeepCodOrder()}))
+    store.save(store.load("c1").model_copy(update={"state": State.COD_PENDING, "open_question": CancelCodOrder()}))
 
     no_reply(make_deps, store)
 

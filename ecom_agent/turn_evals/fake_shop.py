@@ -126,9 +126,15 @@ class FakeShop:
         gone: set[str] = frozenset(),
         out_of_stock: set[str] = frozenset(),
         down: set[str] = frozenset(),
+        currency: str = "DZD",
     ) -> None:
+        self.currency = currency
         self.products = [
-            {**copy.deepcopy(p), "stockStatus": "OUT_OF_STOCK" if p["id"] in out_of_stock else p["stockStatus"]}
+            {
+                **copy.deepcopy(p),
+                "currency": currency,
+                "stockStatus": "OUT_OF_STOCK" if p["id"] in out_of_stock else p["stockStatus"],
+            }
             for p in PRODUCTS if p["id"] not in gone
         ]
         self.orders: dict[str, dict] = {}
@@ -136,7 +142,12 @@ class FakeShop:
         self.current_order_id: str | None = None
         self._next_order = 1
         if website_order is not None:
-            self.add_order({**copy.deepcopy(WEBSITE_ORDER), **website_order})
+            default_order = copy.deepcopy(WEBSITE_ORDER)
+            if currency != "DZD":
+                default_order["currency"] = currency
+                default_order["deliveryCost"] = 0
+                default_order["totalAmount"] = sum(i["unitPrice"] * i["quantity"] for i in default_order["items"])
+            self.add_order({**default_order, **website_order})
         self.down = set(down)
         self.calls: list[dict] = []
         # What each GetConversationContext call got: the identity it ran for and its deadline.
@@ -239,7 +250,7 @@ class FakeShop:
             return refused
         order_items: list[dict] = []
         price_changes: list[dict] = []
-        subtotal = 0.0
+        subtotal = 0
         for line in wanted:
             product = next((p for p in self.products if p["id"] == line.get("productId")), None)
             if product is None:
@@ -312,7 +323,12 @@ class FakeShop:
                 "The price changed", _R.ERROR_CODE_INVALID_ARGUMENT, productId=first["productId"],
                 variantId=first["variantId"], optionError="price_changed", priceChanges=price_changes,
             )
-        delivery = SHIPPING.get(wilaya, ("", 0))[1]
+        order_currency = next(
+            (p["currency"] for p in self.products if p["id"] == order_items[0]["productId"]),
+            self.currency,
+        )
+        # Delivery is in DZD: back never adds it to an order in another currency.
+        delivery = SHIPPING.get(wilaya, ("", 0))[1] if order_currency == "DZD" else 0
         first = order_items[0]
         total_qty = sum(i["quantity"] for i in order_items)
         line_name = lambda i: f'{i["productName"]} {i["optionLabel"]}'.strip()
@@ -327,6 +343,7 @@ class FakeShop:
             "optionLabel": first["optionLabel"],
             "productName": summary_name,
             "quantity": total_qty,
+            "currency": order_currency,
             "totalAmount": round(subtotal + delivery, 2),
             "deliveryCost": delivery, "wilaya": entities.get("wilaya"), "commune": entities.get("commune"),
             "address": entities.get("address"), "customerName": entities.get("customerName"), "trackingNumber": None, "key": key,

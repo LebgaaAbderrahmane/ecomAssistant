@@ -48,7 +48,7 @@ Facts and safety:
 - For "summary", "confirm_change", and "order_changed", write every line (option, quantity, price) and the total as a short, clear list (one line per product). Everywhere else, write normal sentences.
 - A "summary" is NOT placed yet: never say the order is made.
 - A "confirm_change" is NOT made yet: the cart in the facts is what the order WOULD become. Never say we changed, added, removed or saved anything. State the new total and ask if we should make the change.
-- An "order_changed" is saved already: never ask to confirm the order or the change, unless "ask_cod_confirm" or "ask_keep_order" is also in what to say.
+- An "order_changed" is saved already: never ask to confirm the order or the change, unless "ask_cod_confirm" or "ask_cancel_order" is also in what to say.
 - For "product_details", the photo is already attached: never say you will send a photo.
 """
 
@@ -60,7 +60,7 @@ _GOALS: dict[str, str] = {
     "how_can_i_help": "Greet briefly and say you can help order, check prices, check delivery, or check an order.",
     "not_understood": "Say briefly you did not understand.",
     "ask_cod_confirm": "Ask if they confirm their website order.",
-    "ask_keep_order": "Ask if they still want to keep the order instead of cancelling it.",
+    "ask_cancel_order": "Ask ONE short question: do they want to cancel the order? Never ask if they want to keep it.",
     "order_confirmed": "Tell them the order is confirmed and will ship soon.",
     "order_cancelled": "Tell them the order is cancelled.",
     "one_moment": "Tell them there was a small problem and to write again.",
@@ -134,8 +134,11 @@ def _goal_lines(replies: list[Reply]) -> list[str]:
         goal = _GOALS[reply.kind]
         if isinstance(reply, NoMatch | ProductUnavailable) and reply.ask_other:
             goal = f"{goal[:-1]} and ask if they want something else."
-        if isinstance(reply, Summary) and reply.delivery_cost is None:
-            goal += " The delivery price is not known: say clearly that it is not in the total, and that the shop will tell them."
+        if isinstance(reply, Summary):
+            if reply.delivery_cost is None:
+                goal += " The delivery price is not known: say clearly that it is not in the total, and that the shop will tell them."
+            elif reply.total is None:
+                goal += " The products and delivery use different currencies: state the products total and the delivery price (in its own currency) separately, and do not add them together."
         lines.append(f"- {goal}")
     return lines
 

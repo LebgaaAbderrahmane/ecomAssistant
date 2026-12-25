@@ -3,7 +3,7 @@ from decimal import Decimal
 from pydantic import BaseModel
 
 from turn.core.session import (
-    CartItem, ConfirmCodOrder, DeliveryAddress, KeepCodOrder, PlacedOrder, Product, Session, State,
+    CancelCodOrder, CartItem, ConfirmCodOrder, DeliveryAddress, PlacedOrder, Product, Session, State,
 )
 
 
@@ -98,7 +98,7 @@ def sync(session: Session, order: BackOrder | None, *, handback: bool = False) -
     session.last_order_id = order.id
     session.delivery_address = order.delivery_address.model_copy()
     if waiting and not unconfirmed_chat_order:
-        if not isinstance(session.open_question, (ConfirmCodOrder, KeepCodOrder)):
+        if not isinstance(session.open_question, (ConfirmCodOrder, CancelCodOrder)):
             session.open_question = ConfirmCodOrder()
         session.state = State.COD_PENDING
     else:

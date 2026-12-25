@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { toCarrierWilaya } from '@ecomassistant/shared'
 import { AbstractDeliveryProvider } from './AbstractDeliveryProvider.js'
 import type { ParcelInput, ParcelResult, TrackingStatus, FeeQuery } from './types.js'
 
@@ -57,7 +58,7 @@ export class YalidineProvider extends AbstractDeliveryProvider {
       contact_phone: order.phone,
       address: order.address,
       to_commune_name: order.commune,
-      to_wilaya_name: order.wilaya,
+      to_wilaya_name: toCarrierWilaya(order.wilaya)?.name ?? order.wilaya,
       product_list: order.productList,
       price: order.price,
       weight: order.weight ?? 0.5,
@@ -112,8 +113,8 @@ export class YalidineProvider extends AbstractDeliveryProvider {
   async getFee(query: FeeQuery): Promise<number> {
     const { data } = await this.client.get<{ fee: number }>('/fees', {
       params: {
-        to_wilaya_name: query.toWilaya,
-        from_wilaya_name: query.fromWilaya,
+        to_wilaya_name: toCarrierWilaya(query.toWilaya)?.name ?? query.toWilaya,
+        from_wilaya_name: toCarrierWilaya(query.fromWilaya)?.name ?? query.fromWilaya,
         weight: query.weight,
       },
     })

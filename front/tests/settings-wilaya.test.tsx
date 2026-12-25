@@ -66,15 +66,16 @@ describe('WilayaSettings', () => {
   it('applies a bulk value to all wilayas and filters the table', async () => {
     render(<WilayaSettings />)
     await screen.findByLabelText('Delivery fee for Alger')
-    expect(screen.getAllByRole('row')).toHaveLength(59)
+    expect(screen.getAllByRole('row')).toHaveLength(70)
 
     fireEvent.change(screen.getByLabelText('Set for all'), { target: { value: '800' } })
     fireEvent.click(screen.getByRole('button', { name: 'Apply to all' }))
-    expect(screen.getByText('58 changes')).toBeInTheDocument()
+    expect(screen.getByText('69 changes')).toBeInTheDocument()
     expect(screen.getByLabelText('Delivery fee for Oran')).toHaveValue('800')
+    expect(screen.getByLabelText('Delivery fee for Aflou')).toHaveValue('800')
 
-    fireEvent.change(screen.getByLabelText('Search a wilaya'), { target: { value: 'oran' } })
+    fireEvent.change(screen.getByLabelText('Search a wilaya'), { target: { value: 'aflou' } })
     expect(screen.getAllByRole('row')).toHaveLength(2)
-    expect(screen.getByText('Oran')).toBeInTheDocument()
+    expect(screen.getByText('Aflou')).toBeInTheDocument()
   })
 })

@@ -1,16 +1,19 @@
 from decimal import Decimal
+import re
 from typing import get_args
 
 import pytest
 
-from turn.ai.prompts.phrase import phrase_prompt
+from turn.ai.phrase import check_reply
+from turn.ai.prompts.phrase import FACTS, phrase_prompt
 from turn.ai.prompts.templates import human_will_reply, template_reply, template_text
+from turn.ai.reply_language import in_language
 from turn.core.reply import (
     AskDeliveryPlace, AskOption, ConfirmChange, HowCanIHelp, NotUnderstood, OptionGroup, OptionNotFound, OptionPrice,
     OptionSoldOut, StillThere, DeliveryCost, DeliveryUnknown, DraftClosed, NoOrder, OrderStatusInfo,
     AnythingElse, AskCodConfirm, AskWhatToChange, Goodbye, OrderChanged, ProductUnavailable,
     Summary, TooLateToChange,
-    UnknownCommune, AskCommune, AskKeepOrder, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
+    UnknownCommune, AskCancelOrder, AskCommune, AskProduct, AskStreet, AskWhich, AskWilaya, CartChanged,
     AskWhichLine, CartFull, NoMatch, OneMoment, OrderCancelled, OrderConfirmed, PriceChange, PriceChanged, ProductDetails,
     OnlyKept, ProductList, QuantityTooHigh, Reply, SearchRest,
 )
@@ -27,7 +30,7 @@ ONE_OF_EACH = {
     NoMatch: NoMatch(query="iPhone"),
     AskProduct: AskProduct(),
     AskCodConfirm: AskCodConfirm(),
-    AskKeepOrder: AskKeepOrder(),
+    AskCancelOrder: AskCancelOrder(),
     OrderConfirmed: OrderConfirmed(product_name="Nike Air Max"),
     OrderCancelled: OrderCancelled(product_name="Nike Air Max"),
     OneMoment: OneMoment(),
@@ -92,6 +95,15 @@ def test_confirm_change_shows_old_and_new_totals_in_every_language():
     for language in get_args(Language):
         text = template_reply(ONE_OF_EACH[ConfirmChange], language)
         assert "12600" in text and "24600" in text and "Nike Air Max" in text
+
+
+def test_ask_cancel_order_templates_ask_to_cancel_not_keep():
+    keep_words = ("nkhalliw", "نخليو", "garder", "الاحتفاظ")
+    for language in get_args(Language):
+        text = template_reply(AskCancelOrder(), language)
+        assert "?" in text or "؟" in text
+        low = text.casefold()
+        assert not any(w in low for w in keep_words), f"keep wording in {language}: {text}"
 
 
 def test_every_reply_kind_has_a_sample():
@@ -206,3 +218,95 @@ def test_anything_else_template_does_not_say_order_is_saved(language):
     text = template_reply(AnythingElse(), language).casefold()
     for forbidden in ("msejla", "enregistr", "confirm", "مسجلة", "تم تسجيل"):
         assert forbidden not in text, f"{forbidden!r} found in {language}: {text}"
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_mixed_currency_summary_shows_items_and_delivery_separately(language):
+    eur_nike = Product(id="p1", name="Nike Air Max", price=50, currency="EUR", stock_status="in_stock")
+    summary = Summary(
+        cart=[CartItem(product=eur_nike, quantity=2)],
+        items_total=Decimal("100"),
+        delivery_cost=Decimal("600"),
+        delivery_currency="DZD",
+        total=None,
+        delivery_address=DeliveryAddress(wilaya="Oran", commune="Es Senia", street="rue 5"),
+    )
+
+    text = template_reply(summary, language)
+
+    assert "100 EUR" in text
+    assert "600 DZD" in text
+    assert "700" not in text
+    assert "Total" not in text and "المجموع" not in text
+    assert not any(
+        phrase in text
+        for phrase in ("pas encore connu", "mazal ma 3andnach", "غير معروف", "مازال ما عندناش")
+    )
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_same_currency_summary_shows_delivery_and_total(language):
+    summary = Summary(
+        cart=[CartItem(product=NIKE, quantity=2)],
+        items_total=Decimal("24000"),
+        delivery_cost=Decimal("600"),
+        delivery_currency="DZD",
+        total=Decimal("24600"),
+        delivery_address=DeliveryAddress(wilaya="Oran", commune="Es Senia", street="rue 5"),
+    )
+
+    text = template_reply(summary, language)
+
+    assert "24000 DZD" in text
+    assert "600 DZD" in text
+    assert "24600 DZD" in text
+
+
+ORDER_STATUSES = ("PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED")
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+@pytest.mark.parametrize("status", ORDER_STATUSES)
+def test_order_status_is_localized_in_every_language(status, language):
+    reply = OrderStatusInfo(status=status, product_name="Nike Air Max", quantity=2, tracking_number="TRK1")
+    text = template_reply(reply, language)
+
+    assert status not in text.upper()
+    assert "2" in text and "Nike Air Max" in text and "TRK1" in text
+    assert check_reply(text, [reply], language=language) is None
+    facts = FACTS.dump_json([reply]).decode()
+    assert in_language(text, language, facts)
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+@pytest.mark.parametrize(("raw", "canonical"), [
+    ("pending", "PENDING"),
+    ("  Confirmed  ", "CONFIRMED"),
+    ("shipped", "SHIPPED"),
+    ("Delivered", "DELIVERED"),
+    (" cancelled ", "CANCELLED"),
+])
+def test_order_status_lookup_is_case_insensitive(raw, canonical, language):
+    lower_reply = OrderStatusInfo(status=raw, product_name="Nike Air Max", quantity=1, tracking_number=None)
+    upper_reply = OrderStatusInfo(status=canonical, product_name="Nike Air Max", quantity=1, tracking_number=None)
+
+    assert template_reply(lower_reply, language) == template_reply(upper_reply, language)
+
+
+@pytest.mark.parametrize("language", get_args(Language))
+def test_unknown_order_status_falls_back_gracefully(language):
+    reply = OrderStatusInfo(status="RETURNED", product_name="Nike Air Max", quantity=1, tracking_number=None)
+    text = template_reply(reply, language)
+
+    assert "RETURNED" in text
+    assert "Nike Air Max" in text
+
+
+@pytest.mark.parametrize("language", ["derdja_latin", "derdja_arabic"])
+@pytest.mark.parametrize("status", ORDER_STATUSES)
+def test_no_derdja_order_status_uses_moroccan_words(status, language):
+    banned = {"ghadi", "dyal", "dyalek", "bghit", "daba", "wakha", "ola", "غادي", "ديال", "بغيت", "دابا", "واخا"}
+    reply = OrderStatusInfo(status=status, product_name="Nike Air Max", quantity=2, tracking_number=None)
+    words = set(re.findall(r"[^\W_]+", template_reply(reply, language).casefold()))
+
+    assert not (words & banned), f"Moroccan word found in {language} ({status}): {words & banned}"

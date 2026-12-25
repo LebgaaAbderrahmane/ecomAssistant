@@ -6,7 +6,7 @@ from pydantic_evals import Dataset
 from pydantic_evals.evaluators import EvaluatorContext
 
 from turn_evals.chat import Chat, ChatResult, Expected, Turn
-from turn_evals.checks import NoRepeatedReplies, OrderResults
+from turn_evals.checks import NoRepeatedReplies, OrderResults, TurnChecks
 from turn_evals.fake_shop import FakeShop
 
 NO_PENDING_ORDER, ALREADY_CANCELLED, OUT_OF_STOCK, NOT_FOUND = 6, 5, 4, 2
@@ -117,3 +117,39 @@ def test_normal_eval_cases_load_and_include_reply_wording_cases():
         "hello_after_confirmed_does_not_say_saved",
         "change_confirmed_order_propose_then_save_no_reconfirm",
     }.issubset(names)
+
+
+def test_non_dzd_fake_shop_keeps_delivery_out_of_order_total():
+    shop = FakeShop(currency="EUR")
+
+    found = answer(shop, "searchProducts", product="Nike")
+    assert found["products"][0]["currency"] == "EUR"
+
+    shipping = answer(shop, "calculateShipping", wilaya="Oran")
+    assert shipping == {"wilaya": "Oran", "cost": 600}
+
+    created = create(shop)
+    assert created["currency"] == "EUR"
+    assert created["deliveryCost"] == 0
+    assert created["totalAmount"] == 24000
+    assert str(created["totalAmount"]) == "24000"
+
+    ctx = EvaluatorContext(
+        name="c", inputs=None, metadata=None,
+        expected_output=Expected(created_with={"productId": "p1", "quantity": 2, "totalAmount": 24000, "deliveryCost": 0}),
+        output=ChatResult(turns=[], results=[], escalated=False, failed_turns=0, created=created),
+        duration=0, _span_tree=None, attributes={}, metrics={},
+    )
+    assert TurnChecks().evaluate(ctx)["details_ok"].value is True
+
+    modified = answer(shop, "modifyOrder", wilaya="Alger", commune="Bab Ezzouar", address="y")
+    assert modified["deliveryCost"] == 0
+    assert modified["totalAmount"] == 24000
+
+
+def test_edge_eval_cases_load_including_non_dzd_delivery_case():
+    path = Path(__file__).resolve().parents[1] / "turn_evals" / "cases" / "edge.yaml"
+    dataset = Dataset[Chat, Expected, dict].from_file(path)
+
+    case = next(c for c in dataset.cases if c.name == "non_dzd_shop_delivery_price_consistent")
+    assert case.inputs.shop.currency == "EUR"

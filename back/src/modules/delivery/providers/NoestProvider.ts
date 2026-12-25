@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { getWilayaCode } from '@ecomassistant/shared'
+import { toCarrierWilaya } from '@ecomassistant/shared'
 import { AbstractDeliveryProvider } from './AbstractDeliveryProvider.js'
 import type { ParcelInput, ParcelResult, TrackingStatus, FeeQuery } from './types.js'
 
@@ -81,7 +81,7 @@ export class NoestProvider extends AbstractDeliveryProvider {
   }
 
   async createParcel(order: ParcelInput): Promise<ParcelResult> {
-    const wilayaId = getWilayaCode(order.wilaya)
+    const wilayaId = toCarrierWilaya(order.wilaya)?.code
     if (!wilayaId) {
       throw new Error(`NOEST: unknown wilaya "${order.wilaya}"`)
     }
@@ -169,7 +169,7 @@ export class NoestProvider extends AbstractDeliveryProvider {
   }
 
   async getFee(query: FeeQuery): Promise<number> {
-    const wilayaId = getWilayaCode(query.toWilaya)
+    const wilayaId = toCarrierWilaya(query.toWilaya)?.code
     if (!wilayaId) return 0
     try {
       const { data } = await this.client.get<Array<Record<string, unknown>>>('/api/public/fees')

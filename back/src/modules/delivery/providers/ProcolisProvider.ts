@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { getWilayaCode } from '@ecomassistant/shared'
+import { toCarrierWilaya } from '@ecomassistant/shared'
 import { AbstractDeliveryProvider } from './AbstractDeliveryProvider.js'
 import type { ParcelInput, ParcelResult, TrackingStatus, FeeQuery } from './types.js'
 
@@ -45,7 +45,7 @@ export class ProcolisProvider extends AbstractDeliveryProvider {
   }
 
   async createParcel(order: ParcelInput): Promise<ParcelResult> {
-    const wilayaCode = getWilayaCode(order.wilaya)
+    const wilayaCode = toCarrierWilaya(order.wilaya)?.code
     if (!wilayaCode) {
       throw new Error(`Procolis: unknown wilaya "${order.wilaya}"`)
     }
@@ -127,7 +127,8 @@ export class ProcolisProvider extends AbstractDeliveryProvider {
   async getFee(query: FeeQuery): Promise<number> {
     try {
       const { data } = await this.client.post<ProcolisTarifRow[]>('/tarification')
-      const row = Array.isArray(data) ? data.find((r) => r.IDWilaya === getWilayaCode(query.toWilaya)) : null
+      const wilayaCode = toCarrierWilaya(query.toWilaya)?.code
+      const row = Array.isArray(data) ? data.find((r) => r.IDWilaya === wilayaCode) : null
       const price = row?.Normal ?? row?.Domicile
       return typeof price === 'number' ? price : 0
     } catch (err: any) {
