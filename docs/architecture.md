@@ -361,10 +361,10 @@ Rules the layer enforces:
 - `POST /billing/checkout` creates a Chargily checkout for a plan with `metadata: { merchantId, plan }`, stores the pending plan/checkout on the subscription, and returns the checkout URL. Success/failure URLs return to `/dashboard/billing?checkout=success|failed`.
 - `POST /billing/webhook` verifies the Chargily HMAC over `req.rawBody`, parses `checkout.paid` / failed events, activates the subscription for one month on payment (clearing `cancelAtPeriodEnd`) and records an `Invoice` (unique by Chargily checkout id). The same plan paid before its end adds one month after that end; another plan, or a plan that ended, starts now. A checkout that already has an invoice changes nothing. Failed events clear the pending checkout. The route is exempt from CSRF.
 - `POST /billing/cancel` schedules cancellation at period end for active subscriptions; `POST /billing/reactivate` clears the scheduled cancellation before period end. Both return the refreshed summary; the Billing page confirms cancellation, shows the scheduled-end banner/note, and offers reactivation.
-- `modules/billing/billing.quota.ts` decides when the plan pauses the agent (`isPausedByPlan`). Orders and conversations are always saved, also at a limit or after the plan ended.
+- `modules/billing/billing.quota.ts` decides when the plan pauses the agent (`checkPlanPause`). Orders and conversations are always saved, also at a limit or after the plan ended.
   - The agent is paused for the whole shop when the plan ended (`expired`, `past_due`, `canceled`), or when the shop has more orders or conversations than the plan has. The last order of the plan is still served; the next one pauses the agent. Trial uses Base limits (`300` orders / `1,000` conversations per month); active plans use their `config/plans.ts` caps (`null` = unlimited), counted month by month from the period start, also when several months are paid.
   - A paused agent is like an agent that is off (see `mayMessageCustomer` in section 6.4): the customer gets no automatic message, and the merchant can answer from the Inbox or the phone.
-  - The merchant gets one `agent_paused` notification per period (`Subscription.pauseNotifiedAt`), and a new one when the plan ends. It is sent when the first automatic message is held back, so not at the exact minute the plan ends.
+  - The merchant gets one `agent_paused` notification per period (`Subscription.pauseNotifiedAt`), and a new one when the plan ends. It is sent at the first check: a new Shopify order, or any message or event for the agent. So it is not sent at the exact minute the plan ends, and not when the merchant turned the agent off.
   - Nothing is stored for the pause: it is computed for each message. It ends alone with a new month, a payment after the end, or another plan. The same plan paid before its end does not reset the month, so it does not end a pause from a limit. Messages and order confirmations held back during the pause are not sent later.
   - A Shopify order counts on the day it was made in Shopify (`Order.platformCreatedAt`), so old imported orders do not count. An order saved before this column gets its date at the next order sync.
 - Payment methods remain hosted-only through Chargily: no card details are stored, and the Billing page says so. Plan changes use hosted checkout; cancel/reactivate controls the subscription lifecycle.
@@ -863,7 +863,7 @@ Weak (details in the report):
 
 ### 12.5 Testing and delivery
 
-- `back` tests run with `npm test`. `src/__tests__/merchantSettings.test.ts` (settings from the API to the customer) is skipped unless `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set; use throwaway ones. `front`, `shared`, `contracts` have none.
+- `back` tests run with `npm test`. `src/__tests__/merchantSettings.test.ts` (settings from the API to the customer) and the other tests on real Postgres (like `*.postgres.test.ts`) are skipped unless `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set; use throwaway ones. `front`, `shared`, `contracts` have none.
 - `ecom_agent` has pytest tests in `ecom_agent/tests/` and evals in `ecom_agent/turn_evals/`.
   - Tests: from `ecom_agent/`, `uv pip install -r requirements-dev.txt`, then `pytest`.
     `requirements-dev.txt` adds pytest and Pydantic Evals to `requirements.txt`; the Docker image installs only `requirements.txt`.

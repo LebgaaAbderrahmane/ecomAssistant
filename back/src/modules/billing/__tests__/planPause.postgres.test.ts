@@ -172,6 +172,12 @@ describe('plan limit and plan end', { skip: !TEST_DATABASE_URL || !TEST_REDIS_UR
       assert.equal((await alerts()).length, 1);
     });
 
+    it('by a new Shopify order, also when WhatsApp is not connected', async () => {
+      await endedPlan();
+      await shopify().upsertOrders([shopifyOrder(1), shopifyOrder(2)]);
+      assert.equal((await alerts()).length, 1);
+    });
+
     it('at the next message when the alert could not be saved', async (t) => {
       await endedPlan();
       const broken = t.mock.method(load.notifications, 'createNotification', async () => { throw new Error('db down'); });

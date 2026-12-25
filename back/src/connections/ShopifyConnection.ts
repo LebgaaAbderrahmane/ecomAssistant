@@ -7,6 +7,7 @@ import { shopifyHttp, ShopifyError } from "./shopifyHttp";
 import { contactFromOrder, orderLinesFromShopify, orderDateFromShopify, orderNumberFromShopify, orderTotalFromShopify, type ShopifyVariant } from "./shopifyMapping";
 import { createUnknownProduct, upsertSingleProduct } from "../modules/products/products.service";
 import { wilayaOfCity } from "../modules/ai/tools/places";
+import { agentDeps } from "../modules/ai/agent.bridge";
 import { notificationService } from "../modules/whatsapp/notification.service";
 import { sendMissedOrderNotifications } from "../modules/whatsapp/whatsapp.controller";
 import { waitsForCodConfirmation } from "../modules/orders/confirmationRules";
@@ -550,6 +551,13 @@ export class ShopifyConnection extends AbstractStoreConnection {
       }
 
       saved.push({ id: created.id, merchantId: created.merchantId });
+    }
+
+    if (saved.length > 0) {
+      // Tells the merchant when the plan pauses the agent, also while WhatsApp is off and no message is tried.
+      await agentDeps.findShopSettings(this.merchantId).catch((err) => {
+        console.error(`[Shopify] The plan of merchant ${this.merchantId} was not checked:`, err);
+      });
     }
 
     return saved;

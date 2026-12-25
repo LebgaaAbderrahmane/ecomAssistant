@@ -46,7 +46,7 @@ const PAUSE_ALERTS: Record<PauseReason, { title: string; message: string }> = {
   limit_reached: {
     title: "Limite de votre plan atteinte",
     message:
-      "L'agent est en pause : il ne répond plus et n'envoie plus de messages. Les nouvelles commandes et les nouveaux messages sont enregistrés. Répondez vous-même à vos clients, ou changez de plan pour relancer l'agent.",
+      "L'agent est en pause : il ne répond plus et n'envoie plus de messages. Les nouvelles commandes et les nouveaux messages sont enregistrés. Répondez vous-même à vos clients, ou passez à un autre plan pour relancer l'agent tout de suite. Renouveler le même plan ne relance pas l'agent avant le mois suivant.",
   },
   plan_ended: {
     title: "Votre plan est terminé",
@@ -56,7 +56,7 @@ const PAUSE_ALERTS: Record<PauseReason, { title: string; message: string }> = {
 };
 
 /** True when the plan ended or its limit is passed: the agent is silent for the whole shop. The merchant is told once per period. */
-export async function isPausedByPlan(merchantId: string): Promise<boolean> {
+export async function checkPlanPause(merchantId: string): Promise<boolean> {
   const now = new Date();
   const subscription = await ensureSubscription(merchantId);
   const status = effectiveSubscriptionStatus(subscription, now);

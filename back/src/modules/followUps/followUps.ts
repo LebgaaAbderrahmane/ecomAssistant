@@ -112,7 +112,7 @@ export const runFollowUp = async (job: FollowUpJob, deps: RunDeps): Promise<stri
   if (conversation.followUpPlannedAt?.getTime() !== job.plannedAt) return 'plan was replaced';
   if (conversation.followUpsSent > job.step) return 'already sent';
   if (conversation.takenOverByHuman) return 'human owns conversation';
-  if (!(await deps.mayMessage(conversation))) return 'customer is blocked or agent is off';
+  if (!(await deps.mayMessage(conversation))) return 'customer is blocked, or agent is off or paused by the plan';
   if (!(await deps.followUpsEnabled(conversation.merchantId))) return 'follow-ups are off';
   if (await customerAnswered(conversation.id, job, deps)) return 'customer answered';
 

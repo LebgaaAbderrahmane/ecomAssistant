@@ -210,7 +210,7 @@ describe('runFollowUp', () => {
     const { world, plan, run } = makeWorld();
     await planFollowUps(conv, plan);
     world.allowed = false;
-    assert.equal(await runFollowUp(world.queue[0].job, run), 'customer is blocked or agent is off');
+    assert.equal(await runFollowUp(world.queue[0].job, run), 'customer is blocked, or agent is off or paused by the plan');
     assert.equal(world.requests.length, 0);
   });
 

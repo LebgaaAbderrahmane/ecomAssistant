@@ -1,7 +1,7 @@
 import prisma from '../../config/db.config';
 import { deliverAssistantReply } from '../whatsapp/reply.service';
 import { planFollowUpsFor } from '../followUps/followUps.plan';
-import { isPausedByPlan } from '../billing/billing.quota';
+import { checkPlanPause } from '../billing/billing.quota';
 import {
   agentProcessMessage,
   closeAgentClient,
@@ -98,7 +98,7 @@ const defaultDeps: AgentBridgeDeps = {
       shopName,
       isActive,
       // Not asked for an agent that is off: the merchant would be told that it is paused.
-      pausedByPlan: isActive && (await isPausedByPlan(merchantId)),
+      pausedByPlan: isActive && (await checkPlanPause(merchantId)),
       failedTurnLimit: agentConfig?.escalationThreshold ?? 0,
       tone: agentConfig?.tone ?? 'friendly',
       defaultLanguage: agentConfig?.defaultLanguage ?? 'auto',
