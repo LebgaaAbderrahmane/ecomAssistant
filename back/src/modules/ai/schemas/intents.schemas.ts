@@ -88,6 +88,7 @@ const InjectedExcludedProductIds = { excludedProductIds: z.string().optional() }
 export const SearchProductsArgsSchema = z.object({
   // Empty = browse the store's active in-stock catalog.
   product: z.string(),
+  photo: z.string().optional(),
   ...InjectedMerchantId,
   ...InjectedConversationId,
 });
