@@ -91,7 +91,7 @@ How the system works is in [architecture.md](architecture.md).
 - [ ] **Ship when the order is confirmed.** Create the parcel at the carrier and send the tracking number to the customer.
 - [x] **Delivery price table.** The merchant edits the price for each of the 58 wilayas. A default table comes with a new account.
 - [ ] **Real numbers on the home page.** Confirmation rate, average time to confirm, pending follow-ups, failed orders, and the latest escalations.
-- [x] **Subscriptions.** Plans, a 14-day free trial, enforced order/conversation limits, plan changes, cancel/reactivate, the billing page and invoices (Chargily hosted checkout; no stored cards).
+- [x] **Subscriptions.** Plans, a 14-day free trial, order/conversation limits that pause the agent, plan changes, cancel/reactivate, the billing page and invoices (Chargily hosted checkout; no stored cards).
 - [x] **Forgot and reset password pages.**
 - [ ] **Try the agent before going live.** The merchant chats with the agent on their own catalog.
 - [x] **Save onboarding progress.** The merchant continues where they stopped.

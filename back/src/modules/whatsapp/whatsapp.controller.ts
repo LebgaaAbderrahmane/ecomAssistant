@@ -214,20 +214,11 @@ export async function handleWebhook(
               console.log(`[WhatsApp] No customer found for phone=${phone}, ignoring`);
               return res.status(200).json({ status: "ignored" });
             }
-            try {
-              conversation = await conversationService.findOrCreateByCustomer(
-                waSession.merchantId,
-                customer.id,
-                customer.phone ?? phone,
-              );
-            } catch (err) {
-              const code = (err as { code?: string }).code;
-              if (code === 'PLAN_LIMIT_REACHED' || code === 'SUBSCRIPTION_INACTIVE') {
-                console.warn(`[WhatsApp] Inbound message ignored — ${(err as Error).message}`);
-                return res.status(200).json({ status: 'limit_reached' });
-              }
-              throw err;
-            }
+            conversation = await conversationService.findOrCreateByCustomer(
+              waSession.merchantId,
+              customer.id,
+              customer.phone ?? phone,
+            );
             console.log(`[WhatsApp] Auto-created conversation ${conversation.id} for customer ${customer.name}`);
           }
         }
@@ -825,7 +816,7 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
   });
 
   if (!(await mayMessageCustomer({ merchantId, customerId }))) {
-    console.log(`[WhatsApp] Skipping notification — agent is off or customer is blocked, order ${platformOrderId}`);
+    console.log(`[WhatsApp] Skipping notification — agent is off, paused by the plan, or customer is blocked, order ${platformOrderId}`);
     return;
   }
 
@@ -946,7 +937,7 @@ export async function sendDeliveryStatusNotification(order: {
   }
 
   if (!(await mayMessageCustomer({ merchantId, customerId }))) {
-    console.log(`[WhatsApp] Skipping delivery status — agent is off or customer is blocked, order ${platformOrderId}`);
+    console.log(`[WhatsApp] Skipping delivery status — agent is off, paused by the plan, or customer is blocked, order ${platformOrderId}`);
     return;
   }
 

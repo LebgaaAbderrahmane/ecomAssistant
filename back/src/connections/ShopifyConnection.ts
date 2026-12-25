@@ -4,13 +4,13 @@ import { redis } from "../config";
 import { decryptToken, encryptToken } from "../lib/crypto";
 import { mapShopifyOrderStatus, nextShopifyStatus, isRecentOrder, syncMayAsk } from "./shopifyOrderStatus";
 import { shopifyHttp, ShopifyError } from "./shopifyHttp";
-import { contactFromOrder, orderLinesFromShopify, orderNumberFromShopify, orderTotalFromShopify, type ShopifyVariant } from "./shopifyMapping";
+import { contactFromOrder, orderLinesFromShopify, orderDateFromShopify, orderNumberFromShopify, orderTotalFromShopify, type ShopifyVariant } from "./shopifyMapping";
 import { createUnknownProduct, upsertSingleProduct } from "../modules/products/products.service";
 import { wilayaOfCity } from "../modules/ai/tools/places";
+import { agentDeps } from "../modules/ai/agent.bridge";
 import { notificationService } from "../modules/whatsapp/notification.service";
 import { sendMissedOrderNotifications } from "../modules/whatsapp/whatsapp.controller";
 import { waitsForCodConfirmation } from "../modules/orders/confirmationRules";
-import { assertUsageLimit } from "../modules/billing/billing.quota";
 import {
   AbstractStoreConnection,
   OrderDetails,
@@ -439,17 +439,6 @@ export class ShopifyConnection extends AbstractStoreConnection {
     for (const o of orders) {
       if (await this.updateKnownOrder(o)) continue;
 
-      try {
-        await assertUsageLimit(this.merchantId, "orders");
-      } catch (err) {
-        const code = (err as { code?: string }).code;
-        if (code === "PLAN_LIMIT_REACHED" || code === "SUBSCRIPTION_INACTIVE") {
-          console.warn(`[Shopify] Skipping new order ${o.id} — ${(err as Error).message}`);
-          continue;
-        }
-        throw err;
-      }
-
       const mappedLines = orderLinesFromShopify(o);
       if (mappedLines.length === 0) {
         console.log(`[Shopify] Skipping order ${o.id} — no line items`);
@@ -521,6 +510,7 @@ export class ShopifyConnection extends AbstractStoreConnection {
             customerId: customer.id,
             platformOrderId: String(o.id),
             orderNumber: orderNumberFromShopify(o),
+            platformCreatedAt: orderDateFromShopify(o),
             // Shopify has no province list for Algeria, so the city tells the wilaya.
             wilaya: contact.wilaya || (await wilayaOfCity(contact.commune)),
             commune: contact.commune,
@@ -563,6 +553,13 @@ export class ShopifyConnection extends AbstractStoreConnection {
       saved.push({ id: created.id, merchantId: created.merchantId });
     }
 
+    if (saved.length > 0) {
+      // Tells the merchant when the plan pauses the agent, also while WhatsApp is off and no message is tried.
+      await agentDeps.findShopSettings(this.merchantId).catch((err) => {
+        console.error(`[Shopify] The plan of merchant ${this.merchantId} was not checked:`, err);
+      });
+    }
+
     return saved;
   }
 
@@ -575,14 +572,15 @@ export class ShopifyConnection extends AbstractStoreConnection {
 
     const status = nextShopifyStatus(existing.status, o.financial_status, o.cancelled_at);
     const orderNumber = existing.orderNumber ?? orderNumberFromShopify(o);
-    if (!status && orderNumber === existing.orderNumber) return true;
+    const platformCreatedAt = existing.platformCreatedAt ?? orderDateFromShopify(o);
+    if (!status && orderNumber === existing.orderNumber && platformCreatedAt === existing.platformCreatedAt) return true;
     if (status === "CANCELLED") {
       // A planned reminder would still ask the customer to confirm.
       await prisma.conversation.updateMany({ where: { currentOrderId: existing.id }, data: { followUpPlannedAt: null } });
     }
     const { count } = await prisma.order.updateMany({
       where: { id: existing.id, status: existing.status },
-      data: { status: status ?? undefined, orderNumber },
+      data: { status: status ?? undefined, orderNumber, platformCreatedAt },
     });
     // The status changed since it was read: decide again.
     return count > 0 || this.updateKnownOrder(o);

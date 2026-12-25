@@ -11,6 +11,8 @@ interface BridgeCustomer {
 export interface ShopSettings {
   shopName: string;
   isActive: boolean;
+  // The plan ended or its limit is passed.
+  pausedByPlan: boolean;
   failedTurnLimit: number;
   tone: string;
   defaultLanguage: string;
@@ -51,10 +53,11 @@ export const agentSettings = ({ failedTurnLimit, shopName, tone, defaultLanguage
 /** Why the customer must get no automatic answer, or null when the agent may answer. */
 export const silentReason = (
   customer: Pick<BridgeCustomer, 'blocked'> | null,
-  shop: Pick<ShopSettings, 'isActive'>,
+  shop: Pick<ShopSettings, 'isActive' | 'pausedByPlan'>,
 ): string | null => {
   if (customer?.blocked) return 'customer is blocked';
   if (!shop.isActive) return 'agent is turned off';
+  if (shop.pausedByPlan) return 'agent is paused by the plan';
   return null;
 };
 
@@ -64,7 +67,7 @@ export const silentReason = (
  * reply is persisted + sent by the backend; DECISION_ESCALATE / unavailability
  * hand the conversation to a human. An empty DECISION_REPLY means a later turn already
  * answered this message. A human-owned conversation, a blocked
- * customer and a shop whose agent is off never get an auto-reply. If the agent
+ * customer and a shop whose agent is off or paused by the plan never get an auto-reply. If the agent
  * call fails the error is rethrown so the job fails and BullMQ retries it; the last try
  * hands the conversation to a human, so no customer waits for ever. The customer is always told first.
  */

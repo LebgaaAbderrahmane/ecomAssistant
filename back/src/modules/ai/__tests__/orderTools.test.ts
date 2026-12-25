@@ -220,18 +220,6 @@ describe('a status that changes between the read and the write', () => {
   });
 });
 
-const activeSubscription = (planKey = 'max') => ({
-  findUnique: async () => ({
-    status: 'active',
-    planKey,
-    trialEndsAt: new Date(Date.now() + 86400000),
-    currentPeriodStart: new Date(Date.now() - 86400000),
-    currentPeriodEnd: new Date(Date.now() + 86400000),
-    cancelAtPeriodEnd: false,
-  }),
-  update: async () => ({}),
-});
-
 interface FakeProductRow {
   id: string;
   merchantId: string;
@@ -322,7 +310,6 @@ describe('createOrder', () => {
       }),
     ]);
     fakeModel('wilayaDeliveryCost', { findUnique: async () => ({ cost: 600 }) });
-    fakeModel('subscription', activeSubscription());
     fakeModel('order', { findFirst: async () => null, count: async () => 0 });
 
     const result = await executeTool(
@@ -361,7 +348,6 @@ describe('createOrder', () => {
       fakeModel('commune', { findMany: async () => [{ name: 'Es Senia' }] });
       fakeProducts([makeProduct({ id: 'p1', name: 'Shoes', price: 12000 })]);
       fakeModel('wilayaDeliveryCost', { findUnique: async () => ({ cost: 600 }) });
-      fakeModel('subscription', activeSubscription());
       fakeModel('order', { findFirst: async () => null, count: async () => 0 });
 
       const result = await executeTool('createOrder', {
@@ -388,7 +374,6 @@ describe('createOrder', () => {
       }),
     ]);
     fakeModel('wilayaDeliveryCost', { findUnique: async () => ({ cost: 600 }) });
-    fakeModel('subscription', activeSubscription());
     fakeModel('order', { findFirst: async () => null, count: async () => 0 });
 
     const result = await executeTool(
@@ -423,7 +408,6 @@ describe('createOrder', () => {
       makeProduct({ id: 'p-disabled', name: 'Hidden', agentEnabled: false }),
       makeProduct({ id: 'p-draft', name: 'Draft', available: false }),
     ]);
-    fakeModel('subscription', activeSubscription());
     fakeModel('order', { findFirst: async () => null, count: async () => 0 });
 
     for (const productId of ['p-other', 'p-disabled', 'p-draft']) {
@@ -445,7 +429,6 @@ describe('createOrder', () => {
       makeProduct({ id: 'p1', name: 'Shoes', price: 12000, currency: 'DZD' }),
       makeProduct({ id: 'p2', name: 'Import Bag', price: 50, currency: 'EUR' }),
     ]);
-    fakeModel('subscription', activeSubscription());
     fakeModel('order', { findFirst: async () => null, count: async () => 0 });
 
     const result = await executeTool(
@@ -480,7 +463,6 @@ describe('createOrder', () => {
         ],
       }),
     ]);
-    fakeModel('subscription', activeSubscription());
     fakeModel('order', { findFirst: async () => null, count: async () => 0 });
 
     const result = await executeTool(
@@ -503,7 +485,6 @@ describe('createOrder', () => {
       makeProduct({ id: 'p2', name: 'Casio', price: 4500 }),
       makeProduct({ id: 'p3', name: 'Hoodie', price: 6500 }),
     ]);
-    fakeModel('subscription', activeSubscription());
     fakeModel('order', { findFirst: async () => null, count: async () => 0 });
     const items = [
       { productId: 'p1', quantity: 1, unitPrice: 9500 },
@@ -530,7 +511,6 @@ describe('createOrder', () => {
     setupCreateTx();
     fakeModel('commune', { findMany: async () => [{ name: 'Es Senia' }] });
     fakeProducts([makeProduct({ id: 'p1', name: 'Nike', price: 11000 })]);
-    fakeModel('subscription', activeSubscription());
     fakeModel('order', { findFirst: async () => null, count: async () => 0 });
 
     const result = await executeTool(
@@ -563,7 +543,6 @@ describe('createOrder', () => {
         variants: [{ id: 'v-hoodie-m', title: 'M', option1: 'M', price: '6000', inventory_management: null }],
       }),
     ]);
-    fakeModel('subscription', activeSubscription());
     fakeModel('order', { findFirst: async () => null, count: async () => 0 });
 
     for (const [label, line] of [
@@ -607,23 +586,6 @@ describe('createOrder', () => {
     assert.equal(result.success, true);
     assert.equal(result.data?.orderId, 'o9');
     assert.equal(result.data?.productName, 'Nike');
-  });
-
-  it('refuses to create an order when the plan limit is reached', async () => {
-    fakeModel('commune', { findMany: async () => [{ name: 'Es Senia' }] });
-    fakeProducts([makeProduct({ id: 'p1', name: 'Nike', price: 12000 })]);
-    fakeModel('wilayaDeliveryCost', { findUnique: async () => ({ cost: 600 }) });
-    fakeModel('subscription', activeSubscription('base'));
-    fakeModel('order', { findFirst: async () => null, count: async () => 300 });
-
-    const result = await executeTool(
-      'createOrder',
-      { items: [{ productId: 'p1', quantity: 1 }], wilaya: 'Oran', commune: 'Es Senia', address: 'x', ...ids },
-      { idempotencyKey: 'draft-2' },
-    );
-
-    assert.equal(result.success, false);
-    assert.match(result.error ?? '', /subscription in Billing/);
   });
 });
 

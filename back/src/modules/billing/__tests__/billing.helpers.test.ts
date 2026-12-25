@@ -5,9 +5,9 @@ import {
   addMonths,
   billingPeriodFor,
   effectiveSubscriptionStatus,
-  evaluateUsageLimit,
   parseChargilyWebhook,
   planLimitsFor,
+  planPauseReason,
   TRIAL_DAYS,
 } from '../billing.helpers'
 
@@ -141,40 +141,16 @@ describe('billing lifecycle helpers', () => {
     assert.equal(planLimitsFor('expired', 'max'), null)
   })
 
-  it('evaluates subscription and usage limits', () => {
-    assert.deepEqual(
-      evaluateUsageLimit({ status: 'active', planKey: 'max', kind: 'orders', used: 1499 }),
-      { allowed: true, limit: 1500 },
-    )
-    assert.deepEqual(
-      evaluateUsageLimit({ status: 'active', planKey: 'max', kind: 'orders', used: 1500 }),
-      {
-        allowed: false,
-        status: 402,
-        code: 'PLAN_LIMIT_REACHED',
-        message: 'Your plan allows 1500 orders per month. Upgrade in Billing to continue.',
-        limit: 1500,
-      },
-    )
-    assert.deepEqual(
-      evaluateUsageLimit({ status: 'active', planKey: 'entreprise', kind: 'conversations', used: 99999 }),
-      { allowed: true, limit: null },
-    )
-    assert.equal(
-      evaluateUsageLimit({ status: 'expired', planKey: null, kind: 'orders', used: 0 }).allowed,
-      false,
-    )
-    assert.equal(
-      evaluateUsageLimit({ status: 'canceled', planKey: 'base', kind: 'conversations', used: 0 }).allowed,
-      false,
-    )
-    const trialLimit = evaluateUsageLimit({
-      status: 'trialing',
-      planKey: null,
-      kind: 'conversations',
-      used: 1000,
-    })
-    assert.equal(trialLimit.allowed, false)
-    assert.equal(trialLimit.allowed ? null : trialLimit.code, 'PLAN_LIMIT_REACHED')
+  it('pauses the agent after the last order or conversation of the plan, and when the plan ended', () => {
+    const none = { orders: 0, conversations: 0 }
+    const max = { status: 'active', planKey: 'max', ...none } as const
+    assert.equal(planPauseReason({ ...max, orders: 1500, conversations: 5000 }), null)
+    assert.equal(planPauseReason({ ...max, orders: 1501 }), 'limit_reached')
+    assert.equal(planPauseReason({ ...max, conversations: 5001 }), 'limit_reached')
+    assert.equal(planPauseReason({ status: 'active', planKey: 'entreprise', orders: 99999, conversations: 99999 }), null)
+    assert.equal(planPauseReason({ status: 'trialing', ...none, orders: 301 }), 'limit_reached')
+    for (const status of ['expired', 'past_due', 'canceled'] as const) {
+      assert.equal(planPauseReason({ status, planKey: 'max', ...none }), 'plan_ended')
+    }
   })
 })

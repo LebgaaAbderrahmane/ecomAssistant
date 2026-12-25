@@ -61,6 +61,7 @@ const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelati
   noAnswerAt: null,
   notifyPending: false,
   notifyFailures: 0,
+  platformCreatedAt: null,
   currency: 'DZD',
   createdAt: secondsAgo(300),
   updatedAt: secondsAgo(100),

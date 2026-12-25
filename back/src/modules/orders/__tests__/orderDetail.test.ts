@@ -56,6 +56,7 @@ const makeOrder = (overrides: Partial<OrderWithRelations> = {}): OrderWithRelati
   noAnswerAt: new Date('2026-12-17T10:00:00.000Z'),
   notifyPending: false,
   notifyFailures: 0,
+  platformCreatedAt: null,
   currency: 'DZD',
   createdAt: new Date('2026-12-16T09:00:00.000Z'),
   updatedAt: new Date('2026-12-17T10:00:00.000Z'),

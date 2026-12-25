@@ -5,6 +5,7 @@ import { runAgentBridge, type AgentBridgeDeps, type ShopSettings } from '../agen
 const shop: ShopSettings = {
   shopName: 'Dar Sneakers',
   isActive: true,
+  pausedByPlan: false,
   failedTurnLimit: 5,
   tone: 'formal',
   defaultLanguage: 'french',
@@ -210,6 +211,7 @@ describe('runAgentBridge stays silent', () => {
       { findCustomer: async () => ({ id: 'cus-1', name: 'Client', phone: '+21369999991', blocked: true }) },
     ],
     ['agent turned off', { findShopSettings: async () => ({ ...shop, isActive: false }) }],
+    ['agent paused by the plan', { findShopSettings: async () => ({ ...shop, pausedByPlan: true }) }],
   ];
 
   for (const [name, overrides] of silentCases) {

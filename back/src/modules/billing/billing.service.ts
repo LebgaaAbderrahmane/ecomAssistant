@@ -11,7 +11,7 @@ import {
   planLimitsFor,
   type ParsedChargilyEvent,
 } from "./billing.helpers";
-import { ensureSubscription } from "./billing.quota";
+import { ensureSubscription, usageIn } from "./billing.quota";
 
 const CHECKOUT_LOCALE = "ar";
 
@@ -20,23 +20,17 @@ export const billingService = {
 
   getSummary: async (merchantId: string) => {
     const now = new Date();
-    let subscription = await ensureSubscription(merchantId);
+    const subscription = await ensureSubscription(merchantId);
+    // Not saved: a payment can come at this moment, and the old status would replace it.
     const effectiveStatus = effectiveSubscriptionStatus(subscription, now);
-    if (effectiveStatus !== subscription.status) {
-      subscription = await prisma.subscription.update({
-        where: { merchantId },
-        data: { status: effectiveStatus },
-      });
-    }
 
     const period = billingPeriodFor(subscription, effectiveStatus, now);
     const periodStart = period.periodStart;
     const range = { gte: periodStart, lte: period.countRangeEnd };
     const displayPeriodEnd = period.displayPeriodEnd;
 
-    const [orders, conversations, messages, invoices] = await Promise.all([
-      prisma.order.count({ where: { merchantId, createdAt: range } }),
-      prisma.conversation.count({ where: { merchantId, createdAt: range } }),
+    const [{ orders, conversations }, messages, invoices] = await Promise.all([
+      usageIn(merchantId, period),
       prisma.message.count({
         where: { conversation: { merchantId }, createdAt: range },
       }),
@@ -148,14 +142,8 @@ export const billingService = {
 
   cancelSubscription: async (merchantId: string) => {
     const now = new Date();
-    let subscription = await ensureSubscription(merchantId);
+    const subscription = await ensureSubscription(merchantId);
     const status = effectiveSubscriptionStatus(subscription, now);
-    if (status !== subscription.status) {
-      subscription = await prisma.subscription.update({
-        where: { merchantId },
-        data: { status },
-      });
-    }
     if (status !== "active") {
       throw Object.assign(new Error("Only an active subscription can be canceled"), {
         status: 409,
@@ -173,14 +161,8 @@ export const billingService = {
 
   reactivateSubscription: async (merchantId: string) => {
     const now = new Date();
-    let subscription = await ensureSubscription(merchantId);
+    const subscription = await ensureSubscription(merchantId);
     const status = effectiveSubscriptionStatus(subscription, now);
-    if (status !== subscription.status) {
-      subscription = await prisma.subscription.update({
-        where: { merchantId },
-        data: { status },
-      });
-    }
     if (status !== "active") {
       throw Object.assign(new Error("Choose a plan to reactivate your subscription"), {
         status: 409,

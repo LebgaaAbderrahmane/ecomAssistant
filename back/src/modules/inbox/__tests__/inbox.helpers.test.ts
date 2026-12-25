@@ -96,6 +96,7 @@ describe('inbox helpers', () => {
       noAnswerAt: null,
       notifyPending: false,
       notifyFailures: 0,
+      platformCreatedAt: null,
       createdAt: new Date('2026-12-18T10:00:00.000Z'),
       updatedAt: new Date('2026-12-18T10:00:00.000Z'),
       items: [

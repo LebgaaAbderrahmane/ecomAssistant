@@ -1,6 +1,7 @@
 import prisma from '../../config/db.config';
 import { deliverAssistantReply } from '../whatsapp/reply.service';
 import { planFollowUpsFor } from '../followUps/followUps.plan';
+import { checkPlanPause } from '../billing/billing.quota';
 import {
   agentProcessMessage,
   closeAgentClient,
@@ -91,10 +92,13 @@ const defaultDeps: AgentBridgeDeps = {
         agentConfig: { select: { isActive: true, escalationThreshold: true, tone: true, defaultLanguage: true } },
       },
     });
+    // No settings yet means the merchant never activated the agent.
+    const isActive = agentConfig?.isActive ?? false;
     return {
       shopName,
-      // No settings yet means the merchant never activated the agent.
-      isActive: agentConfig?.isActive ?? false,
+      isActive,
+      // Not asked for an agent that is off: the merchant would be told that it is paused.
+      pausedByPlan: isActive && (await checkPlanPause(merchantId)),
       failedTurnLimit: agentConfig?.escalationThreshold ?? 0,
       tone: agentConfig?.tone ?? 'friendly',
       defaultLanguage: agentConfig?.defaultLanguage ?? 'auto',
@@ -102,7 +106,7 @@ const defaultDeps: AgentBridgeDeps = {
   },
 };
 
-/** False for a blocked customer or an agent that is off. Takeover is not checked here. */
+/** False for a blocked customer, or an agent that is off or paused by the plan. Takeover is not checked here. */
 export const mayMessageCustomer = async (conversation: { merchantId: string; customerId: string }): Promise<boolean> =>
   !silentReason(
     await defaultDeps.findCustomer(conversation.customerId),

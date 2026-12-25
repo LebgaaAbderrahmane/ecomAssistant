@@ -6,6 +6,7 @@ import type { ProcessMessageRequest } from '../../../grpc/agent.client';
 const shop: ShopSettings = {
   shopName: 'Dar Sneakers',
   isActive: true,
+  pausedByPlan: false,
   failedTurnLimit: 4,
   tone: 'friendly',
   defaultLanguage: 'auto',

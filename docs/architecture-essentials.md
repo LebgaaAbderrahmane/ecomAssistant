@@ -34,7 +34,7 @@ Two more folders are not services.
 3. `back` finds the merchant from the session id, and the customer from the phone number. If the customer is unknown (no order yet), the message is ignored.
 4. `back` saves a `Message` row. It transcribes voice notes and describes images first (not when the agent will stay silent, see step 6).
 5. `back` puts a job in the `message` queue. A worker takes it.
-6. The worker stops here when a human owns the chat, the customer is blocked, or the merchant turned the agent off. Otherwise it calls the agent over gRPC: `AgentService.ProcessMessage`. It sends ids and the merchant's settings.
+6. The worker stops here when a human owns the chat, the customer is blocked, the merchant turned the agent off, or the plan pauses it (plan ended or limit passed). Otherwise it calls the agent over gRPC: `AgentService.ProcessMessage`. It sends ids and the merchant's settings.
 7. The agent reads the message row from Postgres and runs one Turn (`turn/run.py::run_turn`).
 8. When the agent needs data or must write an order, it calls `back` over gRPC: `ToolService.ExecuteTool` (at most 2 reads and 2 writes per Turn).
 9. The agent returns a decision: reply, or escalate to a human (with the fixed text "a person will reply soon").

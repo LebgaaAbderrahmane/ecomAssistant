@@ -70,51 +70,25 @@ export function billingPeriodFor(
   }
 }
 
-export type BillingUsageKind = 'orders' | 'conversations'
-
-export type UsageLimitDecision =
-  | { allowed: true; limit: number | null }
-  | {
-      allowed: false
-      status: number
-      code: 'SUBSCRIPTION_INACTIVE' | 'PLAN_LIMIT_REACHED'
-      message: string
-      limit?: number
-    }
-
 export function planLimitsFor(status: BillingStatus, planKey?: string | null): PlanLimits | null {
   if (status === 'trialing') return PLANS.base.limits
   if (status === 'active' && planKey && planKey in PLANS) return PLANS[planKey as PlanKey].limits
   return null
 }
 
-export function evaluateUsageLimit(input: {
+export type PauseReason = 'plan_ended' | 'limit_reached'
+
+/** Why the plan pauses the agent, or null. The last order and the last conversation of the plan are still served. */
+export function planPauseReason(input: {
   status: BillingStatus
   planKey?: string | null
-  kind: BillingUsageKind
-  used: number
-}): UsageLimitDecision {
-  if (input.status !== 'trialing' && input.status !== 'active') {
-    return {
-      allowed: false,
-      status: 402,
-      code: 'SUBSCRIPTION_INACTIVE',
-      message: `Your subscription is ${input.status}. Choose a plan in Billing to continue.`,
-    }
-  }
-  const limits = planLimitsFor(input.status, input.planKey) ?? PLANS.base.limits
-  const limit = input.kind === 'orders' ? limits.ordersPerMonth : limits.conversationsPerMonth
-  if (limit === null) return { allowed: true, limit }
-  if (input.used >= limit) {
-    return {
-      allowed: false,
-      status: 402,
-      code: 'PLAN_LIMIT_REACHED',
-      message: `Your plan allows ${limit} ${input.kind} per month. Upgrade in Billing to continue.`,
-      limit,
-    }
-  }
-  return { allowed: true, limit }
+  orders: number
+  conversations: number
+}): PauseReason | null {
+  if (input.status !== 'trialing' && input.status !== 'active') return 'plan_ended'
+  const { ordersPerMonth, conversationsPerMonth } = planLimitsFor(input.status, input.planKey) ?? PLANS.base.limits
+  const over = (used: number, limit: number | null) => limit !== null && used > limit
+  return over(input.orders, ordersPerMonth) || over(input.conversations, conversationsPerMonth) ? 'limit_reached' : null
 }
 
 export interface ParsedChargilyEvent {
