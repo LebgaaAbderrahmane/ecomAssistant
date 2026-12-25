@@ -586,9 +586,7 @@ export class BaileysAdapter implements IWhatsAppEngine {
   async reactToMessage(chatId: string, messageId: string, emoji: string): Promise<void> {
     this.ensureReady();
     const target = await this.requireStored(messageId);
-    await this.sock!.sendMessage(this.sessionStore.toEngineSendJid(chatId), {
-      react: { text: emoji, key: target.key },
-    });
+    await this.sock!.sendMessage(this.sessionStore.toEngineSendJid(chatId), { react: { text: emoji, key: target.key } });
   }
 
   async deleteMessage(chatId: string, messageId: string, forEveryone = true): Promise<void> {
@@ -1306,7 +1304,8 @@ export class BaileysAdapter implements IWhatsAppEngine {
       if (hit?.exists && !lid && this.sock === sock) {
         this.noLidUntil.set(phone, Date.now() + BaileysAdapter.NO_LID_TTL_MS);
         if (this.noLidUntil.size > BaileysAdapter.NO_LID_MAX) {
-          this.noLidUntil.delete(this.noLidUntil.keys().next().value!);
+          const [oldest] = this.noLidUntil.keys();
+          this.noLidUntil.delete(oldest);
         }
       }
     } catch (err) {
