@@ -58,7 +58,7 @@ export const getProducts = async (
 
   const [products, total, shopConnection] = await Promise.all([
     prisma.product.findMany({
-      where: { ...where, ...cursorWhere },
+      where: { AND: [where, cursorWhere] },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: limit + 1,
     }),

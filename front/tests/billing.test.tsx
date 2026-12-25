@@ -158,8 +158,13 @@ describe('Billing page', () => {
     expect(await screen.findByText('Active subscription')).toBeInTheDocument()
     expect(screen.getByText('INV-2026-ABC123')).toBeInTheDocument()
     expect(screen.getByText('Paid')).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Current plan' }).length).toBeGreaterThan(0)
-    expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
+    expect(screen.getByText('Current plan')).toBeInTheDocument()
+
+    expect(screen.getByText(/^Adds one month after .*18.*2027$/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Renew for one month' }))
+    await waitFor(() =>
+      expect(apiMock.post).toHaveBeenCalledWith('/billing/checkout', { plan: 'max' }),
+    )
   })
 
   it('renders a dashboard notice with a billing link when payment is overdue', async () => {

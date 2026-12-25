@@ -38,6 +38,8 @@
     "description": "Change plans at any time. Payment is secured by Chargily.",
     "current": "Current plan",
     "choose": "Choose this plan",
+    "renew": "Renew for one month",
+    "renewNote": "Adds one month after {{date}}",
     "perMonth": "/ month",
     "checkoutError": "Could not start checkout.",
     "recommended": "Recommended",
