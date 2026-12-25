@@ -1300,6 +1300,7 @@ export class BaileysAdapter implements IWhatsAppEngine {
         this.sessionStore.addLidMappings([{ lid, pn: hit.jid }]);
         return `${userPart(lid)}@lid`;
       }
+      // shortcut: Baileys 6.7.23 hides a failed LID part as "no LID", so that is trusted until the TTL ends.
       // A logout during the lookup makes this the old login's answer.
       if (hit?.exists && !lid && this.sock === sock) {
         this.noLidUntil.set(phone, Date.now() + BaileysAdapter.NO_LID_TTL_MS);
