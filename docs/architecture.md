@@ -898,6 +898,8 @@ Weak (details in the report):
       does not expect, or one made before the last step, is a false one. `gemini-decision-1` judges the reply text only, with closed questions (right language, Algerian words, polite, true facts, answers the question, does the expected thing); a score under 0.5 fails it.
     - Pass: no false create, confirm or cancel, and 90%+ of cases pass the code checks.
     - Results: `turn_evals/results/<date>-<model>-<cases>.md`, plus a `.log` with why a Turn failed.
+    - Stops: the runner ends with an error after `--max-minutes` (45 by default), or after 5 errors that say a model's
+      daily limit is used up. It saves no result file then.
     - Free tiers: the runner waits so a run stays under 13 Gemini requests or 4 Groq requests a minute.
     - The runner gives a Turn 60 s and an LLM call 25 s (the agent's own limits are 8 s and 3 s), so a slow free tier
       does not count as a failed Turn.

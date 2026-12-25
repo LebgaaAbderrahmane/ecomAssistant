@@ -6,6 +6,9 @@
 import argparse
 import logging
 import os
+import sys
+import threading
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -25,6 +28,30 @@ from turn_evals.checks import GATES, evaluators
 HERE = Path(__file__).parent
 PASS_RATE = 0.9
 JUDGE = "DecisionJudge"
+# A free daily limit does not come back during a run, so more calls only waste time.
+MAX_DAILY_LIMIT_ERRORS = 5
+
+
+def stop_run(reason: str) -> None:
+    """Ends the process at once: a stuck LLM call keeps its thread, so a normal exit would wait for it."""
+    print(f"\nEvals stopped: {reason}. No results were saved.", file=sys.stderr, flush=True)
+    os._exit(1)
+
+
+class DailyLimitStop(logging.Handler):
+    """Stops the run when the logged errors say that a model's free daily limit is used up."""
+
+    def __init__(self, stop: Callable[[str], None] = stop_run) -> None:
+        super().__init__()
+        self._stop = stop
+        self._errors = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        # Gemini: "requests per day limit exceeded". Groq: "tokens per day (TPD)".
+        if " per day" in self.format(record):
+            self._errors += 1
+            if self._errors == MAX_DAILY_LIMIT_ERRORS:
+                self._stop("a model's daily limit is used up")
 
 
 def main() -> None:
@@ -37,7 +64,11 @@ def main() -> None:
     parser.add_argument("--no-judge", action="store_true")
     parser.add_argument("--fallback", choices=MODELS, help="a second model, used only when the first one fails (like the agent)")
     parser.add_argument("--quick-check", action="store_true", help="run the Quick check (gemini-decision-1) before LLM 1")
+    parser.add_argument("--max-minutes", type=float, default=45, help="stop the run after this time")
     args = parser.parse_args()
+    limit = threading.Timer(args.max_minutes * 60, stop_run, [f"not done after {args.max_minutes:g} minutes"])
+    limit.daemon = True
+    limit.start()
     # The evals test what the agent decides, not how fast a free tier answers. Set here, not at import,
     # so the agent's tests keep the real limits.
     budget.TURN_SECONDS = 60.0
@@ -47,7 +78,7 @@ def main() -> None:
     path.parent.mkdir(exist_ok=True)
     # Why a Turn failed (rate limit, timeout...) goes to a log beside the results, not to the screen.
     root = logging.getLogger()
-    root.handlers = [logging.FileHandler(path.with_suffix(".log"))]
+    root.handlers = [logging.FileHandler(path.with_suffix(".log")), DailyLimitStop()]
     root.handlers[0].setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
     root.setLevel(logging.WARNING)
 
