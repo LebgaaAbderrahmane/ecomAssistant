@@ -5,7 +5,7 @@ from turn.ai.prompts.templates import human_will_reply
 from turn.core.shop_settings import ShopSettings
 from turn.run import run_turn
 
-from .helpers import FakeQuickCheck, customer_says, down, goes_unanswered, never_called, phrases, understands
+from .helpers import FakeQuickCheck, customer_says, down, goes_unanswered, never_called, phrases, understands, wrote_before
 
 
 def test_the_shop_name_and_the_tone_reach_the_reply_prompt(make_deps):
@@ -69,7 +69,8 @@ def test_the_failed_turn_limit_decides_when_a_human_takes_over(make_deps):
     assert run_turn(customer_says("salam", message_id="m1", shop=shop), make_deps(down(), down())).escalation == "stuck"
 
 
-def test_the_language_setting_holds_when_the_quick_check_hands_over(make_deps):
+def test_the_language_setting_holds_when_the_quick_check_hands_over(make_deps, store):
+    wrote_before(store)
     deps = make_deps(never_called(), never_called(), FakeQuickCheck(wants_human=0.95))
 
     out = run_turn(customer_says("nheb nahder m3a wa7ed", shop=ShopSettings(language="arabic")), deps)

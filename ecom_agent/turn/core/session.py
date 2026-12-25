@@ -190,6 +190,8 @@ class Session(BaseModel):
     conversation_id: str
     state: State = State.BROWSING
     language: Language = "derdja_latin"
+    # False: `language` is only the start value, nobody has read a message yet.
+    customer_wrote: bool = False
     shown_products: list[Product] = []
     open_question: OpenQuestion | None = None
     # Cart changes of earlier messages that are still to handle, in the order they were said.

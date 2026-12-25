@@ -15,6 +15,7 @@ from turn.run import run_turn
 
 from .helpers import (
     FakeLLM, FakeQuickCheck, never_called, customer_says, down, goes_unanswered, handback, order_created, phrases, understands,
+    wrote_before,
 )
 from .test_chat_order import op, ordered, say
 
@@ -233,6 +234,7 @@ def test_the_message_sent_again_gets_its_answer(make_deps):
 
 
 def test_the_next_message_is_read_together_with_the_failed_one(make_deps, shop, store):
+    wrote_before(store)
     goes_unanswered(customer_says("la, dirli wa7da bark", message_id="m1"), make_deps(down(), phrases("...")))
     quick = FakeQuickCheck(yes=0.99)
     llm1 = understands(search="Nike")

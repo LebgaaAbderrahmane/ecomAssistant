@@ -81,6 +81,11 @@ def customer_says(
     )
 
 
+def wrote_before(store, conversation_id: str = "c1") -> None:
+    """LLM 1 always reads a customer's first message. This lets the Quick check read the next one."""
+    store.save(store.load(conversation_id).model_copy(update={"customer_wrote": True}))
+
+
 def goes_unanswered(turn: TurnInput, deps: TurnDeps) -> None:
     """A Failed Turn: no text for the customer, and back must send the message again."""
     with pytest.raises(TurnUnanswered):
