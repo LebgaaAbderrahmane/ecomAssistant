@@ -1299,6 +1299,9 @@ export class BaileysAdapter implements IWhatsAppEngine {
       }
       if (hit?.exists) {
         this.noLidUntil.set(phone, Date.now() + BaileysAdapter.NO_LID_TTL_MS);
+        if (this.noLidUntil.size > BaileysAdapter.NO_LID_MAX) {
+          this.noLidUntil.delete(this.noLidUntil.keys().next().value!);
+        }
       }
     } catch (err) {
       this.logger.debug('LID lookup for outbound chat failed; using phone JID', {

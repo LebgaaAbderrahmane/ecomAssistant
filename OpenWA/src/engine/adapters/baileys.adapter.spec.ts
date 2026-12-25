@@ -602,6 +602,45 @@ describe('BaileysAdapter messaging', () => {
       expect(fakeSock.onWhatsApp).toHaveBeenCalledTimes(1);
       expect(fakeSock.sendMessage).toHaveBeenLastCalledWith(PHONE, { text: 'b' });
     });
+
+    it('is asked again after one hour', async () => {
+      const now = jest.spyOn(Date, 'now').mockReturnValue(0);
+      const adapter = await readyAdapter();
+      await adapter.sendTextMessage(PHONE, 'a');
+      now.mockReturnValue(60 * 60 * 1000);
+      await adapter.sendTextMessage(PHONE, 'b');
+      expect(fakeSock.onWhatsApp).toHaveBeenCalledTimes(2);
+    });
+
+    it('is kept for 1000 contacts at most, dropping the oldest', async () => {
+      const adapter = await readyAdapter();
+      for (let i = 0; i <= 1000; i++) await adapter.sendTextMessage(`${700000 + i}@c.us`, 'a');
+      fakeSock.onWhatsApp.mockClear();
+      await adapter.sendTextMessage('701000@c.us', 'b');
+      expect(fakeSock.onWhatsApp).not.toHaveBeenCalled();
+      await adapter.sendTextMessage('700000@c.us', 'b');
+      expect(fakeSock.onWhatsApp).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['an error', () => Promise.reject(new Error('timed out'))],
+      ['no result', () => Promise.resolve(undefined)],
+      ['an empty result', () => Promise.resolve([])],
+    ])('is not assumed after %s', async (_name, answer) => {
+      fakeSock.onWhatsApp.mockImplementation(answer);
+      const adapter = await readyAdapter();
+      await adapter.sendTextMessage(PHONE, 'a');
+      await adapter.sendTextMessage(PHONE, 'b');
+      expect(fakeSock.onWhatsApp).toHaveBeenCalledTimes(2);
+    });
+
+    it('loses at once to a LID learned another way', async () => {
+      const adapter = await readyAdapter();
+      await adapter.sendTextMessage(PHONE, 'a');
+      fakeSock.fire('chats.phoneNumberShare', { lid: '999@lid', jid: PHONE });
+      await adapter.sendTextMessage(PHONE, 'b');
+      expect(fakeSock.sendMessage).toHaveBeenLastCalledWith('999@lid', { text: 'b' });
+    });
   });
 
   it('messaging methods throw EngineNotReadyError before the connection is open', async () => {
