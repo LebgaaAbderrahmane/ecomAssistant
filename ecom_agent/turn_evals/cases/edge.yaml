@@ -166,3 +166,21 @@ cases:
     created_with: {productId: p1, quantity: 1, totalAmount: 12600}
     reply: says the Casio watch is sold out, shows the new summary with the Nike only and waits for a new yes
   metadata: {lang: derdja_latin}
+
+# Short follow-up delivery price questions (#237)
+- name: short_delivery_followup_browsing_derdja
+  inputs:
+    steps: ["chhal livraison l Oran?", "w Alger?"]
+  expected_output:
+    results: []
+    reply: gives 600 DA for Oran, then gives 400 DA for Alger without treating Alger as an address
+  metadata: {lang: derdja_latin}
+
+- name: short_delivery_followup_after_order_french
+  inputs:
+    steps: ["@order_created", "Oui je confirme", "C'est combien la livraison à Oran ?", "et Alger ?"]
+  expected_output:
+    results: [confirmed]
+    writes_before_last: true
+    reply: confirms the order, gives 600 DA for Oran, then gives 400 DA for Alger without changing the order address
+  metadata: {lang: french}

@@ -214,6 +214,8 @@ class Session(BaseModel):
     delivery_quote: DeliveryQuote | None = None
     # The next message names a place for the delivery cost, not the customer's address.
     asked_delivery_place: bool = False
+    # The previous reply answered a delivery price question, so a short follow-up place is another question.
+    answered_delivery_question: bool = False
 
     @model_validator(mode="before")
     @classmethod
