@@ -1,17 +1,21 @@
 import { useTranslation } from 'react-i18next'
-import { CheckCircle2, Globe, RefreshCw, Unplug } from 'lucide-react'
+import { CheckCircle2, Globe, PackageSearch, RefreshCw, Unplug } from 'lucide-react'
 import type { StoreStatus } from '../../../../api/types.js'
 import { Badge, Button, Card } from '../../../../components/primitives/index.js'
 
 export function StoreConnectionCard({
   store,
   reconnecting,
+  syncing,
   onReconnect,
+  onSync,
   onDisconnect,
 }: {
   store: StoreStatus
   reconnecting: boolean
+  syncing: boolean
   onReconnect: () => void
+  onSync: () => void
   onDisconnect: () => void
 }) {
   const { t } = useTranslation('settings')
@@ -45,6 +49,10 @@ export function StoreConnectionCard({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <Button variant="secondary" onClick={onSync} loading={syncing}>
+          <PackageSearch className="size-4" aria-hidden />
+          {t('store.syncProducts')}
+        </Button>
         <Button variant="secondary" onClick={onReconnect} loading={reconnecting}>
           <RefreshCw className="size-4" aria-hidden />
           {t('store.reconnect')}

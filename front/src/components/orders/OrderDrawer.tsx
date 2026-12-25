@@ -69,7 +69,7 @@ export function OrderDrawer({
   const fatalError = query.isError && !rowOrder
 
   const title = order
-    ? t('drawer.title', { order: order.platformOrderId || order.id })
+    ? t('drawer.title', { order: order.orderNumber || order.id })
     : t('drawer.titleLoading')
 
   const paused = order?.conversation?.takenOverByHuman ?? false
@@ -225,7 +225,7 @@ export function OrderDrawer({
                 </DetailRow>
                 <DetailRow label={t('drawer.orderId')}>
                   <span className="font-mono text-xs tabular" dir="ltr">
-                    {order.platformOrderId}
+                    {order.orderNumber}
                   </span>
                 </DetailRow>
                 <DetailRow label={t('drawer.internalId')}>

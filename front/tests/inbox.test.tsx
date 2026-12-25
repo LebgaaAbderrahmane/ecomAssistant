@@ -83,7 +83,7 @@ function makeDetail(conversation: ConversationSummary, messages: InboxMessage[])
     context: {
       currentOrder: {
         id: 'o1',
-        platformOrderId: 'DEMO-1001',
+        orderNumber: 'DEMO-1001',
         items: [
           {
             id: 'item-1',
@@ -419,7 +419,7 @@ describe('Inbox', () => {
     const state = makeState(true)
     state.details['conv-a'].context.currentOrder = {
       id: 'o-multi',
-      platformOrderId: 'MULTI-200',
+      orderNumber: 'MULTI-200',
       items: [
         {
           id: 'l-1',

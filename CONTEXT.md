@@ -53,6 +53,10 @@ _Avoid_: pending call, flow
 A reminder the agent sends when the customer stops answering while a Draft is open or an order waits for COD confirmation. Any customer message stops the follow-ups.
 _Avoid_: nudge, relance
 
+**Order number**:
+The number people see for an order: the Shopify order name (`1001`), or `C-1`, `C-2`... for an order made in the app. The platform order id is internal.
+_Avoid_: order id
+
 **Cart**:
 The products in a Draft, each with its chosen option (if any) and a quantity. A line is one product and option: the same product in two options is two lines. At most 10 lines and 20 pieces per line. The customer can add, remove, replace a product or change a quantity.
 _Avoid_: basket, items

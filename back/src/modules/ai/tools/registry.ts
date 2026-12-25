@@ -29,6 +29,7 @@ import {
   roundMoney,
   totalOrderQuantity,
 } from '../../orders/orderItems';
+import { nextChatOrderNumber } from '../../orders/orderNumber';
 import { productOptions, resolveOrderVariant } from '../../../connections/productOptions';
 import {
   buildProductCatalog,
@@ -654,6 +655,7 @@ const createOrder: ToolHandler = async (entities, ctx) => {
             merchantId,
             customerId,
             platformOrderId,
+            orderNumber: await nextChatOrderNumber(tx, merchantId),
             wilaya,
             commune,
             address,

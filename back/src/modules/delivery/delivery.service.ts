@@ -4,6 +4,7 @@ import type { ParcelInput, ShipOrderInput, WebhookEvent } from './providers/type
 import type { WilayaCostRow } from './wilayaCosts.js'
 import { sendDeliveryStatusNotification } from '../whatsapp/whatsapp.controller.js'
 import { formatOrderItems } from '../orders/orderItems.js'
+import { shownOrderNumber } from '../orders/orderNumber.js'
 
 export const deliveryService = {
   async getConfig(merchantId: string) {
@@ -181,6 +182,7 @@ export const deliveryService = {
           customerPhone: order.customer?.phone ?? '',
           items: order.items,
           platformOrderId: order.platformOrderId,
+          orderNumber: shownOrderNumber(order),
           totalAmount: order.totalAmount,
           wilaya: order.wilaya,
           trackingNumber: order.trackingNumber ?? event.tracking,

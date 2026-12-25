@@ -36,7 +36,7 @@ const notificationsMock = vi.hoisted(() => ({
 
 const sampleOrder: Order = {
   id: 'order-1',
-  platformOrderId: 'DEMO-1001',
+  orderNumber: 'DEMO-1001',
   customerName: 'Amina Benali',
   customerPhone: '+213555000001',
   customer: { id: 'customer-1', name: 'Amina Benali', phone: '+213555000001' },

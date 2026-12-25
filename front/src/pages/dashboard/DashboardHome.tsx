@@ -83,7 +83,7 @@ function attentionActionKey(kind: string): string {
 }
 
 function orderHref(order: Order): string {
-  return `/dashboard/orders?search=${encodeURIComponent(order.platformOrderId || order.id)}`
+  return `/dashboard/orders?search=${encodeURIComponent(order.orderNumber || order.id)}`
 }
 
 function formatCount(value: number, language: string | undefined): string {
@@ -446,7 +446,7 @@ function RecentOrdersCard({
                         to={orderHref(order)}
                         className="text-brand-700 underline-offset-4 hover:underline dark:text-brand-300"
                       >
-                        {order.platformOrderId}
+                        #{order.orderNumber}
                       </Link>
                     </TableCell>
                     <TableCell>
@@ -494,7 +494,7 @@ function RecentOrdersCard({
                     to={orderHref(order)}
                     className="font-mono text-[13px] font-medium text-brand-700 underline-offset-4 hover:underline dark:text-brand-300"
                   >
-                    {order.platformOrderId}
+                    #{order.orderNumber}
                   </Link>
                   <StatusBadge
                     status={order.status}

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveCommune } from '../tools/places';
+import prisma from '../../../config/db.config';
+import { resolveCommune, wilayaOfCity } from '../tools/places';
 
 const LISTS: Record<number, string[]> = {
   6: ['Akbou', 'Sidi-Aich', 'Bejaia'],
@@ -54,5 +55,29 @@ describe('resolveCommune', () => {
 
   it('an unknown wilaya: null', async () => {
     assert.equal(await resolveCommune('Akbou', 'Paris', withAi('Akbou').deps), null);
+  });
+});
+
+describe('wilayaOfCity', () => {
+  it('reads the commune list once, also for cities asked at the same moment', async () => {
+    const list = [
+      { name: 'Es Senia', wilaya: 'Oran' },
+      { name: 'Akbou', wilaya: 'Béjaïa' },
+      { name: 'El Hassi', wilaya: 'Sétif' },
+      { name: 'El Hassi', wilaya: 'Khenchela' },
+    ];
+    // The first read fails, the second finds a database that is not seeded yet: neither is kept.
+    const answers = [() => assert.fail('no database'), () => []];
+    let reads = 0;
+    Object.defineProperty(prisma, 'commune', {
+      value: { findMany: async () => (answers[reads++] ?? (() => list))() },
+      configurable: true,
+    });
+
+    await assert.rejects(wilayaOfCity('Es Senia'), /no database/);
+    assert.equal(await wilayaOfCity('Es Senia'), '');
+    assert.deepEqual(await Promise.all(['es senia', 'Akbou', 'El Hassi', 'Nowhere'].map(wilayaOfCity)), ['Oran', 'Béjaïa', '', '']);
+    assert.equal(await wilayaOfCity('Akbou'), 'Béjaïa');
+    assert.equal(reads, 3);
   });
 });

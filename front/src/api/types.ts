@@ -25,7 +25,7 @@ export interface OrderLine {
 
 export interface Order {
   id: string
-  platformOrderId: string
+  orderNumber: string
   customerName: string
   customerPhone: string
   customer: { id: string; name: string | null; phone: string }
@@ -226,7 +226,7 @@ export interface InboxMessage {
 
 export interface InboxOrderContext {
   id: string
-  platformOrderId: string
+  orderNumber: string
   items: OrderLine[]
   totalAmount: number
   currency: string
@@ -251,7 +251,7 @@ export interface ConversationSummary {
   currentOrderId: string | null
   createdAt: string
   customer: InboxCustomer
-  currentOrder?: { id: string; platformOrderId: string; status: OrderStatus } | null
+  currentOrder?: { id: string; orderNumber: string; status: OrderStatus } | null
   lastMessage: InboxMessage | null
   unreadCount: number
 }

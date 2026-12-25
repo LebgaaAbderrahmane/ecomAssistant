@@ -15,6 +15,7 @@ import { AuthenticatedRequest } from "../../middlwares/auth.middlware";
 import { enqueueMessageJob, enqueueOrderCreatedEvent } from "../../queues/message.queue";
 import { applyOrderLinePlaceholders, buildOrderMessage } from "./orderMessage";
 import { formatOrderItems, type OrderLineLike } from "../orders/orderItems";
+import { shownOrderNumber } from "../orders/orderNumber";
 import { waitsForCodConfirmation } from "../orders/confirmationRules";
 import { mayMessageCustomer } from "../ai/agent.bridge";
 import { transcribeAudio } from "../ai/media/transcription.service";
@@ -794,6 +795,7 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
     include: { customer: true, items: { orderBy: { position: "asc" } } },
   });
   const { merchantId, customerId, platformOrderId } = order;
+  if (order.status === "CANCELLED") return;
   const phone = order.customer.phone;
 
   if (!phone) {
@@ -802,7 +804,7 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
       merchantId,
       "order_without_phone",
       "Commande sans numéro",
-      `La commande #${platformOrderId} (${formatOrderItems(order.items)}) n'a pas de numéro de téléphone. Le client n'a pas reçu de message.`,
+      `La commande #${shownOrderNumber(order)} (${formatOrderItems(order.items)}) n'a pas de numéro de téléphone. Le client n'a pas reçu de message.`,
       "/dashboard/orders",
     );
     return;
@@ -833,7 +835,7 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
 
   const text = buildOrderMessage(templates.orderConfirmation, {
     clientName: order.customer.name ?? "",
-    orderId: platformOrderId,
+    orderId: shownOrderNumber(order),
     items: order.items,
     totalAmount: order.totalAmount,
     currency: order.currency,
@@ -847,6 +849,8 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
     ({ messageId } = await send().catch(async (err) => {
       console.warn(`[WhatsApp] Order ${platformOrderId} not sent, trying once more:`, err);
       await new Promise((resolve) => setTimeout(resolve, SEND_AGAIN_MS));
+      const cancelled = await prisma.order.count({ where: { id, status: "CANCELLED" } });
+      if (cancelled) throw err;
       return send();
     }));
   } catch (err) {
@@ -896,6 +900,7 @@ export async function sendDeliveryStatusNotification(order: {
   customerPhone: string;
   items: readonly OrderLineLike[];
   platformOrderId: string;
+  orderNumber: string;
   totalAmount: number;
   wilaya: string;
   trackingNumber: string;
@@ -909,6 +914,7 @@ export async function sendDeliveryStatusNotification(order: {
     customerId,
     items,
     platformOrderId,
+    orderNumber,
     totalAmount,
     wilaya,
     orderId,
@@ -980,7 +986,7 @@ export async function sendDeliveryStatusNotification(order: {
   const text = applyOrderLinePlaceholders(
     template
       .replace(/\{clientName\}/g, customerName || "Client")
-      .replace(/\{orderId\}/g, platformOrderId)
+      .replace(/\{orderId\}/g, orderNumber)
       .replace(/\{trackingNumber\}/g, trackingNumber)
       .replace(/\{provider\}/g, provider)
       .replace(/\{totalAmount\}/g, totalAmount.toLocaleString("fr-FR"))

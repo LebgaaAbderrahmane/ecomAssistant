@@ -113,7 +113,7 @@ const COLUMN_WIDTH: Record<ColumnKey, string> = {
 }
 
 type SortKey =
-  | 'platformOrderId'
+  | 'orderNumber'
   | 'customerName'
   | 'customerPhone'
   | 'productName'
@@ -126,7 +126,7 @@ type SortKey =
 type SortDirection = 'asc' | 'desc'
 
 const COLUMN_SORT: Record<ColumnKey, SortKey> = {
-  orderId: 'platformOrderId',
+  orderId: 'orderNumber',
   customer: 'customerName',
   phone: 'customerPhone',
   product: 'productName',
@@ -138,7 +138,7 @@ const COLUMN_SORT: Record<ColumnKey, SortKey> = {
 }
 
 const SORT_KEYS: SortKey[] = [
-  'platformOrderId',
+  'orderNumber',
   'customerName',
   'customerPhone',
   'productName',
@@ -387,8 +387,8 @@ export function Orders() {
         case 'createdAt':
           primary = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
           break
-        case 'platformOrderId':
-          primary = collator.compare(a.platformOrderId, b.platformOrderId)
+        case 'orderNumber':
+          primary = collator.compare(a.orderNumber, b.orderNumber)
           break
         case 'customerName':
           primary = collator.compare(a.customerName, b.customerName)
@@ -421,7 +421,7 @@ export function Orders() {
 
   const orderLabelById = useMemo(() => {
     const labels: Record<string, string> = {}
-    for (const order of orders) labels[order.id] = order.platformOrderId || order.id
+    for (const order of orders) labels[order.id] = order.orderNumber || order.id
     return labels
   }, [orders])
 
@@ -720,10 +720,10 @@ export function Orders() {
               type="button"
               dir="ltr"
               onClick={() => openOrder(order.id)}
-              aria-label={t('actions.openOrder', { order: order.platformOrderId || order.id })}
+              aria-label={t('actions.openOrder', { order: order.orderNumber || order.id })}
               className="block max-w-full truncate text-start font-mono text-xs font-medium tabular text-brand-700 hover:underline dark:text-brand-300"
             >
-              #{order.platformOrderId}
+              #{order.orderNumber}
             </button>
           </TableCell>
         )
@@ -838,7 +838,7 @@ export function Orders() {
       order.status !== 'SHIPPED' &&
       order.status !== 'DELIVERED'
     const canShip = order.status === 'CONFIRMED' && !order.trackingNumber
-    const label = order.platformOrderId || order.id
+    const label = order.orderNumber || order.id
 
     return (
       <DropdownMenu>
@@ -1163,7 +1163,7 @@ export function Orders() {
                           label={
                             <span className="sr-only">
                               {t('actions.selectOrder', {
-                                order: order.platformOrderId || order.id,
+                                order: order.orderNumber || order.id,
                               })}
                             </span>
                           }
@@ -1221,7 +1221,7 @@ export function Orders() {
                       label={
                         <span className="sr-only">
                           {t('actions.selectOrder', {
-                            order: order.platformOrderId || order.id,
+                            order: order.orderNumber || order.id,
                           })}
                         </span>
                       }
@@ -1232,7 +1232,7 @@ export function Orders() {
                           type="button"
                           dir="ltr"
                           aria-label={t('actions.openOrder', {
-                            order: order.platformOrderId || order.id,
+                            order: order.orderNumber || order.id,
                           })}
                           onClick={(event) => {
                             event.stopPropagation()
@@ -1240,7 +1240,7 @@ export function Orders() {
                           }}
                           className="font-mono text-xs font-medium tabular text-brand-700 hover:underline dark:text-brand-300"
                         >
-                          #{order.platformOrderId}
+                          #{order.orderNumber}
                         </button>
                         <time
                           dateTime={order.createdAt}
@@ -1502,18 +1502,18 @@ export function Orders() {
         onClose={closeOrder}
         actionPending={actionPending}
         onConfirm={(order) =>
-          void runStatus('CONFIRMED', [order.id], order.platformOrderId || order.id)
+          void runStatus('CONFIRMED', [order.id], order.orderNumber || order.id)
         }
         onCancel={(order) =>
           setConfirmAction({
             kind: 'status',
             status: 'CANCELLED',
             ids: [order.id],
-            singleLabel: order.platformOrderId || order.id,
+            singleLabel: order.orderNumber || order.id,
           })
         }
         onHold={(order, hold) =>
-          void runHold(hold, [order.id], order.platformOrderId || order.id)
+          void runHold(hold, [order.id], order.orderNumber || order.id)
         }
         onTracking={(order) =>
           setTrackingTarget({ ids: [order.id], source: 'single' })

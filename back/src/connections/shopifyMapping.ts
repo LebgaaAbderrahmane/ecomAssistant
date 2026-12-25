@@ -16,8 +16,8 @@ export interface ShopifyVariant {
 }
 
 export const variantCanBuy = (v: ShopifyVariant): boolean =>
-  // No inventory_management: the merchant does not count the stock, so it is always for sale.
-  !v.inventory_management || v.inventory_policy === 'continue' || (v.inventory_quantity ?? 0) > 0;
+  // Null: the merchant does not count the stock, so it is always for sale. A missing field says nothing.
+  v.inventory_management === null || v.inventory_policy === 'continue' || (v.inventory_quantity ?? 0) > 0;
 
 /** Shopify names the single default variant "Default Title"; treat that as no option. */
 export const cleanOptionLabel = (raw: string | null | undefined): string => {
@@ -36,6 +36,10 @@ export interface MappedShopifyOrderLine {
   position: number;
 }
 
+/** The number the merchant sees in Shopify. Every screen and message adds its own "#". */
+export const orderNumberFromShopify = (o: any): string | null =>
+  String(o?.name ?? o?.order_number ?? '').replace(/^#/, '') || null;
+
 export const orderTotalFromShopify = (o: any): number =>
   parseFloat(String(o?.current_total_price ?? o?.total_price ?? '0'));
 
@@ -44,7 +48,8 @@ export const orderLinesFromShopify = (o: any): MappedShopifyOrderLine[] => {
   const mapped: MappedShopifyOrderLine[] = [];
   for (const item of rawItems) {
     const originalQuantity = Number(item.quantity ?? 0);
-    const quantity = Number(item.current_quantity ?? item.quantity ?? 0);
+    // A cancel can empty every line. The order is still kept, so a late "create" webhook finds it cancelled.
+    const quantity = Number((o.cancelled_at ? null : item.current_quantity) ?? item.quantity ?? 0);
     if (!Number.isFinite(quantity) || quantity <= 0) continue;
     const rawPriceStr = String(item.price ?? '0');
     const basePrice = parseFloat(rawPriceStr) || 0;
