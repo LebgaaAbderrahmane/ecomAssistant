@@ -245,11 +245,11 @@ _TEXT: dict[str, dict[Language, str]] = {
         "french": "Confirmez-vous votre commande ?",
         "arabic": "هل تؤكد طلبك؟",
     },
-    "ask_keep_order": {
-        "derdja_latin": "Nkhalliw la commande ta3ek?",
-        "derdja_arabic": "نخليو الكوموند تاعك؟",
-        "french": "Voulez-vous quand même garder votre commande ?",
-        "arabic": "هل تريد الاحتفاظ بطلبك رغم ذلك؟",
+    "ask_cancel_order": {
+        "derdja_latin": "Thab t'annuli la commande ta3ek?",
+        "derdja_arabic": "تحب تلغي الكوموند تاعك؟",
+        "french": "Voulez-vous annuler votre commande ?",
+        "arabic": "هل تريد إلغاء طلبك؟",
     },
     "order_confirmed": {
         "derdja_latin": "Saha! La commande ta3ek confirmée. Nab3atholek f a9rab wa9t.",

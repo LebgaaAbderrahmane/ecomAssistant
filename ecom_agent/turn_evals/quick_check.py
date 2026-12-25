@@ -13,10 +13,10 @@ from turn.ai.models import QUICK_CHECK_MODEL
 from turn.ai.quick_check import QUICK_CHECK_SECONDS, quick_check
 from turn.core.quick_check import ANGRY, MAX_EXTRA, WRITE_ANSWER, quick_understood
 from turn.core.understood import Understood
-from turn.core.session import ConfirmCodOrder, ConfirmSummary, KeepCodOrder, Session
+from turn.core.session import CancelCodOrder, ConfirmCodOrder, ConfirmSummary, Session
 
 HERE = Path(__file__).parent
-ASK = {"summary": ConfirmSummary(), "cod": ConfirmCodOrder(), "keep": KeepCodOrder(), "none": None}
+ASK = {"summary": ConfirmSummary(), "cod": ConfirmCodOrder(), "cancel": CancelCodOrder(), "none": None}
 
 
 def main() -> None:

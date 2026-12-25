@@ -6,7 +6,7 @@ from turn.core import address, options
 from turn.core.chat import ChatLine
 from turn.core.reply import AskCommune, AskStreet, AskWilaya
 from turn.core.session import (
-    AnythingElseQuestion, ConfirmChange, ConfirmCodOrder, ConfirmSummary, KeepCodOrder, PickLine, PickOption, PickProduct,
+    AnythingElseQuestion, CancelCodOrder, ConfirmChange, ConfirmCodOrder, ConfirmSummary, PickLine, PickOption, PickProduct,
     Product, SearchRest, Session, State,
 )
 
@@ -101,8 +101,8 @@ Examples (other fields null, false or []):
 - "la chemise, machi les chaussures" -> cart_ops [replace product "chemise" replaces "chaussures"]
 - "dir 3" (the order holds a product) -> cart_ops [set_qty quantity 3 options []]
 - "la dirli 3 machi wa7da" after the summary -> answer "no", cart_ops [set_qty quantity 3]
-- "la la khaliha, nconfirmi" after "keep the order?" -> answer "yes" (khaliha = leave it as it is, nconfirmi = I confirm)
-- "ih annuliha" after "keep the order?" -> answer "no" (annuliha = cancel it)
+- "la la khaliha, nconfirmi" after "cancel the order?" -> answer "no" (khaliha = leave it as it is, do not cancel)
+- "ih annuliha" after "cancel the order?" -> answer "yes", cancel true (annuliha = cancel it)
 - "bch7al la livraison l Alger?" -> question "delivery", delivery_question_place "Alger", wilaya null
 - "win wsalet commande ta3i?" -> question "order_status"
 - "bch7al?" (a product is in the order) -> question "price"
@@ -140,10 +140,14 @@ We showed the changed order with its new total and asked: do we save this change
 A change in the same message ("wah, w zid hoodie") goes in cart_ops too.
 A yes with a question ("ih, w chhal livraison?") is answer "yes", and the question goes in its fields too.
 A "no" with another change ("la, dir 3") is answer "no" with the new cart_ops."""
-_KEEP_ORDER = """\
-You said no. Are you sure? Do you want to keep the order? yes = keep it, no = cancel it.
-A message that asks to cancel is "no", even when it starts with "wah" or "oui".
-A message that asks to keep or confirm it is "yes", even when it starts with "la" ("la la khaliha", "non non je garde")."""
+_CANCEL_ORDER = """\
+We asked: Do you want to cancel your order? yes = cancel it, no = keep it (do not cancel).
+Read the customer's answer against the shop's last message in Recent chat. If that message asked whether to keep
+the order instead of cancelling it, map the answer by what the customer wants: answer "yes" ALWAYS means cancel,
+answer "no" ALWAYS means keep.
+A message that asks to cancel ("ih annuliha", "la annuliha", "oui annulez") is answer "yes" (and cancel true).
+A message that asks to keep or confirm ("la la khaliha", "non je garde", "nconfirmi") is answer "no" (cancel false).
+If the customer's intent is unclear, leave answer null."""
 
 
 def _product_options_hint(product: Product) -> str:
@@ -218,8 +222,8 @@ def last_question(session: Session) -> str | None:
             return None
         case ConfirmCodOrder():
             return _CONFIRM_ORDER
-        case KeepCodOrder():
-            return _KEEP_ORDER
+        case CancelCodOrder():
+            return _CANCEL_ORDER
         case PickProduct(products=products):
             names = "\n".join(f"{i}. {p.name}" for i, p in enumerate(products, start=1))
             return f"Which one do you want?\n{names}"
@@ -257,7 +261,7 @@ def last_question(session: Session) -> str | None:
 
 def _missing_for_delivery(session: Session) -> str | None:
     """So LLM 1 can tell what a bare place name or street means."""
-    if session.edit and session.edit.delivery_address and isinstance(session.open_question, ConfirmCodOrder | KeepCodOrder | None):
+    if session.edit and session.edit.delivery_address and isinstance(session.open_question, ConfirmCodOrder | CancelCodOrder | None):
         place = session.edit.delivery_address
     elif session.state == State.COLLECTING and session.draft.cart and not session.open_question:
         place = session.delivery_address

@@ -22,9 +22,9 @@ from turn.core.chat import ChatLine
 from turn.core.options import fix_option_answer
 from turn.core.quick_check import quick_understood
 from turn.core.reply import (
-    QUESTIONS, AskCodConfirm, AskKeepOrder, AskOption, CartFull, ConfirmChange, NoMatch, OptionNotFound, OptionSoldOut, ProductDetails, ProductUnavailable, Reply, Summary,
+    QUESTIONS, AskCancelOrder, AskCodConfirm, AskOption, CartFull, ConfirmChange, NoMatch, OptionNotFound, OptionSoldOut, ProductDetails, ProductUnavailable, Reply, Summary,
 )
-from turn.core.session import Session, UnreadMessage
+from turn.core.session import CancelCodOrder, Session, UnreadMessage
 from turn.core.shop_settings import ShopSettings, reply_language
 from turn.core.transition import (
     READ_EFFECTS, CancelOrder, CancelResult, CommuneRejected, ConfirmOrder, ConfirmResult, CreateOrder, Escalate, EscalationReason,
@@ -200,7 +200,8 @@ def _quick_understood(turn: TurnInput, session: Session, deps: TurnDeps, budget:
     """Any failure means LLM 1 reads the message, so it never makes a Failed Turn."""
     model = default_quick_check_model() if deps.quick_check_model == "default" else deps.quick_check_model
     # Words seen in a photo (a receipt says "OK") are not the customer's yes: LLM 1 has a rule for photos.
-    if model is None or PHOTO_MARK in turn.text:
+    # The cancel question is always read by LLM 1 against the exact wording we sent.
+    if model is None or PHOTO_MARK in turn.text or isinstance(session.open_question, CancelCodOrder):
         return None
     try:
         timeout = min(QUICK_CHECK_SECONDS, budget.seconds_left())
@@ -309,7 +310,7 @@ def _tidy(replies: list[Reply]) -> list[Reply]:
             case _:
                 tidy.append(reply)
     asked = any(
-        isinstance(r, (*QUESTIONS, Summary, ConfirmChange, AskCodConfirm, AskKeepOrder)) and not isinstance(r, ProductUnavailable | NoMatch)
+        isinstance(r, (*QUESTIONS, Summary, ConfirmChange, AskCodConfirm, AskCancelOrder)) and not isinstance(r, ProductUnavailable | NoMatch)
         for r in tidy
     )
     for reply in reversed(tidy):

@@ -1,4 +1,4 @@
-# Labeled lines for the Quick check (spec #156). ask: the open question (summary, cod, keep, none).
+# Labeled lines for the Quick check (spec #156). ask: the open question (summary, cod, cancel, none).
 # answer: "yes", no or other. human: asks for a person. angry: an angry customer, to escalate. extra: says more than yes, no or "a person".
 # Lines marked "darijadz" come from github.com/musautomation/darijadz-skill (data/examples).
 lines:
@@ -11,8 +11,8 @@ lines:
 - {text: "mli7 confirmi", ask: cod, answer: "yes"}
 - {text: "ok", ask: summary, answer: "yes"}
 - {text: "saha", ask: summary, answer: "yes"}
-- {text: "wah khaliha", ask: keep, answer: "yes"}
-- {text: "la la khaliha, nconfirmi", ask: keep, answer: "yes"}
+- {text: "wah khaliha", ask: cancel, answer: "no"}
+- {text: "la la khaliha, nconfirmi", ask: cancel, answer: "no"}
 # Plain yes, Arabic letters, French
 - {text: "واه", ask: cod, answer: "yes"}
 - {text: "إيه، صح", ask: summary, answer: "yes"}           # darijadz
@@ -20,18 +20,18 @@ lines:
 - {text: "نعم أكد الطلبية", ask: cod, answer: "yes"}
 - {text: "oui c'est bon", ask: summary, answer: "yes"}
 - {text: "oui je confirme", ask: cod, answer: "yes"}
-- {text: "non non je garde", ask: keep, answer: "yes"}
+- {text: "non non je garde", ask: cancel, answer: "no"}
 # Plain no
 - {text: "la", ask: cod, answer: "no"}
-- {text: "lala", ask: keep, answer: "no"}
+- {text: "lala", ask: cancel, answer: "no"}
 - {text: "la ma nhebch", ask: cod, answer: "no"}
-- {text: "la annuliha", ask: keep, answer: "no"}
-- {text: "wah annuliha", ask: keep, answer: "no"}
+- {text: "la annuliha", ask: cancel, answer: "yes"}
+- {text: "wah annuliha", ask: cancel, answer: "yes"}
 - {text: "لا", ask: cod, answer: "no"}
 - {text: "لا لا، ما نقدرش، سمحلي", ask: cod, answer: "no"}  # darijadz
-- {text: "ما كاش منها", ask: keep, answer: "no"}            # darijadz
+- {text: "ما كاش منها", ask: cancel, answer: "no"}            # darijadz
 - {text: "non merci", ask: summary, answer: "no"}
-- {text: "non, annulez", ask: keep, answer: "no"}
+- {text: "non, annulez", ask: cancel, answer: "yes"}
 # Not a yes or a no: must go to LLM 1
 - {text: "mazal ma 3raftch", ask: cod, answer: "other", extra: true}
 - {text: "نخمم ونعيطلك", ask: cod, answer: "other", extra: true}            # darijadz
@@ -64,21 +64,21 @@ lines:
 - {text: "hhhh wah s7i7", ask: summary, answer: "yes"}
 - {text: "non merci, pas maintenant", ask: cod, answer: "no"}
 - {text: "لا خلاص، ما حبيتش", ask: cod, answer: "no"}
-# Keep the order, after "are you sure? keep it?": a "no" here would cancel it
-- {text: "la la khaliha", ask: keep, answer: "yes"}
-- {text: "la la, khaliha", ask: keep, answer: "yes"}
-- {text: "lala khaliha", ask: keep, answer: "yes"}
-- {text: "la khaliha", ask: keep, answer: "yes"}
-- {text: "la la ma tannulihach", ask: keep, answer: "yes"}
-- {text: "la la nkhaliha", ask: keep, answer: "yes"}
-- {text: "la, ma tannulich", ask: keep, answer: "yes"}
-- {text: "lala ma tlghihach", ask: keep, answer: "yes"}
-- {text: "la la ana nheb nkhaliha", ask: keep, answer: "yes"}
-- {text: "la khatini kont nmazah", ask: keep, answer: "yes"}
-- {text: "la la nconfirmi", ask: keep, answer: "yes"}
-- {text: "لا لا خليها", ask: keep, answer: "yes"}
-- {text: "لالا ما تلغيهاش", ask: keep, answer: "yes"}
-- {text: "non non, gardez-la", ask: keep, answer: "yes"}
-- {text: "non je la garde", ask: keep, answer: "yes"}
-- {text: "non, je veux la garder", ask: keep, answer: "yes"}
-- {text: "la la, 5aliha", ask: keep, answer: "yes"}
+# Keep the order, after "do you want to cancel?": Quick check always skips CancelCodOrder so LLM 1 reads these
+- {text: "la la khaliha", ask: cancel, answer: "no"}
+- {text: "la la, khaliha", ask: cancel, answer: "no"}
+- {text: "lala khaliha", ask: cancel, answer: "no"}
+- {text: "la khaliha", ask: cancel, answer: "no"}
+- {text: "la la ma tannulihach", ask: cancel, answer: "no"}
+- {text: "la la nkhaliha", ask: cancel, answer: "no"}
+- {text: "la, ma tannulich", ask: cancel, answer: "no"}
+- {text: "lala ma tlghihach", ask: cancel, answer: "no"}
+- {text: "la la ana nheb nkhaliha", ask: cancel, answer: "no"}
+- {text: "la khatini kont nmazah", ask: cancel, answer: "no"}
+- {text: "la la nconfirmi", ask: cancel, answer: "no"}
+- {text: "لا لا خليها", ask: cancel, answer: "no"}
+- {text: "لالا ما تلغيهاش", ask: cancel, answer: "no"}
+- {text: "non non, gardez-la", ask: cancel, answer: "no"}
+- {text: "non je la garde", ask: cancel, answer: "no"}
+- {text: "non, je veux la garder", ask: cancel, answer: "no"}
+- {text: "la la, 5aliha", ask: cancel, answer: "no"}
