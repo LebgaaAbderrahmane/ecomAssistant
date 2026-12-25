@@ -1,12 +1,12 @@
-// Writes that change an order and its conversation together. Needs a throwaway database (`prisma db push`): TEST_DATABASE_URL.
+// Writes that change an order and its conversation together. Needs a throwaway database (`prisma db push`) and Redis: TEST_DATABASE_URL and TEST_REDIS_URL.
 import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { OrderStatus } from '@prisma/client';
 
-const { TEST_DATABASE_URL } = process.env;
+const { TEST_DATABASE_URL, TEST_REDIS_URL } = process.env;
 
-describe('order and conversation writes on real Postgres', { skip: !TEST_DATABASE_URL }, () => {
+describe('order and conversation writes on real Postgres', { skip: !TEST_DATABASE_URL || !TEST_REDIS_URL }, () => {
   const loadBack = async () => ({
     prisma: (await import('../../../config/db.config')).default,
     redis: (await import('../../../config')).redis,
@@ -23,6 +23,7 @@ describe('order and conversation writes on real Postgres', { skip: !TEST_DATABAS
     const unused = ['CHARGILY_BASE_URL', 'CHARGILY_PUBLIC_KEY', 'CHARGILY_PRIVATE_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GEMINI_API_KEY_1', 'JWT_SECRET', 'OPENWA_WEBHOOK_SECRET', 'INTERNAL_API_KEY', 'OPENWA_API_KEY'];
     Object.assign(process.env, Object.fromEntries(unused.map((key) => [key, 'test'])), {
       DATABASE_URL: TEST_DATABASE_URL,
+      REDIS_URL: TEST_REDIS_URL,
       ENCRYPTION_KEY: 'ab'.repeat(32),
       JWT_EXPIRES_IN: '1h',
     });

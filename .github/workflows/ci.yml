@@ -50,6 +50,23 @@ jobs:
 
   workspace:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.15-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: back_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci -d back_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7.4.7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -67,8 +84,24 @@ jobs:
         run: pnpm --filter @ecomassistant/front test:a11y
       - name: Front tests
         run: pnpm --filter @ecomassistant/front test
-      - name: Back tests
-        run: pnpm --filter ./back test
+      - name: Create the tables in the empty database
+        run: pnpm --filter ./back db:push --skip-generate
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/back_test
+      - name: Back tests (with Postgres and Redis, so no test is skipped)
+        # bash sets pipefail, so a failed test still fails the step through tee.
+        shell: bash
+        run: |
+          pnpm --filter ./back test | tee "$RUNNER_TEMP/back-tests.log"
+          # A skipped suite is not counted in "# skipped", so look at each result line.
+          if grep -E '^ *(not )?ok .* # SKIP' "$RUNNER_TEMP/back-tests.log"; then
+            echo "::error::Back tests were skipped"
+            exit 1
+          fi
+        env:
+          NODE_OPTIONS: --test-reporter=tap
+          TEST_DATABASE_URL: postgresql://ci:ci@localhost:5432/back_test
+          TEST_REDIS_URL: redis://localhost:6379
 
   landing:
     runs-on: ubuntu-latest
