@@ -40,6 +40,12 @@ export interface MappedShopifyOrderLine {
 export const orderNumberFromShopify = (o: any): string | null =>
   String(o?.name ?? o?.order_number ?? '').replace(/^#/, '') || null;
 
+/** The day the customer ordered. A first sync brings orders that are years old. */
+export const orderDateFromShopify = (o: any): Date | null => {
+  const date = new Date(o?.created_at ?? NaN);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
 export const orderTotalFromShopify = (o: any): number =>
   parseFloat(String(o?.current_total_price ?? o?.total_price ?? '0'));
 

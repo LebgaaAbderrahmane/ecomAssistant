@@ -19,7 +19,6 @@ import {
 } from '../schemas/intents.schemas';
 import { findDeliveryCost, resolveCommune } from './places';
 import { createOrderOnce } from './createOrderOnce';
-import { assertUsageLimit } from '../../billing/billing.quota';
 import { CHANGEABLE_ORDER_FILTER, judgeCancel, judgeConfirm, judgeModify } from './orderRules';
 import type { ToolErrorCode } from './errorCodes';
 import {
@@ -543,21 +542,6 @@ const createOrder: ToolHandler = async (entities, ctx) => {
         ? prisma.order.findFirst({ where: { merchantId, customerId, platformOrderId }, include: ORDER_ITEMS_INCLUDE })
         : null,
     create: async () => {
-      try {
-        await assertUsageLimit(merchantId, 'orders');
-      } catch (err) {
-        if ((err as { code?: string }).code === 'PLAN_LIMIT_REACHED' || (err as { code?: string }).code === 'SUBSCRIPTION_INACTIVE') {
-          return {
-            ok: false,
-            failure: {
-              success: false,
-              errorCode: 'INTERNAL',
-              error: 'This store cannot create new orders right now. The merchant needs to review their subscription in Billing.',
-            },
-          };
-        }
-        throw err;
-      }
       const place = await resolveCommune(communeInput, wilayaInput);
       if (!place) return { ok: false, failure: unknownCommune(communeInput, wilayaInput) };
       const { wilaya, commune } = place;

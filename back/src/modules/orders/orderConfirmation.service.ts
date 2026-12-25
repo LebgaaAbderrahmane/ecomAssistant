@@ -17,7 +17,7 @@ export const sendOrderConfirmation = async (orderId: string) => {
   }
 
   if (!(await mayMessageCustomer(order))) {
-    console.log(`[orders] Order ${orderId}: agent is off or customer is blocked, no confirmation sent`);
+    console.log(`[orders] Order ${orderId}: agent is off, paused by the plan, or customer is blocked, no confirmation sent`);
     return;
   }
 

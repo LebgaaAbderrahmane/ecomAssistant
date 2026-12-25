@@ -6,7 +6,7 @@ import type { ProcessMessageRequest, ProcessMessageResponse } from '../../../grp
 const HOUR = 3_600_000;
 const asked = new Date('2026-01-01T10:00:00Z');
 
-const shop = { shopName: 'Dar', isActive: true, failedTurnLimit: 4, tone: 'friendly', defaultLanguage: 'auto' };
+const shop = { shopName: 'Dar', isActive: true, pausedByPlan: false, failedTurnLimit: 4, tone: 'friendly', defaultLanguage: 'auto' };
 
 // One in-memory world shared by the planner and the runner, with a fake clock, queue, agent and send.
 const makeWorld = (hours = [2, 24, 48]) => {
