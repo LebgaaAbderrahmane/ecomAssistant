@@ -39,6 +39,7 @@ Never guess. Only fill what the message says.
   When the customer wants to order the product, put it in cart_ops instead and leave search null.
   A price, stock or details question that names no product is about the last product in the customer's order, or the
   only product we showed: put that product's name in search. If there is none, leave search null.
+  A delivery question that names no product leaves search null.
 - question: what the customer asks about, when the message asks something: price ("bch7al"), delivery (cost or
   time of the delivery), stock (is it available), order_status (where is my order, did it ship), products
   (what the store has / the catalog: "wach kayen les produits", "what do you have", "qu'est-ce que vous avez"),
@@ -79,6 +80,9 @@ Never guess. Only fill what the message says.
   its numbers. One place name with nothing else is the wilaya, or the commune when "Missing for delivery" says the
   commune. A place they only ask about ("delivery to Alger, how much?") is not their delivery place: leave these
   null and use delivery_question_place.
+- name: the customer's own name, only when they say it is theirs or answer who the order is for ("ana Karim", "smiti
+  Amina", "au nom de Karim Test"). Write the name alone, in their letters. The name of a street, a product, the shop or
+  another person they talk about is not their name.
 
 Examples (other fields null, false or []):
 - "3andkom Nike?" -> search "Nike", question "other"
@@ -104,6 +108,7 @@ Examples (other fields null, false or []):
 - "bch7al?" (a product is in the order) -> question "price"
 - "khlas, ma bghitch" -> cancel true
 - "Oran, Es Senia" -> wilaya "Oran", commune "Es Senia"
+- "smiti Karim Test, Oran" -> name "Karim Test", wilaya "Oran"
 - "cité 200 logements" -> street "cité 200 logements", cart_ops []
 """
 
@@ -111,9 +116,13 @@ Examples (other fields null, false or []):
 _PHOTO = """\
 "[Photo: ...]" is our description of a photo the customer sent, not the customer's words. Use it only to know which
 product they mean: "hadi" (this one) next to a photo is the product in the photo, by a short name (brand and kind).
-A photo of a product with no other words, or with only a question, is a search for it. Never take answer, cancel,
-angry, wants_human, a quantity, an address or the language from the description.
+A photo of a product with no other words is a search for it. When the customer writes words with the photo, read the words
+first: a question in them always goes in question (and delivery_question_place), and the photo only says which product it is
+about. A delivery or order_status question leaves search null. Never take answer, cancel, angry, wants_human, a name, a quantity,
+an address or the language from the description.
 - "chhal hadi? [Photo: a black Nike running shoe]" -> search "Nike", question "price"
+- "ch7al la livraison l Oran? [Photo: a black Nike running shoe]" -> question "delivery", delivery_question_place "Oran", search null
+- "win rahi la commande ta3i? [Photo: a parcel]" -> question "order_status", search null
 - "nheb hadi [Photo: a Casio watch, steel bracelet]" -> cart_ops [add product "Casio"]
 - "[Photo: a payment receipt, transaction confirmed]" -> every field null, false or []"""
 

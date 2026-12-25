@@ -13,7 +13,7 @@ from turn.core.reply import (
     QuantityTooHigh, Reply, StillThere, Summary,
 )
 from turn.core.session import (
-    AnythingElseQuestion, CartItem, ConfirmChange, ConfirmCodOrder, ConfirmSummary, DeliveryAddress, KeepCodOrder,
+    AnythingElseQuestion, CartItem, ConfirmChange, ConfirmCodOrder, ConfirmSummary, DeliveryAddress, DeliveryQuote, KeepCodOrder,
     OrderEdit, PickLine, PickOption, PickProduct, PlacedOrder, Product, OpenQuestion, SearchRest, Session, State,
 )
 from turn.core.understood import CartOp, Understood
@@ -23,6 +23,8 @@ LEFT_OUT = (ProductUnavailable, NoMatch, CartFull, OnlyKept)
 
 # Each search costs Turn time. The products over this wait for the next message.
 MAX_SEARCHES = 6
+# Messages in a row the agent did not understand. Then a human answers, or the same question comes for ever.
+MAX_NOT_UNDERSTOOD = 3
 
 @dataclass(frozen=True)
 class SearchProducts:
@@ -65,6 +67,7 @@ class CreateOrder:
     draft_id: str
     items: list[CartItem]
     delivery_address: DeliveryAddress
+    customer_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -81,7 +84,7 @@ class ModifyOrder:
     silent: bool = False
 
 
-EscalationReason = Literal["refund", "angry", "asked_human", "stuck"]
+EscalationReason = Literal["refund", "angry", "asked_human", "stuck", "not_understood"]
 
 
 @dataclass(frozen=True)
@@ -95,8 +98,8 @@ class Escalate:
 class CalculateShipping:
     wilaya: str
     cart_before: list[CartItem] | None = field(default=None, compare=False)
-    # The new wilaya of an order edit, not a question of the customer.
-    for_edit: bool = False
+    # "edit": the new wilaya of an order edit. "summary": the delivery line of the Summary.
+    purpose: Literal["question", "edit", "summary"] = "question"
 
 
 @dataclass(frozen=True)
@@ -134,7 +137,7 @@ class HandbackReceived:
 
 @dataclass(frozen=True)
 class FollowUpDue:
-    """The customer stopped answering. Nothing changes in the Session."""
+    """The customer stopped answering."""
 
 
 @dataclass(frozen=True)
@@ -263,6 +266,7 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
             session.asked_delivery_place = False
             return session, []
         case HandbackReceived():
+            session.not_understood = 0
             session.asked_delivery_place = False
             return session, [ReadOrder(purpose="handback")]
         case OrderRead(request=ReadOrder(purpose="handback"), order=order):
@@ -276,10 +280,17 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
             session.failed_turns = 0
             # Only the next message answers "for which wilaya?". The prompt reads it as a delivery question.
             session.asked_delivery_place = False
+            session.customer_name = event.name or session.customer_name
             reason = "asked_human" if event.wants_human else "angry" if event.angry else None
             if reason:
+                session.not_understood = 0
                 session.language = event.language
                 return session, [Escalate(reason=reason)]
+            session.not_understood = session.not_understood + 1 if _not_understood(session, event) else 0
+            if session.not_understood >= MAX_NOT_UNDERSTOOD:
+                session.not_understood = 0
+                session.language = event.language
+                return session, [Escalate(reason="not_understood")]
     match session.state:
         case State.BROWSING | State.COLLECTING | State.SUMMARY_SENT:
             return session, _shopping(session, event)
@@ -299,8 +310,8 @@ def _follow_up(session: Session) -> list[Effect]:
         case KeepCodOrder():
             return []
         case _ if session.draft and session.state in (State.COLLECTING, State.SUMMARY_SENT):
-            # A copy: a PickProduct question resets shown_products, and a Follow-up changes nothing.
-            question = _next_question(session.model_copy(deep=True))
+            # A copy: a PickProduct question resets shown_products. Only a Summary with no delivery price yet reads one.
+            return _ask_again(session.model_copy(deep=True), StillThere())
         case _:
             return []
     return [Say(reply=StillThere()), Say(reply=question)]
@@ -325,6 +336,9 @@ def _shopping(session: Session, event: StateEvent) -> list[Effect]:
     match event:
         case Understood():
             return _message(session, event)
+        case ShippingFound(request=CalculateShipping(purpose="summary") as request, cost=cost):
+            session.delivery_quote = DeliveryQuote(wilaya=request.wilaya, cost=cost)
+            return _finish(session, request.cart_before or [], [])
         case ShippingFound(request=request, cost=cost):
             return _answered(session, request.cart_before, [_delivery_answer(request.wilaya, cost)])
         case CommuneFound(request=request, wilaya=wilaya, commune=commune):
@@ -590,7 +604,7 @@ def _keeps_question(msg: Understood) -> bool:
 
 
 def _is_ordered_product(session: Session, query: str) -> bool:
-    items = session.order.cart if session.order else []
+    items = [*(session.order.cart if session.order else []), *_lines(session)]
     return bool(items and cart.match_name(query, [i.product for i in items]))
 
 
@@ -640,8 +654,15 @@ def _heard_nothing(msg: Understood) -> bool:
     return (
         msg.answer is None and not msg.cancel and msg.search is None and msg.question in (None, "other")
         and msg.delivery_question_place is None and not msg.cart_ops
-        and not (msg.wilaya or msg.commune or msg.street)
+        and not (msg.wilaya or msg.commune or msg.street or msg.name)
     )
+
+
+def _not_understood(session: Session, msg: Understood) -> bool:
+    """A greeting, or a thank you after the order, is not one: nothing waits for an answer."""
+    done = session.state == State.ORDERED and session.edit is None
+    waits = not done and bool(session.draft or session.open_question or session.edit)
+    return _heard_nothing(msg) and (waits or msg.question == "other")
 
 
 def _run_cart_ops(
@@ -688,7 +709,7 @@ def _message(session: Session, msg: Understood) -> list[Effect]:
     if _heard_nothing(msg):
         if session.draft or session.open_question:
             # Nothing changes: the open question stays and comes again.
-            return [Say(reply=NotUnderstood()), Say(reply=_next_question(session))]
+            return _ask_again(session, NotUnderstood())
         return [Say(reply=HowCanIHelp())]
     if msg.cancel:
         waited = isinstance(session.open_question, PickProduct | PickLine | SearchRest)
@@ -700,6 +721,8 @@ def _message(session: Session, msg: Understood) -> list[Effect]:
     before, address_before = _cart(session), session.delivery_address.model_copy()
     # An open question waits for this message only.
     question, session.open_question = session.open_question, None
+    if not isinstance(question, ConfirmSummary):
+        session.delivery_quote = None
     address.update(session.delivery_address, msg.wilaya, msg.commune, msg.street)
     ops, effects = _run_cart_ops(session, question, msg)
     if not any(isinstance(e, ToolCall) for e in effects):
@@ -1006,7 +1029,7 @@ def _ends_with_summary(effects: list[Effect]) -> bool:
 def _create_order(session: Session) -> CreateOrder:
     return CreateOrder(
         draft_id=session.draft.id, items=_cart(session),
-        delivery_address=session.delivery_address.model_copy(),
+        delivery_address=session.delivery_address.model_copy(), customer_name=session.customer_name,
     )
 
 
@@ -1232,6 +1255,8 @@ def _finish(session: Session, before: list[CartItem], effects: list[Effect]) -> 
         effects.append(Say(reply=CartChanged(cart=now)))
     if reply:
         if isinstance(reply, Summary):
+            if _needs_quote(session):
+                return [*effects, _quote(session, before)]
             session.state = State.SUMMARY_SENT
             session.open_question = ConfirmSummary()
         effects.append(Say(reply=reply))
@@ -1299,6 +1324,22 @@ def _next_cart_question(session: Session) -> Reply | None:
     return None
 
 
+def _needs_quote(session: Session) -> bool:
+    quote = session.delivery_quote
+    return quote is None or quote.wilaya != session.delivery_address.wilaya
+
+
+def _quote(session: Session, before: list[CartItem]) -> CalculateShipping:
+    return CalculateShipping(wilaya=session.delivery_address.wilaya, cart_before=before, purpose="summary")
+
+
+def _ask_again(session: Session, lead: Reply) -> list[Effect]:
+    question = _next_question(session)
+    if isinstance(question, Summary) and _needs_quote(session):
+        return [Say(reply=lead), _quote(session, _cart(session))]
+    return [Say(reply=lead), Say(reply=question)]
+
+
 def _next_question(session: Session) -> Reply:
     cart_q = _next_cart_question(session)
     if cart_q is not None:
@@ -1309,9 +1350,15 @@ def _next_question(session: Session) -> Reply:
     missing = address.next_reply(session.delivery_address)
     if missing:
         return missing
+    items_total = sum((i.unit_price() * i.quantity for i in draft.cart), Decimal(0))
+    # Delivery is in DZD: back never adds it to a price in another currency.
+    known = session.delivery_quote if draft.cart[0].product.currency == "DZD" and not _needs_quote(session) else None
+    cost = known.cost if known else None
     return Summary(
         cart=_cart(session),
-        items_total=sum((i.unit_price() * i.quantity for i in draft.cart), Decimal(0)),
+        items_total=items_total,
+        delivery_cost=cost,
+        total=None if cost is None else items_total + cost,
         delivery_address=session.delivery_address.model_copy(),
     )
 
@@ -1389,7 +1436,7 @@ def _order_event(session: Session, event: StateEvent) -> list[Effect]:
         case SearchResult(request=SearchProducts(query=query), products=products):
             answer = _found_answer(session, event) if products else Say(reply=NoMatch(query=query))
             return _with_open_order_question(session, [answer])
-        case ShippingFound(request=CalculateShipping(for_edit=True) as request, cost=cost):
+        case ShippingFound(request=CalculateShipping(purpose="edit") as request, cost=cost):
             if session.edit and session.order:
                 session.edit.priced_wilaya = request.wilaya
                 # No cost for this wilaya: back keeps the old one.
@@ -1624,7 +1671,7 @@ def _finish_edit(session: Session, effects: list[Effect]) -> list[Effect]:
         and place.wilaya.casefold() != (order.delivery_address.wilaya or "").casefold()
     ):
         if edit.priced_wilaya != place.wilaya:
-            return [*effects, CalculateShipping(wilaya=place.wilaya, for_edit=True)]
+            return [*effects, CalculateShipping(wilaya=place.wilaya, purpose="edit")]
         new_delivery = edit.delivery_cost
     new_total = orders.recalculate_total(old_total, order.cart, edit.cart, order.delivery_cost, new_delivery)
     if new_total != old_total:
@@ -1696,10 +1743,11 @@ def _after_modify(session: Session, request: ModifyOrder, res: ModifyResult) -> 
         if request.silent:
             return [ConfirmOrder()]
         return [Say(reply=_order_changed_reply(session, request, res)), ConfirmOrder()]
-    if session.state == State.COD_PENDING:
+    if session.state == State.COD_PENDING and not (order and order.confirmed):
         session.open_question = KeepCodOrder() if cod_q == "keep" else ConfirmCodOrder()
     else:
-        session.open_question = None
+        # A confirmed order the customer changes is one they keep: nothing is left to ask.
+        _cod_done(session)
     return _with_open_order_question(session, [Say(reply=_order_changed_reply(session, request, res))])
 
 

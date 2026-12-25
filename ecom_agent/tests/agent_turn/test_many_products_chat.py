@@ -164,7 +164,7 @@ def test_a_changed_price_at_the_yes_makes_no_order(make_deps, shop, store):
     reply = say(make_deps, "wah", answer="yes")
 
     assert shop.done == []
-    assert "11000 DZD" in reply and "5000 DZD" in reply and "Total (bla livraison): 16000 DZD" in reply
+    assert "11000 DZD" in reply and "5000 DZD" in reply and "Total: 16600 DZD" in reply
     say(make_deps, "ih", answer="yes")
     assert shop.done == ["created", "confirmed"]
 

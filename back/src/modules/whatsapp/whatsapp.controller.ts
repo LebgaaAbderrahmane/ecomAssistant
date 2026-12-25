@@ -840,6 +840,8 @@ export async function sendOrderNotification({ id }: { id: string }): Promise<voi
     totalAmount: order.totalAmount,
     currency: order.currency,
     wilaya: order.wilaya,
+    commune: order.commune,
+    address: order.address,
     waitsForAnswer: waitsForCodConfirmation(order.status),
   });
 

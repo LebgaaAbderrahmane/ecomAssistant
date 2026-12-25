@@ -67,6 +67,7 @@
     "placeholderProductName": "المنتجات",
     "placeholderProductNameHint": "يدرج «{{label}}» القائمة الكاملة لمنتجات الطلب.",
     "placeholderTotalAmount": "المبلغ الإجمالي",
+    "placeholderAddress": "العنوان الكامل",
     "placeholderWilaya": "الولاية",
     "placeholderOrderId": "رقم الطلب",
     "preview": "معاينة",
@@ -87,7 +88,7 @@
     "unsaved": "تغييرات غير محفوظة",
     "unsavedWarning": "لديك تغييرات غير محفوظة. هل تريد مغادرة هذه الصفحة؟",
     "defaultTemplates": {
-      "orderConfirmation": "مرحباً {clientName}،\n\nتم استلام طلبك #{orderId} لـ \"{productName}\".\n\nالمبلغ: {totalAmount} دج\nالولاية: {wilaya}\n\nشكراً لثقتك بنا!\n\nهل تؤكد هذا الطلب مع الدفع عند الاستلام؟",
+      "orderConfirmation": "مرحباً {clientName}،\n\nتم استلام طلبك #{orderId} لـ \"{productName}\".\n\nالمبلغ: {totalAmount} دج\nالعنوان: {address}\n\nشكراً لثقتك بنا!\n\nهل تؤكد هذا الطلب مع الدفع عند الاستلام؟",
       "cartFollowUp": "مرحباً {clientName}،\n\nلاحظت اهتمامك بـ \"{productName}\". هل لديك أي أسئلة؟"
     }
   },

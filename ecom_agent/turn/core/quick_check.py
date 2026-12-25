@@ -43,7 +43,7 @@ def quick_understood(check: QuickCheck, session: Session, text: str) -> Understo
         return None
     return Understood(
         language=_language(text, session.language), answer=answer, cancel=False, wants_human=wants_human, angry=angry, search=None,
-        question=None, delivery_question_place=None, cart_ops=[], wilaya=None, commune=None, street=None,
+        question=None, delivery_question_place=None, cart_ops=[], wilaya=None, commune=None, street=None, name=None,
     )
 
 

@@ -490,7 +490,7 @@ def test_a_new_product_after_a_finished_order_starts_a_new_draft(make_deps, shop
     sent = say(make_deps, "nheb montre", cart_ops=[op("add", "montre", 1)])[1]
 
     assert "confirm_change" not in sent
-    assert called(shop) == ["searchProducts"] and len(shop.context_calls) == 1
+    assert called(shop) == ["searchProducts", "calculateShipping"] and len(shop.context_calls) == 1
     session = store.load("c1")
     assert [i.product.name for i in session.draft.cart] == ["Montre Casio"]
     assert session.order is None
@@ -601,3 +601,22 @@ def test_a_sold_out_product_is_refused_before_the_order(make_deps, shop, store):
 
     assert "product_unavailable" in sent
     assert store.load("c1").draft is None
+
+
+def test_a_delivery_question_about_the_draft_product_does_not_list_it_again(make_deps, shop):
+    say(make_deps, "nheb Nike wa7da", cart_ops=[op("add", "Nike", 1)])
+    shop.calls.clear()
+
+    _, sent = say(make_deps, "w chhal livraison l Oran?", search="Nike", question="delivery", delivery_question_place="Oran")
+
+    assert [c["name"] for c in shop.calls] == ["calculateShipping"]
+    assert "delivery_cost" in sent and "product_list" not in sent
+
+
+def test_a_photo_question_is_answered_when_its_product_is_not_sold(make_deps, shop):
+    _, sent = say(
+        make_deps, "chhal livraison l Oran?\n[Photo: a red handbag]",
+        search="handbag", question="delivery", delivery_question_place="Oran",
+    )
+
+    assert '"kind":"delivery_cost"' in sent and "no_match" in sent

@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Literal
@@ -72,6 +73,13 @@ class DeliveryAddress(BaseModel):
     wilaya: str | None = None
     commune: str | None = None
     street: str | None = None
+
+
+class DeliveryQuote(BaseModel):
+    """What the Summary says about the delivery. cost None: the shop has no price for this wilaya."""
+
+    wilaya: str
+    cost: Decimal | None
 
 
 class ConfirmCodOrder(BaseModel):
@@ -172,6 +180,8 @@ class OrderEdit(BaseModel):
 class UnreadMessage(BaseModel):
     id: str
     text: str
+    # When back saved it. None on rows saved before this field.
+    sent_at: datetime | None = None
 
 
 class Session(BaseModel):
@@ -183,11 +193,15 @@ class Session(BaseModel):
     # Cart changes of earlier messages that are still to handle, in the order they were said.
     waiting_ops: list[CartOp] = []
     failed_turns: int = 0
+    # Messages in a row that LLM 1 read but found nothing in.
+    not_understood: int = 0
     # Customer messages of Failed Turns. The next Turn reads them first, so "la, wa7da bark" is never skipped.
     unread: list[UnreadMessage] = []
     draft: Draft | None = None
     # Beside the Draft: a customer can give it before a product is picked.
     delivery_address: DeliveryAddress = DeliveryAddress()
+    # Given in the chat. createOrder sends it, so back can replace the WhatsApp profile name.
+    customer_name: str | None = None
     # Made in the chat, or read from back. None until the Session knows it.
     order: PlacedOrder | None = None
     # Pending edit to `order` until saved or dropped.
@@ -196,6 +210,8 @@ class Session(BaseModel):
     last_order_id: str | None = None
     # The (wilaya, commune) back knows. Another one is checked before the Summary.
     checked_place: tuple[str, str] | None = None
+    # Read again for each new Summary, so it shows the price of today.
+    delivery_quote: DeliveryQuote | None = None
     # The next message names a place for the delivery cost, not the customer's address.
     asked_delivery_place: bool = False
 

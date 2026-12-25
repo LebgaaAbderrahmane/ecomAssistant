@@ -90,6 +90,7 @@ export const TOOL_META: Record<ToolName, ToolMeta> = {
       wilaya: { description: 'Delivery wilaya' },
       commune: { description: 'Delivery commune (baladia)' },
       address: { description: 'Street, building or neighborhood for home delivery' },
+      customerName: { description: 'Name the customer gave in the chat, saved on the customer' },
     },
   },
   confirmOrder: {

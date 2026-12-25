@@ -9,6 +9,8 @@ const oneItemOrder = {
   totalAmount: 12500,
   currency: 'DZD',
   wilaya: 'Alger',
+  commune: 'Bab Ezzouar',
+  address: 'cité 5 juillet, bt 4',
   waitsForAnswer: true,
 };
 
@@ -34,11 +36,20 @@ describe('buildOrderMessage', () => {
     const single = buildOrderMessage(undefined, oneItemOrder);
     assert.match(single, /Bonjour Karim,/);
     assert.match(single, /commande #1001 pour "Nike Air 42 \/ Black x2"/);
-    assert.match(single, /Wilaya: Alger/);
+    assert.match(single, /Adresse: cité 5 juillet, bt 4, Bab Ezzouar, Alger\n/);
     assert.doesNotMatch(single, /\{\w+\}/);
 
     const multi = buildOrderMessage(undefined, multiItemOrder);
     assert.match(multi, /commande #1001 pour "Shoes 42 \/ Black x1, Shirt L x2"/);
+  });
+
+  it('the address leaves out what the store did not send', () => {
+    const text = (order: object) => buildOrderMessage('{address}', { ...oneItemOrder, ...order });
+
+    assert.equal(text({ address: null }), 'Bab Ezzouar, Alger');
+    assert.equal(text({ address: ' ', commune: '' }), 'Alger');
+    assert.equal(text({ address: null, commune: '', wilaya: '' }), '-');
+    assert.equal(text({ address: "rue $& 5" }), 'rue $& 5, Bab Ezzouar, Alger');
   });
 
   it('a template with {quantity} never prints the quantity twice for one line and gives total pieces for many lines', () => {

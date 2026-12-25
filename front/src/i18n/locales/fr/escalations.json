@@ -8,6 +8,7 @@
   "columns": {
     "client": "Client",
     "lastMessage": "Dernier message",
+    "reason": "Raison",
     "status": "Statut",
     "since": "Depuis",
     "phone": "Téléphone"
@@ -15,6 +16,14 @@
   "status": {
     "takenOver": "Pris en main",
     "pending": "En attente"
+  },
+  "reasons": {
+    "asked_human": "Demande à parler à une personne",
+    "angry": "Client mécontent",
+    "refund": "Demande un remboursement",
+    "stuck": "L'agent n'a pas réussi à répondre plusieurs fois",
+    "not_understood": "L'agent n'a pas compris le client",
+    "agent_error": "Problème technique de l'agent"
   },
   "resolve": "Résoudre",
   "empty": "Aucune escalade",

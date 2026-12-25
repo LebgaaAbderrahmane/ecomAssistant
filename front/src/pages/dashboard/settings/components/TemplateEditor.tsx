@@ -6,6 +6,7 @@ const VARIABLES = [
   { key: 'clientName', token: '{clientName}', labelKey: 'agent.placeholderClientName', sample: 'Ahmed Benali' },
   { key: 'productName', token: '{productName}', labelKey: 'agent.placeholderProductName', sample: 'T-shirt M x1, Shoes 42 x1' },
   { key: 'totalAmount', token: '{totalAmount}', labelKey: 'agent.placeholderTotalAmount', sample: '4,500' },
+  { key: 'address', token: '{address}', labelKey: 'agent.placeholderAddress', sample: 'Cité 5 juillet, Bab Ezzouar, Alger' },
   { key: 'wilaya', token: '{wilaya}', labelKey: 'agent.placeholderWilaya', sample: 'Alger' },
   { key: 'orderId', token: '{orderId}', labelKey: 'agent.placeholderOrderId', sample: 'ORD-1234' },
 ] as const
