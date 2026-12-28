@@ -45,12 +45,16 @@ def test_the_language_setting_decides_the_reply_language(make_deps, setting, cus
 
 def test_the_language_setting_never_changes_how_the_customer_is_read(make_deps):
     french = ShopSettings(language="french")
-    run_turn(customer_says("3andkom Nike?", shop=french), make_deps(understands(search="Nike"), phrases("ok")))
+    first_llm1 = understands(search="Nike")
+    run_turn(customer_says("3andkom Nike?", shop=french), make_deps(first_llm1, phrases("ok")))
     llm1 = understands(question="delivery", delivery_question_place="Oran")
 
     run_turn(customer_says("bch7al la livraison l Oran?", shop=french), make_deps(llm1, phrases("ok")))
 
+    assert "Customer's language so far:" not in first_llm1.prompts[0]
     assert "Customer's language so far: derdja_latin" in llm1.prompts[0]
+    assert "- Nike Air Max" in llm1.prompts[0]
+    assert "1. Nike Air Max" not in llm1.prompts[0]
 
 
 def test_the_language_setting_holds_when_every_llm_is_down(make_deps):
