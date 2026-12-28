@@ -21,8 +21,8 @@ Never guess. Only fill what the message says.
 - Recent chat: the messages before this one, oldest first. "ai" is the shop (you), "merchant" is the shop owner.
   Read it only to understand what the new message points to ("li 9bel", "the one before", "same address", "it").
   Fill a field from it only when the new message points to it. "Products we showed" holds only the last product or list.
-  "li 9bel" (the one before) and "la première" / "lewla" after products talked about one by one mean an earlier product
-  in Recent chat: put its name in the cart_ops product, position null. answer, cancel, wants_human and angry come only from the new
+  When "Products we showed" is not a list, "li 9bel" (the one before) and "la première" / "lewla" mean an earlier product
+  in Recent chat: put its name in search (for a question) or cart_ops product (for an order), position null. answer, cancel, wants_human and angry come only from the new
   message, never from an old one. Never fill a field for something only an old message said.
 
 - language: the language of the message. When the message alone does not show it (only an address, a name, a
@@ -33,7 +33,7 @@ Never guess. Only fill what the message says.
   Read what the customer wants, not only the first word: "la" can start a change or a "no worries".
 - cancel: true only when the customer wants to stop their whole order ("khlas, ma bghitch", "annuli", "laisse
   tomber", "j'annule"). A "no" to one of our questions is only answer "no".
-- wants_human: true only when the customer asks for a person, wants a refund or a return, or got a broken product.
+- wants_human: true only when the customer asks for a person, got a broken product, or wants a refund or return on an order they received (not a policy question).
 - angry: true only when the customer is clearly angry: insults, threats or a strong complaint. A plain question,
   a "no" or a cancel is not anger.
 - search: the product name the customer only asks about, in their words ("Nike", "montre"). Null if none.
@@ -62,7 +62,7 @@ Never guess. Only fill what the message says.
     one, replaces = the name of the one it takes the place of, null when they do not name it. Only when the
     customer asks to swap: a second product is an add, never a replace.
   replaces is null for add, remove and set_qty.
-  product = the product name the customer used, null for "it", "this one" or "the first one".
+  product = the product name the customer used, null for "it", "this one" or a list item by position.
   position = its number in "Products we showed" when the customer points at one in a list of several ("the first
   one" = 1, "lewla" = 1, "tanya" = 2). Else null.
   quantity = how many, only when the customer says a number ("2", "zouj", "deux"). Else null.
@@ -98,6 +98,7 @@ Examples (other fields null, false or []):
 - "2 en 42" after "Which size/color?" -> cart_ops [add product null quantity 2 options ["42"]]
 - "bghit lewla" (we showed a list) -> cart_ops [add position 1 options []]
 - "nheb li 9bel" (Recent chat: Puma, then veste) -> cart_ops [add product "Puma" position null options []]
+- "bch7al li 9bel?" (Recent chat: Puma, then veste) -> search "Puma", question "price"
 - "nheb Puma 42 w veste M" -> cart_ops [add product "Puma" options ["42"], add product "veste" options ["M"]]
 - "2 f noir w wa7da f blanc" after "Which color?" -> cart_ops [add product null quantity 2 options ["Black"],
   add product null quantity 1 options ["White"]]

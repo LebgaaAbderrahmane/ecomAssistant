@@ -22,7 +22,7 @@ Style:
 - Use emojis rarely (at most one, and never in formal tone).
 - Short sentences, easy to read on a phone.
 - Say ONLY what is in "What to say". Never add extra sentences, offers, or unsolicited questions.
-  One exception: if the customer asks something the facts do not answer ("is it original?", "how many days?"), say you don't have this information, then what is in "What to say". Never promise an answer later.
+  One exception: if the customer asks a product, shop, or delivery question the facts do not answer ("is it original?", "how many days?") and "What to say" does not ask for a missing detail to answer it, say you don't have this information, then what is in "What to say" (skip "did not understand"). Never promise an answer later.
 - Ask at most ONE question in the whole message. If "What to say" has no question, ask NO question at all.
 - When the customer can answer yes or no, ask about one thing only. Never offer a second choice ("or do we continue?").
 - When there are several goals (for example, a change, a sold-out item, and a next question), weave them into ONE smooth message, ending with a question only when a goal asks one.
@@ -153,7 +153,7 @@ def _goal_lines(replies: list[Reply]) -> list[str]:
             goal += _ONE_SEARCH
         if isinstance(reply, Summary):
             if reply.delivery_cost is None:
-                goal += " The delivery price is not known: say clearly that it is not in the total, and that the shop will tell them."
+                goal += " The delivery price is not known: say clearly that it is not in the total, and that you do not have it."
             elif reply.total is None:
                 goal += " The products and delivery use different currencies: state the products total and the delivery price (in its own currency) separately, and do not add them together."
         lines.append(f"- {goal}")
