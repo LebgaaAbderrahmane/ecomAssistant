@@ -754,14 +754,24 @@ def test_derdja_digit_inside_a_word_is_not_read_as_a_currency_price(text):
     assert check_reply(text, [ProductList(query="Nike", products=[NIKE])]) is None
 
 
-def test_wrong_price_beside_wa7da_is_still_rejected():
-    assert check_reply("Nike Air Max wa7da b 5000 DA.", [ProductList(query="Nike", products=[NIKE])]) is not None
+@pytest.mark.parametrize("text", [
+    "Nike Air Max wa7da b 5000 DA.",
+    "Nike Air Max 12000 DA, livraison b5000DA.",
+    "نايك 12000 دج، توصيل ب5000دج.",
+])
+def test_wrong_price_beside_wa7da_is_still_rejected(text):
+    assert check_reply(text, [ProductList(query="Nike", products=[NIKE])]) is not None
 
 
 @pytest.mark.parametrize("text", [
     "Je n'ai pas d'autres informations. Nike Air Max : 12000 DA.",
     "Pas d'autre info à ce sujet. Nike Air Max : 12000 DA.",
     "Nous n'avons pas d'autres détails. Nike Air Max : 12000 DA.",
+    "Je n'ai pas d'autres précisions. Nike Air Max : 12000 DA.",
+    "Ma 3andnach ma3loumat okhra. Nike Air Max b 12000 DA.",
+    "Ma 3andich ma3louma khra. Nike Air Max b 12000 DA.",
+    "ما عندناش معلومات اخرى. Nike Air Max ب 12000 دج.",
+    "لا يوجد معلومات أخرى. Nike Air Max ب 12000 دج.",
 ])
 def test_no_other_information_is_not_read_as_no_other_products(text):
     assert check_reply(text, [ProductList(query="Nike", products=[NIKE])]) is None
