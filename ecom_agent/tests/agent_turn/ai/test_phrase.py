@@ -742,3 +742,27 @@ def test_the_goal_speaks_of_more_products_only_when_there_are_more():
 
     assert "Say the shop has more" not in one and "name another product" in one
     assert "Say the shop has more" in cut and "name another product" not in cut
+
+
+@pytest.mark.parametrize("text", [
+    "Nike Air Max wa7da b 12000 DA.",
+    "3andna Nike Air Max b 12000 DA lwa7da.",
+    "Nike Air Max b12000 DA.",
+    "Nike Air Max 12000DA.",
+])
+def test_derdja_digit_inside_a_word_is_not_read_as_a_currency_price(text):
+    assert check_reply(text, [ProductList(query="Nike", products=[NIKE])]) is None
+
+
+def test_wrong_price_beside_wa7da_is_still_rejected():
+    assert check_reply("Nike Air Max wa7da b 5000 DA.", [ProductList(query="Nike", products=[NIKE])]) is not None
+
+
+@pytest.mark.parametrize("text", [
+    "Je n'ai pas d'autres informations. Nike Air Max : 12000 DA.",
+    "Pas d'autre info à ce sujet. Nike Air Max : 12000 DA.",
+    "Nous n'avons pas d'autres détails. Nike Air Max : 12000 DA.",
+])
+def test_no_other_information_is_not_read_as_no_other_products(text):
+    assert check_reply(text, [ProductList(query="Nike", products=[NIKE])]) is None
+    assert check_reply(text, [ProductDetails(product=NIKE, description="", has_photo=False)]) is None
