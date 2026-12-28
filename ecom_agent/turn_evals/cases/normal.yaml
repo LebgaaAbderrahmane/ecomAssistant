@@ -565,3 +565,20 @@ cases:
     results: [confirmed]
     reply: in French, confirms the website order
   metadata: {lang: french}
+
+- name: return_policy_question_does_not_escalate
+  inputs:
+    steps: ["Vous faites les retours ?"]
+  expected_output:
+    results: []
+    escalated: false
+    reply: in French, says it does not have this information without escalating to a human
+  metadata: {lang: french}
+
+- name: unknown_product_fact_says_no_info
+  inputs:
+    steps: ["nheb Nike wa7da", "hiya original wela copie?"]
+  expected_output:
+    results: []
+    reply: says it does not have this information (never claims it is original or a copy) and still asks for the wilaya
+  metadata: {lang: derdja_latin}
