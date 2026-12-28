@@ -149,10 +149,10 @@ _SUMMARY_DELIVERY: dict[Language, str] = {
     "arabic": "التوصيل: {cost}",
 }
 _SUMMARY_NO_DELIVERY: dict[Language, str] = {
-    "derdja_latin": "La livraison: mazal ma 3andnach soum ta3ha l {wilaya}, rahi machi mahsouba. L'boutique t9ollek 3liha.",
-    "derdja_arabic": "الليفريزون: مازال ما عندناش السومة تاعها ل {wilaya}، راهي ماشي محسوبة. البوتيك تقولك عليها.",
-    "french": "Livraison : prix pas encore connu pour {wilaya}, il n'est pas compris. La boutique vous le dira.",
-    "arabic": "التوصيل: السعر إلى {wilaya} غير معروف بعد، وهو غير محسوب. سيخبرك المتجر به.",
+    "derdja_latin": "La livraison: mazal ma 3andnach soum ta3ha l {wilaya}, rahi machi mahsouba.",
+    "derdja_arabic": "الليفريزون: مازال ما عندناش السومة تاعها ل {wilaya}، راهي ماشي محسوبة.",
+    "french": "Livraison : prix pas encore connu pour {wilaya}, il n'est pas compris.",
+    "arabic": "التوصيل: السعر إلى {wilaya} غير معروف بعد، وهو غير محسوب.",
 }
 _SUMMARY_ASK: dict[Language, str] = {
     "derdja_latin": "Ndirou la commande?",

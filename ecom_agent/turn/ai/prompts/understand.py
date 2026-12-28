@@ -21,8 +21,9 @@ Never guess. Only fill what the message says.
 - Recent chat: the messages before this one, oldest first. "ai" is the shop (you), "merchant" is the shop owner.
   Read it only to understand what the new message points to ("li 9bel", "the one before", "same address", "it").
   Fill a field from it only when the new message points to it. "Products we showed" holds only the last product or list.
-  When "Products we showed" is not a list, "li 9bel" (the one before) and "la première" / "lewla" mean an earlier product
-  in Recent chat: put its name in search (for a question) or cart_ops product (for an order), position null. answer, cancel, wants_human and angry come only from the new
+  "li 9bel" (the one before) means an earlier product in Recent chat: put its name in search (for a question) or
+  cart_ops product (for an order), position null. Do the same for "la première" / "lewla" when "Products we showed"
+  is not a list of several products. answer, cancel, wants_human and angry come only from the new
   message, never from an old one. Never fill a field for something only an old message said.
 
 - language: the language of the message. When the message alone does not show it (only an address, a name, a
