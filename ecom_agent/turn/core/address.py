@@ -16,7 +16,7 @@ _ADDRESS_CHANGE_LATIN = re.compile(
     r"\b(?:"
     r"bed+e?l\w*|chang\w*|modif\w*"
     r"|livr(?:er|ez|e|ili|eli|i)|a?b3a(?:t|th)\w*|envo(?:yer|ie|yez)|send|deliver\s+to"
-    r"|ana|rani|n[ae]?sk[eo]n|saken|sakna|j['’ ]?habite|je\s+(?:suis|vis)"
+    r"|w?ana|ran[ia]|n[aeo]?sk[eo]n|saken|sakna|j['’ ]?habite|je\s+(?:suis|vis)"
     r"|adresse|dir(?:li|ha)?|mets?"
     r")\b"
 )
@@ -24,7 +24,7 @@ _ADDRESS_CHANGE_ARABIC = re.compile(
     r"(?:^|[\s،,])(?:"
     r"ن?بدل|تبديل|ن?غير|تغيير"
     r"|ابعت|ابعث|بعتل|بعثل|ارسل|وصلي|وصللي|ديرلي|ديرها|دير(?=\s)"
-    r"|انا(?=$|[\s،,])|راني(?=$|[\s،,])|نسكن|ساكنة?|عنواني|العنوان"
+    r"|و?انا(?=$|[\s،,])|راني(?=$|[\s،,])|نسكن|ساكنة?|عنواني|العنوان"
     r")"
 )
 
