@@ -10,7 +10,7 @@ We use Gemini Decisions (`gemini-decision-1`) through Pydantic AI's `GoogleDecis
 
 ## The plan
 
-The quick check runs on every customer message, before LLM 1. One call asks:
+The quick check runs on every customer message after the first one, before LLM 1. (LLM 1 reads the first one, to find the language.) One call asks:
 
 | Question | Kind | Asked when |
 |---|---|---|

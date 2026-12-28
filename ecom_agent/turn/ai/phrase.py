@@ -111,9 +111,9 @@ _ONLY_ONE_RE = re.compile(
     r"\b(?:(?:l(?:e|a|es)|notre|nos) seule?s?(?! (?:taille|pointure|couleur|coloris|option))"
     r"|avons (?:uniquement|seulement) (?:ce|cette|ces|une?)"
     r"|n (?:avons|(?:y )?a) (?:que|qu une?)(?! (?:(?:l(?:e|a|es)|seule?) )?(?:taille|pointure|couleur|coloris|option))"
-    r"|c est tout ce qu|(?:pas|aucune?|rien) (?:d )?autres?"
-    r"|(?:ma ?3[ae]nd\w*|maka(?:n|ch)\w*) (?:\w+ )?(?:o?khr\w*|akho?r\w*)|3[ae]ndna ghir|ghir had\w*|l ?wa[h7]ida"
-    r"|الوحيد\w*|(?:ما ?عندناش|ماكانش|ليس لدينا|لا يوجد) (?:\w+ )?(?:اخر\w*|وخر\w*|غير\w*)|عندنا غير)\b",
+    r"|c est tout ce qu|(?:pas|aucune?|rien) (?:d )?autres?(?! (?:informations?|infos?|details?|renseignements?|precisions?))"
+    r"|(?:ma ?3[ae]nd\w*|maka(?:n|ch)\w*) (?!ma3loum\w* |infos? |informations? |details? )(?:\w+ )?(?:o?khr\w*|akho?r\w*)|3[ae]ndna ghir|ghir had\w*|l ?wa[h7]ida"
+    r"|الوحيد\w*|(?:ما ?عندناش|ماكانش|ليس لدينا|لا يوجد) (?!معلومات |معلومة |تفاصيل )(?:\w+ )?(?:اخر\w*|وخر\w*|غير\w*)|عندنا غير)\b",
 )
 # Nothing in these replies needs an answer.
 _NO_QUESTION = (
@@ -191,8 +191,18 @@ def _extract_currency_numbers(text: str, currencies: Sequence[str] = ()) -> set[
         pattern = _CURRENCY_NUM_RE
     found: set[Decimal] = set()
     for match in pattern.finditer(normalized):
-        raw = match.group(1) or match.group(2)
-        val = _parse_number(raw)
+        group = 1 if match.group(1) is not None else 2
+        start, end = match.span(group)
+        # Ignore single Derdja digits inside a word (e.g. "wa7da" matching "7" + "da"), not glued prices like "b5000DA".
+        if (
+            end - start == 1
+            and start > 0
+            and normalized[start - 1].isalpha()
+            and end < len(normalized)
+            and normalized[end].isalpha()
+        ):
+            continue
+        val = _parse_number(match.group(group))
         if val is not None:
             found.add(val)
     return found

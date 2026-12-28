@@ -4,11 +4,26 @@ from turn.ai import models
 from turn.core.session import State
 from turn.run import run_turn
 
-from .helpers import FakeQuickCheck, customer_says, never_called, order_created, phrases, understands
+from .helpers import FakeQuickCheck, customer_says, never_called, order_created, phrases, understands, wrote_before
 
 
 def _cod_pending(make_deps) -> None:
+    deps = make_deps(understands(), phrases("..."))
+    run_turn(order_created(), deps)
+    wrote_before(deps.store)
+
+
+def test_llm1_reads_the_first_message_so_a_french_yes_gets_a_french_reply(make_deps, shop, store):
     run_turn(order_created(), make_deps(understands(), phrases("...")))
+    llm2, quick = phrases("Merci, votre commande est confirmée."), FakeQuickCheck(yes=0.99)
+
+    run_turn(customer_says("Oui je confirme"), make_deps(understands(language="french", answer="yes"), llm2, quick))
+    run_turn(customer_says("nheb wa7ed"), make_deps(never_called(), phrases("..."), FakeQuickCheck(wants_human=0.95)))
+
+    assert quick.prompts == []
+    assert "Language: french" in llm2.prompts[0]
+    assert [c["name"] for c in shop.calls] == ["confirmOrder"]
+    assert store.load("c1").language == "french"
 
 
 def test_a_sure_yes_confirms_the_cod_order_without_llm1(make_deps, shop, store):
@@ -72,7 +87,8 @@ def test_quick_check_is_skipped_for_the_cancel_question(make_deps, shop, text, q
     assert [c["name"] for c in shop.calls] == expected_calls
 
 
-def test_a_sure_yes_with_no_open_question_goes_to_llm1(make_deps):
+def test_a_sure_yes_with_no_open_question_goes_to_llm1(make_deps, store):
+    wrote_before(store)
     llm1 = understands(search="Nike")
 
     run_turn(customer_says("wah"), make_deps(llm1, phrases("..."), FakeQuickCheck(yes=0.99)))
@@ -80,7 +96,8 @@ def test_a_sure_yes_with_no_open_question_goes_to_llm1(make_deps):
     assert len(llm1.prompts) == 1
 
 
-def test_asking_for_a_person_escalates_without_llm1(make_deps):
+def test_asking_for_a_person_escalates_without_llm1(make_deps, store):
+    wrote_before(store)
     out = run_turn(
         customer_says("nheb nahder m3a wa7ed men l'boutique"),
         make_deps(never_called(), phrases("..."), FakeQuickCheck(wants_human=0.98)),
@@ -89,7 +106,8 @@ def test_asking_for_a_person_escalates_without_llm1(make_deps):
     assert out.escalation == "asked_human"
 
 
-def test_an_angry_customer_escalates_without_llm1(make_deps):
+def test_an_angry_customer_escalates_without_llm1(make_deps, store):
+    wrote_before(store)
     out = run_turn(customer_says("..."), make_deps(never_called(), phrases("..."), FakeQuickCheck(angry=0.95)))
 
     assert out.escalation == "angry"
@@ -146,7 +164,8 @@ def test_a_plain_no_that_reads_as_cancel_still_asks_are_you_sure(make_deps, shop
     assert shop.calls == []
 
 
-def test_the_default_quick_check_is_off_without_a_google_key(make_deps, monkeypatch):
+def test_the_default_quick_check_is_off_without_a_google_key(make_deps, store, monkeypatch):
+    wrote_before(store)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delattr(models._per_thread, "quick_check", raising=False)

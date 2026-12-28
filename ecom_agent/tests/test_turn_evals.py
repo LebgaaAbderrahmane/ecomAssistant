@@ -116,6 +116,11 @@ def test_normal_eval_cases_load_and_include_reply_wording_cases():
         "delivery_after_confirmed_no_extra_question",
         "hello_after_confirmed_does_not_say_saved",
         "change_confirmed_order_propose_then_save_no_reconfirm",
+        "recent_price_of_an_older_product",
+        "delivery_question_without_wilaya_asks_wilaya",
+        "cod_yes_french_je_confirme",
+        "return_policy_question_does_not_escalate",
+        "unknown_product_fact_says_no_info",
     }.issubset(names)
 
 
@@ -153,3 +158,4 @@ def test_edge_eval_cases_load_including_non_dzd_delivery_case():
 
     case = next(c for c in dataset.cases if c.name == "non_dzd_shop_delivery_price_consistent")
     assert case.inputs.shop.currency == "EUR"
+    assert any(c.name == "refund_on_received_order_escalates" for c in dataset.cases)

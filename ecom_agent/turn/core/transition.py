@@ -281,6 +281,7 @@ def _step(session: Session, event: Event) -> tuple[Session, list[Effect]]:
         case TurnFailed(limit=limit):
             return _failed(session, limit)
         case Understood():
+            session.customer_wrote = True
             session.failed_turns = 0
             # Only the next message answers "for which wilaya?" or follows up on a delivery price answer.
             session.asked_delivery_place = False

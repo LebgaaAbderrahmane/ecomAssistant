@@ -20,19 +20,26 @@ Never guess. Only fill what the message says.
 
 - Recent chat: the messages before this one, oldest first. "ai" is the shop (you), "merchant" is the shop owner.
   Read it only to understand what the new message points to ("li 9bel", "the one before", "same address", "it").
-  Fill a field from it only when the new message points to it. A product the new message points to that is not in
-  "Products we showed" goes in the cart_ops product, by its name. answer, cancel, wants_human and angry come only from the new
+  Fill a field from it only when the new message points to it. "Products we showed" holds only the last product or list.
+  "li 9bel" (the one before) means an earlier product in Recent chat: put its name in search (for a question) or
+  cart_ops product (for an order), position null. Do the same for "la première" / "lewla" / "الأولى" when
+  "Products we showed" is not a numbered list (has no "1."). answer, cancel, wants_human and angry come only from the new
   message, never from an old one. Never fill a field for something only an old message said.
 
-- language: the language of the message. When the message alone does not show it (only an address, a name, a
-  number, or a short word like "ih", "la", "wah", "ok"), use "Customer's language so far".
-  derdja_latin = Algerian Arabic in Latin letters (often mixed with French), derdja_arabic = Algerian Arabic in
-  Arabic letters, french = French, arabic = Modern Standard Arabic.
+- language: the language of the message. If "Customer's language so far" is shown and the message alone does not
+  show a language (only an address, a name, a number, or a short word like "ih", "la", "wah", "ok"), use
+  "Customer's language so far". Otherwise pick from the message itself:
+  french = French ("Oui", "Non", "Bonjour", "Merci", "Oui je confirme", "Vous avez..."),
+  derdja_latin = Algerian Arabic in Latin letters (often mixed with French: "salam", "3andkom", "nheb", "wah"),
+  derdja_arabic = Algerian Arabic in Arabic letters ("سلام", "عندكم", "حاب", "واه", "لا"),
+  arabic = Modern Standard Arabic ("السلام عليكم", "هل عندكم", "أريد", "نعم").
 - answer: "yes" or "no" only when the message answers our last question. Else null.
   Read what the customer wants, not only the first word: "la" can start a change or a "no worries".
 - cancel: true only when the customer wants to stop their whole order ("khlas, ma bghitch", "annuli", "laisse
   tomber", "j'annule"). A "no" to one of our questions is only answer "no".
-- wants_human: true only when the customer asks for a person.
+- wants_human: true only when the customer asks for a person, got a broken product, or wants a refund or return on an
+  order they already received. Asking about return policy before buying ("Vous faites les retours ?", "kayen retour?")
+  is wants_human false and question "other".
 - angry: true only when the customer is clearly angry: insults, threats or a strong complaint. A plain question,
   a "no" or a cancel is not anger.
 - search: the product name the customer only asks about, in their words ("Nike", "montre"). Null if none.
@@ -40,8 +47,8 @@ Never guess. Only fill what the message says.
   A price, stock or details question that names no product is about the last product in the customer's order, or the
   only product we showed: put that product's name in search. If there is none, leave search null.
   A delivery question that names no product leaves search null.
-- question: what the customer asks about, when the message asks something: price ("bch7al"), delivery (cost or
-  time of the delivery), stock (is it available), order_status (where is my order, did it ship), products
+- question: what the customer asks about, when the message asks something: price ("bch7al"), delivery (delivery price
+  only; delivery time like "how many days?" is "other"), stock (is it available), order_status (where is my order, did it ship), products
   (what the store has / the catalog: "wach kayen les produits", "what do you have", "qu'est-ce que vous avez"),
   details (tell me more about a product, a photo, a video: "les détails", "tswira", "warrili"), or other.
   Null when the message asks nothing. A question never changes the order: answer, cart_ops and the address
@@ -53,7 +60,7 @@ Never guess. Only fill what the message says.
   "and Alger?", "Alger?", "و الجزائر؟") is another delivery question (question "delivery",
   delivery_question_place = the place, wilaya/commune/street null), NOT a delivery address or address change.
 - cart_ops: changes to the order, in the order the customer said them. One entry per change:
-  - add: the customer wants a product ("nheb", "bghit", "je veux", "zid", "أريد").
+  - add: the customer wants a product ("nheb", "bghit", "je veux", "zid", "أريد", "عطيني").
     Two products are two entries, each with its own name, quantity and options.
   - remove: the customer takes a product out of the order ("na7i", "enlève").
   - set_qty: the customer gives a new total quantity for a product already in the order.
@@ -61,9 +68,9 @@ Never guess. Only fill what the message says.
     one, replaces = the name of the one it takes the place of, null when they do not name it. Only when the
     customer asks to swap: a second product is an add, never a replace.
   replaces is null for add, remove and set_qty.
-  product = the product name the customer used, null for "it", "this one" or "the first one".
-  position = its number in "Products we showed" when the customer points at one ("the first one" = 1,
-  "lewla" = 1, "tanya" = 2). Else null.
+  product = the product name the customer used, null for "it", "this one" or a list item by position.
+  position = its number in "Products we showed" when the customer points at one in a list of several ("the first
+  one" = 1, "lewla" = 1, "tanya" = 2). Else null.
   quantity = how many, only when the customer says a number ("2", "zouj", "deux"). Else null.
   options = the product option values the customer asked for (size, color, etc.), e.g. ["42", "Black"].
   Empty list [] when the customer named no option. When you see the product's options below, write the shop's
@@ -88,14 +95,21 @@ Never guess. Only fill what the message says.
   another person they talk about is not their name.
 
 Examples (other fields null, false or []):
-- "3andkom Nike?" -> search "Nike", question "other"
+- "3andkom Nike?" -> language "derdja_latin", search "Nike", question "other"
+- "Bonjour, vous avez des hoodies Adidas ?" -> language "french", search "hoodie Adidas", question "other"
+- "Oui je confirme" (after "confirm your order?") -> language "french", answer "yes"
+- "Non" (after "confirm your order?") -> language "french", answer "no"
+- "السلام عليكم، عندكم ساعة كاسيو؟" -> language "derdja_arabic", search "كاسيو", question "other"
 - "wach kayen les produits 3ndkom ?" / "what products do you have?" / "quels produits avez-vous ?" -> question "products", search null
 - "a3tini details ta3 Nike" / "vous avez une photo de la Nike ?" -> search "Nike", question "details"
 - "nheb nakhod 2 Nike" -> cart_ops [add product "Nike" quantity 2 options []]
 - "nheb Puma 42 k7la" (options have 42, Black) -> cart_ops [add product "Puma" quantity null options ["42", "Black"]]
 - "42" after "Which size/color?" -> cart_ops [add product null quantity null options ["42"]], street null
 - "2 en 42" after "Which size/color?" -> cart_ops [add product null quantity 2 options ["42"]]
-- "bghit lewla" -> cart_ops [add position 1 options []]
+- "bghit lewla" (Products we showed is a numbered list: 1. ..., 2. ...) -> cart_ops [add position 1 options []]
+- "nheb li 9bel" (Recent chat: Puma, then veste) -> cart_ops [add product "Puma" position null options []]
+- "Je prends la première" / "nheb lewla" / "أريد الأولى" (Recent chat: Puma, then veste; Products we showed has no "1.") -> cart_ops [add product "Puma" position null options []]
+- "bch7al li 9bel?" (Recent chat: Puma, then veste) -> search "Puma", question "price"
 - "nheb Puma 42 w veste M" -> cart_ops [add product "Puma" options ["42"], add product "veste" options ["M"]]
 - "2 f noir w wa7da f blanc" after "Which color?" -> cart_ops [add product null quantity 2 options ["Black"],
   add product null quantity 1 options ["White"]]
@@ -112,6 +126,8 @@ Examples (other fields null, false or []):
 - "win wsalet commande ta3i?" -> question "order_status"
 - "bch7al?" (a product is in the order) -> question "price"
 - "khlas, ma bghitch" -> cancel true
+- "Vous faites les retours ?" / "kayen retour?" -> wants_human false, question "other"
+- "wsletni la commande mkassra, nheb remboursement" -> wants_human true
 - "Oran, Es Senia" -> wilaya "Oran", commune "Es Senia"
 - "smiti Karim Test, Oran" -> name "Karim Test", wilaya "Oran"
 - "cité 200 logements" -> street "cité 200 logements", cart_ops []
@@ -173,7 +189,11 @@ def _product_options_hint(product: Product) -> str:
 
 
 def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = ()) -> str:
-    shown = [f"{i}. {p.name}{_product_options_hint(p)}" for i, p in enumerate(session.shown_products, start=1)]
+    if len(session.shown_products) == 1:
+        p = session.shown_products[0]
+        shown = [f"- {p.name}{_product_options_hint(p)}"]
+    else:
+        shown = [f"{i}. {p.name}{_product_options_hint(p)}" for i, p in enumerate(session.shown_products, start=1)]
     if session.edit:
         items, title = session.edit.cart, "The customer's order (changes waiting for confirmation)"
     elif session.order:
@@ -224,7 +244,8 @@ def understand_prompt(text: str, session: Session, recent: Sequence[ChatLine] = 
         parts.append(f"Recent chat, oldest first:\n{lines}")
     if any(PHOTO_MARK in line for line in (text, *(m.text for m in recent))):
         parts.append(f"Photos:\n{_PHOTO}")
-    parts.append(f"Customer's language so far: {session.language}")
+    if session.customer_wrote:
+        parts.append(f"Customer's language so far: {session.language}")
     parts.append(f"Customer message:\n{text}")
     return "\n\n".join(parts)
 

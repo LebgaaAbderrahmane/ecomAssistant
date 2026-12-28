@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from models.backend import BackendMessage
 from turn.run import run_turn
 
-from .helpers import FakeQuickCheck, customer_says, down, goes_unanswered, phrases, understands
+from .helpers import FakeQuickCheck, customer_says, down, goes_unanswered, phrases, understands, wrote_before
 
 START = datetime(2026, 12, 17, 10, 0, tzinfo=UTC)
 
@@ -81,7 +81,8 @@ def test_the_turn_goes_on_without_the_chat_when_back_cannot_send_it(make_deps, s
     assert "3andkom Nike Air Max?" not in llm1.prompts[0]
 
 
-def test_no_chat_is_loaded_when_the_quick_check_reads_the_message(make_deps, shop):
+def test_no_chat_is_loaded_when_the_quick_check_reads_the_message(make_deps, shop, store):
+    wrote_before(store)
     chat(shop, ("customer", "3andkom Nike Air Max?"), ("customer", "nheb nkalem wa7ed"))
 
     run_turn(reads(shop, "nheb nkalem wa7ed"), make_deps(understands(), phrases("ok"), FakeQuickCheck(wants_human=0.95)))

@@ -294,6 +294,14 @@ def test_short_delivery_followup_also_rewrites_when_llm_marked_question_other():
         ("la, Alger", State.SUMMARY_SENT, {"wilaya": "Alger", "answer": "no"}, True),
         ("nheb Nike, w Alger?", State.BROWSING, {"wilaya": "Alger", "cart_ops": [op("add", "Nike", quantity=1)]}, True),
         ("ana Karim, Alger", State.BROWSING, {"wilaya": "Alger", "name": "Karim"}, True),
+        ("والله نسكن وهران", State.COLLECTING, {"wilaya": "Oran"}, True),
+        ("wa ana Oran", State.COLLECTING, {"wilaya": "Oran"}, True),
+        ("w ana nskon f Oran", State.COLLECTING, {"wilaya": "Oran"}, True),
+        ("nskon f Oran, normal?", State.COLLECTING, {"wilaya": "Oran"}, True),
+        ("وانا وهران", State.BROWSING, {"wilaya": "Oran"}, True),
+        ("wana Oran?", State.COLLECTING, {"wilaya": "Oran"}, True),
+        ("w rana f Oran", State.COLLECTING, {"wilaya": "Oran"}, True),
+        ("noskon f Oran?", State.COLLECTING, {"wilaya": "Oran"}, True),
     ],
     ids=[
         "flag-off", "bare-collecting-latin", "bare-collecting-arabic-oran", "bare-collecting-ouargla",
@@ -301,6 +309,8 @@ def test_short_delivery_followup_also_rewrites_when_llm_marked_question_other():
         "bedel", "beddel", "changer-with-q", "change-with-q", "livrer", "livrili", "ab3at",
         "ana-f", "jhabite", "je-suis", "ar-bedel", "ar-ghayir-q", "ar-ab3at", "ar-ab3ath",
         "ar-ana-fi-hamza", "ar-ana-fi", "answer-no", "with-cart-op", "with-name",
+        "ar-neskon-no-fi", "wa-ana-oran", "w-ana-nskon", "nskon-with-q",
+        "ar-wana-oran", "wana-oran-q", "w-rana-f-oran", "noskon-q",
     ],
 )
 def test_non_followup_messages_stay_as_address(text, state, fields, answered):

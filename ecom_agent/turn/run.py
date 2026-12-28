@@ -204,7 +204,8 @@ def _quick_understood(turn: TurnInput, session: Session, deps: TurnDeps, budget:
     model = default_quick_check_model() if deps.quick_check_model == "default" else deps.quick_check_model
     # Words seen in a photo (a receipt says "OK") are not the customer's yes: LLM 1 has a rule for photos.
     # The cancel question is always read by LLM 1 against the exact wording we sent.
-    if model is None or PHOTO_MARK in turn.text or isinstance(session.open_question, CancelCodOrder):
+    # The first message goes to LLM 1 too: the Quick check does not read the language.
+    if model is None or not session.customer_wrote or PHOTO_MARK in turn.text or isinstance(session.open_question, CancelCodOrder):
         return None
     try:
         timeout = min(QUICK_CHECK_SECONDS, budget.seconds_left())

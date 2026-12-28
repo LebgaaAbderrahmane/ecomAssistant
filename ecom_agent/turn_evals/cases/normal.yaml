@@ -540,3 +540,45 @@ cases:
     results: []
     reply: gives the Montre Casio at 4500 DA. It never says that it is the only one or that the shop has no other watch
   metadata: {lang: french}
+
+# Regression cases for prompt wording and first-message language
+- name: recent_price_of_an_older_product
+  inputs:
+    steps: ["3andkom Nike Air Max?", "w la montre Casio?", "bch7al li 9bel?"]
+  expected_output:
+    results: []
+    reply: says Nike Air Max is 12000 DA, does not add it to an order
+  metadata: {lang: derdja_latin}
+
+- name: delivery_question_without_wilaya_asks_wilaya
+  inputs:
+    steps: ["ch7al la livraison?"]
+  expected_output:
+    results: []
+    reply: asks which wilaya the customer wants delivery for, does not say it does not have the information
+  metadata: {lang: derdja_latin}
+
+- name: cod_yes_french_je_confirme
+  inputs:
+    steps: ["@order_created", "Oui je confirme"]
+  expected_output:
+    results: [confirmed]
+    reply: in French, confirms the website order
+  metadata: {lang: french}
+
+- name: return_policy_question_does_not_escalate
+  inputs:
+    steps: ["Vous faites les retours ?"]
+  expected_output:
+    results: []
+    escalated: false
+    reply: in French, says it does not have this information without escalating to a human
+  metadata: {lang: french}
+
+- name: unknown_product_fact_says_no_info
+  inputs:
+    steps: ["nheb Nike wa7da", "hiya original wela copie?"]
+  expected_output:
+    results: []
+    reply: says it does not have this information (never claims it is original or a copy) and still asks for the wilaya
+  metadata: {lang: derdja_latin}

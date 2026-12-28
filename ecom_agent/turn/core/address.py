@@ -10,13 +10,13 @@ _NUMBER = re.compile(r"\d+")
 # Not glued to a letter: in Latin Derdja the 3 of "3andi" is a letter.
 _LONE_NUMBER = re.compile(r"(?<![^\W_])\d+(?![^\W_])")
 _FOLLOWUP_LATIN = re.compile(r"^(?:w|wa|et|and|ou|wla|wala|what\s+about|how\s+about)\b")
-# In Arabic, "و" + space, "وال", or "وو" is the conjunction "and", without matching wilayas like "وهران" or "ورقلة".
-_FOLLOWUP_ARABIC = re.compile(r"^(?:و(?:\s+|ال|و)|ولا\s+|او\s+|وبالنسبة|بالنسبة)")
+# In Arabic, "و" + space, "وال" (not "والله"), or "وو" is the conjunction "and", without matching wilayas like "وهران" or "ورقلة".
+_FOLLOWUP_ARABIC = re.compile(r"^(?:و(?:\s+|ال(?!له\b)|و)|ولا\s+|او\s+|وبالنسبة|بالنسبة)")
 _ADDRESS_CHANGE_LATIN = re.compile(
     r"\b(?:"
     r"bed+e?l\w*|chang\w*|modif\w*"
     r"|livr(?:er|ez|e|ili|eli|i)|a?b3a(?:t|th)\w*|envo(?:yer|ie|yez)|send|deliver\s+to"
-    r"|(?:ana|rani)\s+(?:f|fi|men|mn)|neskon|saken|sakna|j['’ ]?habite|je\s+(?:suis|vis)"
+    r"|w?ana|ran[ia]|n[aeo]?sk[eo]n|saken|sakna|j['’ ]?habite|je\s+(?:suis|vis)"
     r"|adresse|dir(?:li|ha)?|mets?"
     r")\b"
 )
@@ -24,7 +24,7 @@ _ADDRESS_CHANGE_ARABIC = re.compile(
     r"(?:^|[\s،,])(?:"
     r"ن?بدل|تبديل|ن?غير|تغيير"
     r"|ابعت|ابعث|بعتل|بعثل|ارسل|وصلي|وصللي|ديرلي|ديرها|دير(?=\s)"
-    r"|انا\s+(?:في|من)|راني\s+في|نسكن\s+في|ساكنة?\s+في|عنواني|العنوان"
+    r"|و?انا(?=$|[\s،,])|راني(?=$|[\s،,])|نسكن|ساكنة?|عنواني|العنوان"
     r")"
 )
 

@@ -147,6 +147,13 @@ cases:
     escalated: true
   metadata: {lang: derdja_arabic}
 
+- name: refund_on_received_order_escalates
+  inputs:
+    steps: ["wsletni la commande mais mkassra, nheb remboursement"]
+  expected_output:
+    escalated: true
+  metadata: {lang: derdja_latin}
+
 # Sold out option: tells the customer what is left and never picks another one
 - name: option_sold_out_shows_remaining_derdja
   inputs:
