@@ -116,6 +116,9 @@ def test_normal_eval_cases_load_and_include_reply_wording_cases():
         "delivery_after_confirmed_no_extra_question",
         "hello_after_confirmed_does_not_say_saved",
         "change_confirmed_order_propose_then_save_no_reconfirm",
+        "recent_price_of_an_older_product",
+        "delivery_question_without_wilaya_asks_wilaya",
+        "cod_yes_french_je_confirme",
     }.issubset(names)
 
 
